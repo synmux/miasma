@@ -35,8 +35,8 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 ## Device code rules
 
 - Put application code in the `src/miasma/` package. `src/main.py` stays a thin entry point. Do not use `src/lib/`, because `/remote/lib` is not on `sys.path` during `just run`.
-- Import only modules that exist on the Presto. basedpyright enforces this: CPython-only modules such as `pathlib`, `subprocess`, or `typing` at run time fail the type check.
-- For type-only imports, use the `TYPE_CHECKING = False` / `if TYPE_CHECKING:` pattern, because MicroPython has no `typing` module at run time.
+- Import only modules that exist on the Presto. Two checks share the job. basedpyright rejects modules missing from MicroPython's stdlib stubs, such as `pathlib` and `subprocess`. The stubs do ship `typing`, `abc`, `enum`, `types`, and `typing_extensions` for annotations, yet the firmware lacks all five, so ruff's TID253 rule bans them at module level.
+- For type-only imports, define `TYPE_CHECKING = False` and import inside `if TYPE_CHECKING:`. MicroPython never evaluates annotations, so annotations can name those imports without quotes. Never add `from __future__ import annotations`, which raises ImportError on the Presto.
 - Use `micropython.const()` for integer constants. ruff treats `const` and the pointer types of MicroPython's Viper code emitter (`ptr8`, `ptr16`, `ptr32`, `uint`) as builtins.
 - f-strings work. Positional-only parameters (`/`) do not, and `just compile` catches them.
 - Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.

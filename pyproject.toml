@@ -79,11 +79,23 @@ extend-exclude = ["typings", "stubs", "backups"]
 
 [tool.ruff.lint]
 extend-select = [
-  "B",   # flake8-bugbear
-  "I",   # isort
-  "N",   # pep8-naming
-  "SIM", # flake8-simplify
+  "B",      # flake8-bugbear
+  "I",      # isort
+  "N",      # pep8-naming
+  "SIM",    # flake8-simplify
+  "TID253", # banned module-level imports, configured below
 ]
+ignore = [
+  # flake8-future-annotations suggests `from __future__ import annotations`, which raises
+  # ImportError on the Presto. MicroPython never evaluates annotations, so it is not needed.
+  "FA",
+]
+
+[tool.ruff.lint.flake8-tidy-imports]
+# The MicroPython stdlib stubs ship these modules for annotations, so basedpyright accepts them,
+# but the Presto firmware lacks them and a module-level import raises ImportError on the device.
+# Import them only inside `if TYPE_CHECKING:`, with `TYPE_CHECKING = False` defined first.
+banned-module-level-imports = ["__future__", "abc", "enum", "types", "typing", "typing_extensions"]
 
 [tool.ruff.lint.per-file-ignores]
 # The environment self-test imports modules only so the type checker resolves them, and groups

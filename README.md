@@ -1,6 +1,6 @@
 # Miasma
 
-An ambient conditions monitor for Mog, built on a [Pimoroni Presto](https://shop.pimoroni.com/products/presto) and written in MicroPython. [CONTEXT.md](CONTEXT.md) covers the design, the bill of materials, and the hardware block diagram.
+An ambient conditions monitor for Mog, built on a [Pimoroni Presto](https://github.com/pimoroni/presto) and written in MicroPython. [CONTEXT.md](CONTEXT.md) covers the design, the bill of materials, and the hardware block diagram.
 
 This README describes the development environment. It covers the tools, how the editor finds types for code that runs on a microcontroller, and the day-to-day device workflow.
 
@@ -108,7 +108,7 @@ The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `sec
 
 | Recipe | What it checks |
 | --- | --- |
-| `just lint` | `ruff check` and `ruff format --check` |
+| `just lint` | `ruff check` and `ruff format --check`. ruff also bans module-level imports of `typing`, `abc`, `enum`, `types`, `typing_extensions`, and `__future__`, which the stubs include and the firmware lacks. |
 | `just typecheck` | basedpyright, against the MicroPython and Presto stubs |
 | `just compile` | Every device-side file compiles with `mpy-cross` 1.29, the compiler the firmware uses |
 
@@ -147,10 +147,9 @@ Install the basedpyright, Ruff, and Python extensions, which `.vscode/extensions
 
 #### Neovim
 
-Point `nvim-lspconfig` at the project's language server binary.
+nvim-lspconfig's basedpyright configuration runs `basedpyright-langserver` from `PATH`. Start Neovim with `uv run nvim` from the project root, so that `PATH` begins with `.venv/bin` and Neovim runs the pinned copy, and enable the configuration in your Neovim config.
 
 ```lua
-vim.lsp.config("basedpyright", { cmd = { ".venv/bin/basedpyright-langserver", "--stdio" } })
 vim.lsp.enable("basedpyright")
 ```
 
