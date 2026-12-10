@@ -1,0 +1,5 @@
+# slop-cop configuration: https://github.com/yasyf/slop-cop
+#
+# This project writes UK English, so slop-cop's US spelling rule only flags correct words
+# such as "customised", "licence", and "behaviour".
+disable = ["us-english-spelling"]
