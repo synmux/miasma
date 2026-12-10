@@ -31,6 +31,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Never import `_boot`, `_boot_fat`, `boot`, or `main` on the device to inspect them. `_boot*` runs file system mount-or-format code at import time.
 - After a device session, run `just reset` so the launcher runs again.
 - mpremote picks the first USB serial device. Set `PRESTO_PORT` when more than one is connected.
+- If mpremote reports `failed to access` the port, the MicroPico extension in syn's Visual Studio Code probably holds it. Ask syn to disconnect it. Never stop the editor or its processes.
 
 ## Device code rules
 
@@ -59,8 +60,9 @@ Do not edit files under `stubs/` by hand. Regenerate them with the recipes. To g
 
 ## Environment notes
 
-- syn's global `uv` config sets `exclude-newer = "7 days"`, so packages published in the past week do not resolve. Respect that cooldown, and do not override it.
+- syn's global `uv` config sets `exclude-newer = "7 days"`, so packages published in the past week do not resolve. Respect that cooldown and do not override it.
 - The host Python is 3.15 (`.python-version`). It runs the tooling only.
+- `.micropico` activates the MicroPico extension in Visual Studio Code, and `.vscode/settings.json` points MicroPico's uploads at `src/`. Keep both. Never run or suggest MicroPico's **Initialize MicroPico Project** command, which replaces the commented `.vscode` JSON files with defaults that switch the editor to Pylance.
 - Firmware details: Presto firmware v2.0.0, MicroPython 1.29.0, micropython-lib `ee4bb8ff`, pimoroni-pico `b96a8cbe`. "Update the firmware" in README.md lists every pin to change when the firmware changes.
 
 ## Conventions

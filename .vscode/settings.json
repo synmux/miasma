@@ -16,6 +16,29 @@
   },
   "ruff.importStrategy": "fromEnvironment",
 
+  // MicroPico's Upload Project copies the sync folder to the device root. src/ is the device's
+  // file system, as in `just deploy`. Without this, it would upload the whole repository.
+  "micropico.syncFolder": "src",
+  // MicroPico's default ignore list, plus the two entries that `just deploy` also skips.
+  "micropico.pyIgnore": [
+    "**/.picowgo",
+    "**/.micropico",
+    "**/.vscode",
+    "**/.gitignore",
+    "**/.git",
+    "**/.DS_Store",
+    "**/project.pico-go",
+    "**/env",
+    "**/venv",
+    "**/.venv",
+    "**/.idea",
+    "**/__pycache__",
+    "**/secrets.example.py"
+  ],
+  // MicroPico's own project setup sets this, so that the Python extension does not type venv
+  // activation commands into MicroPico's REPL terminal. The `just` recipes do not need it.
+  "python.terminal.activateEnvironment": false,
+
   // Stub package metadata and device backups are noise in search results.
   "search.exclude": {
     "typings/**": true,

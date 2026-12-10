@@ -73,6 +73,7 @@ The PMSA003I, AS3935, DS3231, and PCA9548 have no firmware driver. They need pur
 │   └── no-host-packages/      # an empty environment that keeps host packages out of type checks
 ├── typings/                   # MicroPython stubs from PyPI (gitignored; `just stubs` rebuilds it)
 ├── backups/                   # device filesystem backups (gitignored; they contain secrets.py)
+├── .micropico                 # activates the MicroPico extension in VS Code
 ├── justfile                   # every task
 └── pyproject.toml             # host tooling, stub versions, basedpyright and ruff configuration
 ```
@@ -97,6 +98,8 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 `just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`, which on the development Presto is Pimoroni's launcher. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
 
 The recipes pick the first USB serial device. To choose another, set `PRESTO_PORT`, for example `PRESTO_PORT=/dev/cu.usbmodem211201 just repl`.
+
+mpremote opens the serial port exclusively, and so does the MicroPico extension in Visual Studio Code. Only one of them can talk to the Presto at a time, so disconnect MicroPico before you run a recipe.
 
 ### Secrets
 
@@ -139,7 +142,16 @@ basedpyright and ruff read their settings from `pyproject.toml`, so every editor
 
 #### Visual Studio Code
 
-Install the basedpyright, Ruff, and Python extensions, which `.vscode/extensions.json` recommends. The workspace settings switch Pylance off, because Pylance ignores `venvPath` and so resolves CPython-only modules. They also tell basedpyright and Ruff to use the versions in `.venv`. Avoid the MicroPico extension, which installs its own Pico stubs and settings that conflict with these.
+`.vscode/extensions.json` recommends the basedpyright, Ruff, Python, and MicroPico extensions. The workspace settings switch Pylance off, because Pylance ignores `venvPath` and so resolves CPython-only modules. They also tell basedpyright and Ruff to use the versions in `.venv`.
+
+[MicroPico](https://github.com/paulober/MicroPico) connects to the Presto from the editor, with a REPL terminal, a run button, and file transfer. The committed `.micropico` file activates it, and the workspace settings fit it to this project.
+
+- `micropico.syncFolder` is `src`, so **MicroPico: Upload Project to Board** copies `src/` to the device root, as `just deploy` does. Like deploy, it writes to flash and replaces the device's `main.py`, so run `just backup` first. It skips unchanged files and never deletes files from the device.
+- `micropico.pyIgnore` adds `__pycache__` and `secrets.example.py` to MicroPico's defaults, the same entries that `just deploy` skips.
+- MicroPico's **Run** command sends only the open file, so its imports resolve against the files already on the device. To test the whole app from `src/`, use `just run`.
+- MicroPico connects automatically when it finds the Presto, which has USB ID `2e8a:0005`. To connect only on request, add `"micropico.autoConnect": false` to your user settings.
+
+Never run **MicroPico: Initialize MicroPico Project** in this repository. Its JSON reader rejects the comments in `.vscode/settings.json` and `.vscode/extensions.json`, so the command replaces both files with its own defaults, including `"python.languageServer": "Pylance"`. If that happens, restore them with `git checkout -- .vscode`. MicroPico's own Pico stubs live in your home folder and do not affect this project, because basedpyright reads `pyproject.toml`.
 
 #### Zed
 
@@ -174,6 +186,7 @@ Pimoroni publishes firmware on the [Presto releases page](https://github.com/pim
 
 | Symptom | Fix |
 | --- | --- |
+| mpremote reports `failed to access` the port, `(it may be in use by another program)` | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry. |
 | mpremote reports `could not enter raw repl` | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry. |
 | More than one serial device is connected | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow). |
 | The editor accepts `import subprocess` | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright. |

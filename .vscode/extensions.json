@@ -5,12 +5,14 @@
     // Linting and formatting. Reads [tool.ruff] in pyproject.toml.
     "charliermarsh.ruff",
     // Interpreter discovery, which basedpyright uses to find its pinned copy in .venv.
-    "ms-python.python"
+    "ms-python.python",
+    // MicroPico connects to the Presto for a REPL, running files, and uploading src/. The committed
+    // .micropico file activates it. Never run its "Initialize MicroPico Project" command, which
+    // replaces this file and settings.json and switches the editor to Pylance.
+    "paulober.pico-w-go"
   ],
   "unwantedRecommendations": [
     // Pylance ignores venvPath, so it resolves CPython-only modules that do not exist on the Presto.
-    "ms-python.vscode-pylance",
-    // MicroPico installs its own Pico stubs and settings, which conflict with ./typings and ./stubs.
-    "paulober.pico-w-go"
+    "ms-python.vscode-pylance"
   ]
 }

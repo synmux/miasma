@@ -1,0 +1,3 @@
+{
+  "info": "Activates the MicroPico extension in VS Code. Never run MicroPico's Initialize MicroPico Project command here, because it replaces .vscode/settings.json. See README.md."
+}
