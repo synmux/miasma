@@ -1,0 +1,91 @@
+[project]
+name = "miasma"
+version = "0.1.0"
+description = "Ambient conditions monitor for Mog, built on a Pimoroni Presto running MicroPython"
+readme = "README.md"
+# This is the host-side Python used for tooling (mpremote, pyright, ruff, mpy-cross).
+# The code in src/ runs on the Presto under MicroPython, not under this interpreter.
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+# Host-side tooling. `uv sync` installs this group into .venv.
+dev = [
+  "basedpyright>=1.39",
+  # Keep mpremote and mpy-cross on the same minor version as the Presto firmware (MicroPython 1.29).
+  "mpremote~=1.29.0",
+  "mpy-cross~=1.29.0",
+  "ruff>=0.14",
+]
+# MicroPython type stubs. Never installed into .venv: `just stubs` installs the locked
+# versions into ./typings, where pyright uses them as both stubPath and typeshedPath.
+# The Presto is an RP2350 with a CYW43 radio, so the Pico 2 W board stubs are the closest match.
+stubs = ["micropython-rp2-rpi_pico2_w-stubs~=1.29.0"]
+
+[tool.uv]
+# Not a distributable package: uv only manages the tooling environment.
+package = false
+default-groups = ["dev"]
+
+# ###################################################################
+# basedpyright (CLI, Zed, the VS Code extension, Neovim) and pyright read this table.
+# Pylance also reads it but ignores venvPath/venv, so it sees the host's CPython stdlib.
+# See "Editor setup" in README.md.
+# ###################################################################
+[tool.pyright]
+include = ["src", "tools", "tests"]
+exclude = ["**/__pycache__", ".venv", "typings", "stubs", "backups"]
+# Vendored and generated stubs are third-party code: resolve them, but report nothing in them.
+ignore = ["typings", "stubs"]
+
+# MicroPython stubs from PyPI (see the `stubs` dependency group).
+# stubPath wins over every other import source; typeshedPath swaps CPython's stdlib
+# stubs for MicroPython's, so `time.ticks_ms()` resolves and `time.perf_counter()` fails.
+stubPath = "typings"
+typeshedPath = "typings"
+# Presto firmware modules that the PyPI stubs do not cover, first match wins:
+#   stubs/frozen   - real source of the firmware's frozen Python modules (presto, touch, ezwifi, umqtt, ...)
+#   stubs/pimoroni - Pimoroni's hand-written stubs, for the modules that still match the firmware
+#   stubs/device   - names-only stubs for every Pimoroni C module, generated from the device
+extraPaths = ["stubs/frozen", "stubs/pimoroni", "stubs/device"]
+
+# Point the checker at an empty environment. Otherwise it asks the host interpreter for its
+# search paths, and CPython-only modules (subprocess, pathlib, ...) and host packages
+# (serial, mpremote, ...) resolve as if they existed on the Presto.
+venvPath = "stubs"
+venv = "no-host-packages"
+
+pythonVersion = "3.9"
+pythonPlatform = "Linux"
+typeCheckingMode = "standard"
+
+# Stub-only packages have no source by design.
+reportMissingModuleSource = "none"
+reportMissingImports = "error"
+# tests/typecheck_environment.py relies on this: an ignore comment that no longer suppresses
+# anything means a module that must not resolve has started resolving.
+reportUnnecessaryTypeIgnoreComment = "error"
+
+# ###################################################################
+# ruff
+# ###################################################################
+[tool.ruff]
+line-length = 120
+# MicroPython's syntax is roughly Python 3.9 without the newer stdlib.
+target-version = "py39"
+# Names the MicroPython compiler provides without an import.
+builtins = ["const", "micropython", "ptr", "ptr8", "ptr16", "ptr32", "uint"]
+extend-exclude = ["typings", "stubs", "backups"]
+
+[tool.ruff.lint]
+extend-select = [
+  "B",   # flake8-bugbear
+  "I",   # isort
+  "N",   # pep8-naming
+  "SIM", # flake8-simplify
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The environment self-test imports modules only so the type checker resolves them, and groups
+# them by stub source, so import sorting would scramble its section comments.
+"tests/typecheck_environment.py" = ["E402", "F401", "I001"]

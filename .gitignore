@@ -1,0 +1,24 @@
+# Host Python tooling (managed by uv)
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# MicroPython stub packages installed from PyPI by `just stubs`.
+# Regenerated from uv.lock, so never committed.
+/typings/
+
+# Device filesystem backups taken by `just backup`.
+# They contain secrets.py (Wi-Fi credentials), so they must never be committed.
+/backups/
+
+# Wi-Fi and other credentials. Copy src/secrets.example.py to src/secrets.py.
+secrets.py
+
+# Compiled MicroPython bytecode produced by mpy-cross
+*.mpy
+
+# Editor and OS noise
+.DS_Store
+.idea/
