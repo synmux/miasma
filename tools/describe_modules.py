@@ -11,6 +11,9 @@ The module list is an explicit allow-list. It deliberately excludes:
     an application.
   - Modules the PyPI stubs in ./typings already cover (machine, rp2, network, ...).
   - Frozen pure-Python modules (presto, touch, ezwifi, ...): stubs/frozen vendors their source.
+
+TODO: add unit tests for the rendering functions once the project has a MicroPython test runner.
+Until then, `just typecheck` checks the output indirectly, through tests/typecheck_environment.py.
 """
 
 import os
