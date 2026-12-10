@@ -1,0 +1,16 @@
+{
+  "recommendations": [
+    // Type checking and IntelliSense. Reads [tool.pyright] in pyproject.toml.
+    "detachhead.basedpyright",
+    // Linting and formatting. Reads [tool.ruff] in pyproject.toml.
+    "charliermarsh.ruff",
+    // Interpreter discovery, which basedpyright uses to find its pinned copy in .venv.
+    "ms-python.python"
+  ],
+  "unwantedRecommendations": [
+    // Pylance ignores venvPath, so it resolves CPython-only modules that do not exist on the Presto.
+    "ms-python.vscode-pylance",
+    // MicroPico installs its own Pico stubs and settings, which conflict with ./typings and ./stubs.
+    "paulober.pico-w-go"
+  ]
+}

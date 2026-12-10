@@ -1,0 +1,23 @@
+// Project settings for Zed. basedpyright and ruff read their configuration from pyproject.toml.
+{
+  "languages": {
+    "Python": {
+      "language_servers": ["basedpyright", "ruff", "..."]
+    }
+  },
+  "lsp": {
+    // Run the versions locked in uv.lock, so the editor matches `just typecheck` and `just lint`.
+    "basedpyright": {
+      "binary": {
+        "path": ".venv/bin/basedpyright-langserver",
+        "arguments": ["--stdio"]
+      }
+    },
+    "ruff": {
+      "binary": {
+        "path": ".venv/bin/ruff",
+        "arguments": ["server"]
+      }
+    }
+  }
+}
