@@ -57,14 +57,14 @@ basedpyright reads `[tool.pyright]` in `pyproject.toml` and resolves imports in 
 
 `tests/typecheck_environment.py` is a self-test for this setup. Lines marked `# pyright: ignore[...]` must fail, and `reportUnnecessaryTypeIgnoreComment` is an error, so a resolution leak fails `just typecheck`. When you add a module to the firmware stubs, add an import of it there.
 
-Do not edit files under `stubs/` by hand. Regenerate them with the recipes. To give a Pimoroni C module real signatures, write a hand-maintained stub from the pimoroni-pico C++ bindings, at the commit in the firmware's `version.PIMORONI_PICO_SHA`, and document where it lives.
+Do not edit files under `stubs/` by hand. Regenerate them with the recipes. To give a Pimoroni C module real signatures, write a hand-maintained stub from the pimoroni-pico C++ bindings at tag `v1.29.0`, the source this firmware built, and document where it lives. Do not use the firmware's `version.PIMORONI_PICO_SHA` for this, because it holds the Presto repository's commit.
 
 ## Environment notes
 
 - syn's global `uv` config sets `exclude-newer = "7 days"`, so packages published in the past week do not resolve. Respect that cooldown and do not override it.
 - The host Python is 3.15 (`.python-version`). It runs the tooling only.
 - `.micropico` activates the MicroPico extension in Visual Studio Code, and `.vscode/settings.json` points MicroPico's uploads at `src/`. Keep both. Never run or suggest MicroPico's **Initialize MicroPico Project** command, which replaces the commented `.vscode` JSON files with defaults that switch the editor to Pylance.
-- Firmware details: Presto firmware v2.0.0, MicroPython 1.29.0, micropython-lib `ee4bb8ff`, pimoroni-pico `b96a8cbe`. "Update the firmware" in README.md lists every pin to change when the firmware changes.
+- Firmware details: Presto firmware v2.0.0, MicroPython 1.29.0, pimoroni/micropython branch `feature/presto-wireless-august-2026`, micropython-lib `ee4bb8ff`, pimoroni-pico `v1.29.0`. The device's `version.PIMORONI_PICO_SHA` (`b96a8cbe`) is the Presto repository's v2.0.0 commit, so ignore it. "Update the firmware" in README.md lists every pin to change when the firmware changes.
 
 ## Conventions
 

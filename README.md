@@ -34,7 +34,9 @@ Two MicroPython-specific project managers exist, and neither beats `uv` here. [m
 
 ## The Presto
 
-The development Presto runs Pimoroni's [Presto firmware v2.0.0](https://github.com/pimoroni/presto/releases/tag/v2.0.0), which is MicroPython 1.29.0 plus Pimoroni's additions. Frozen modules are Python modules compiled into the firmware image, so they import without any file on the device.
+The development Presto runs Pimoroni's [Presto firmware v2.0.0](https://github.com/pimoroni/presto/releases/tag/v2.0.0), which is MicroPython 1.29.0 plus Pimoroni's additions. The release builds MicroPython from the `feature/presto-wireless-august-2026` branch of [pimoroni/micropython](https://github.com/pimoroni/micropython), and Pimoroni's drivers from [pimoroni-pico `v1.29.0`](https://github.com/pimoroni/pimoroni-pico/tree/v1.29.0). That tag merged the `patch/micropython-1.29.0` branch that the build checked out, and the branch's last commit, `0d1c4663`, differs from the tag only in `micropython/modules/picographics/README.md`.
+
+On the device, `version.PIMORONI_PICO_SHA` reports `b96a8cbe`, which is the Presto repository's v2.0.0 commit. pimoroni-pico's `genversion.sh` fills that constant from `$GITHUB_SHA`, and the build runs in the Presto repository, so the name misleads. Use the pimoroni-pico tag above when you need the C++ source. Frozen modules are Python modules compiled into the firmware image, so they import without any file on the device.
 
 | Kind | Modules |
 | --- | --- |
@@ -198,12 +200,14 @@ Pimoroni publishes firmware on the [Presto releases page](https://github.com/pim
 4. If the MicroPython version changed, update the `~=1.29.0` pins for `mpremote`, `mpy-cross`, and the stubs package in `pyproject.toml`.
 5. Run `uv lock` and then `just setup`.
 6. In the `justfile`, set `presto_ref` to the release tag.
-7. In the `justfile`, set `micropython_lib_ref` to the `lib/micropython-lib` submodule commit of the MicroPython branch that the release's `ci/micropython.sh` names.
-8. Run `just vendor-frozen`.
-9. Run `just stubs-device` to regenerate `stubs/device` from the new firmware.
-10. Repeat the stub audit: for each module in `pimoroni_stub_modules`, compare the names in its `stubs/pimoroni` stub with the names in its regenerated `stubs/device` stub, at module level and on each class.
-11. Remove every module whose names differ from `pimoroni_stub_modules`, and run `just vendor-pimoroni-stubs`.
-12. Run `just check`.
+7. In the `justfile`, set `micropython_lib_ref` to the `lib/micropython-lib` submodule commit of the pimoroni/micropython branch that `MICROPYTHON_VERSION` names in the release's `ci/micropython.sh`.
+8. Find the pimoroni-pico source, which `PIMORONI_PICO_VERSION` names in the same file. If Pimoroni has since merged and deleted that branch, use the tag that merged it. Ignore `version.PIMORONI_PICO_SHA`, which holds the Presto repository's commit.
+9. Record that pimoroni-pico source in the link in "The Presto" and in the firmware details in `AGENTS.md`.
+10. Run `just vendor-frozen`.
+11. Run `just stubs-device` to regenerate `stubs/device` from the new firmware.
+12. Repeat the stub audit: for each module in `pimoroni_stub_modules`, compare the names in its `stubs/pimoroni` stub with the names in its regenerated `stubs/device` stub, at module level and on each class.
+13. Remove every module whose names differ from `pimoroni_stub_modules`, and run `just vendor-pimoroni-stubs`.
+14. Run `just check`.
 
 ## Troubleshooting
 
