@@ -1,5 +1,7 @@
 # slop-cop configuration: https://github.com/yasyf/slop-cop
 #
-# This project writes UK English, so slop-cop's US spelling rule only flags correct words
-# such as "customised", "licence", and "behaviour".
-disable = ["us-english-spelling"]
+# This project writes UK English. These rules enforce US conventions, so they flag correct text.
+#   - us-english-spelling flags UK spellings such as "customised", "licence", and "behaviour".
+#   - quote-period-placement moves every full stop inside the closing quotation mark. British
+#     style puts it outside after a quoted word or fragment, as in `such as "licence".`
+disable = ["us-english-spelling", "quote-period-placement"]

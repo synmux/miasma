@@ -65,6 +65,6 @@ Do not edit files under `stubs/` by hand. Regenerate them with the recipes. To g
 
 ## Conventions
 
-- UK English in prose, comments, and identifiers where natural. `.slopcop.toml` turns off slop-cop's `us-english-spelling` rule, which flags correct UK spellings such as "licence".
+- UK English in prose, comments, and identifiers where natural. `.slopcop.toml` turns off two slop-cop rules that enforce US conventions. `us-english-spelling` flags correct UK spellings such as "licence", and `quote-period-placement` wants every full stop inside the quotation marks. Follow British style instead, with the full stop inside when it ends a quoted sentence and outside after a quoted word or fragment.
 - Descriptive names everywhere, including loop variables.
 - Commits use Conventional Commits with a GitMoji, for example `✨ feat(sensors): read the SCD-41`, with a detailed multi-line body. Commit after each feature or fix.
