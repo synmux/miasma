@@ -42,17 +42,39 @@ The development Presto runs Pimoroni's [Presto firmware v2.0.0](https://github.c
 | Frozen Pimoroni Python modules | `presto`, `touch`, `ezwifi`, `qwstpad`, `psram`, `lsm6ds3` |
 | Frozen micropython-lib packages | `umqtt.simple`, `urllib.urequest`, `sdcard`, `datetime`, `aioble`, `requests` |
 
-The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector. Several sensors from the bill of materials already have firmware drivers:
+The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector.
 
-| Part | Measures | Firmware module | Stub quality |
-| --- | --- | --- | --- |
-| SCD-41 | CO2, temperature, humidity | `breakout_scd41` | names only |
-| ICP-10125 | pressure | `breakout_icp10125` | full signatures |
-| BME690 | gas, temperature, pressure, humidity | `breakout_bme69x` | names only |
-| AS7343 | spectral light | `breakout_as7343` | names only |
-| Qw/ST Pad | button presses | `qwstpad` | real source |
+### Drivers for the bill of materials
 
-The PMSA003I, AS3935, DS3231, and PCA9548 have no firmware driver. They need pure-Python drivers, which can come from `mip` or from new code in `src/`.
+Six parts from the bill of materials already have drivers in the firmware, so they need nothing installed on the device. Pimoroni's sensor drivers talk to the sensor chip, so they are likely to work with the Adafruit SCD-41 and AS7343 boards too. Nobody has tested that yet, because the development Presto has no sensors attached.
+
+| Part | Measures | Firmware module | Documentation | Stub quality |
+| --- | --- | --- | --- | --- |
+| Adafruit SCD-41 | CO2, temperature, humidity | `breakout_scd41` | [Pimoroni module README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/modules/breakout_scd41) | names only |
+| Pimoroni ICP-10125 | pressure | `breakout_icp10125` | [Pimoroni module README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/modules/breakout_icp10125) | full signatures |
+| Pimoroni BME690 | gas, temperature, pressure, humidity | `breakout_bme69x` | [Pimoroni example README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/examples/breakout_bme690) | names only |
+| Adafruit AS7343 | spectral light | `breakout_as7343` | [Pimoroni examples](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/examples/breakout_as7343), which have no README | names only |
+| Adafruit SPH0645LM4H | sound | `machine.I2S` | [MicroPython's `machine.I2S` reference](https://docs.micropython.org/en/latest/library/machine.I2S.html) and [Mike Teachman's I2S examples](https://github.com/miketeachman/micropython-i2s-examples) | full signatures |
+| Qw/ST Pad | button presses | `qwstpad` | [pimoroni/qwstpad-micropython](https://github.com/pimoroni/qwstpad-micropython) | real source |
+
+The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides.
+
+The other four parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first.
+
+| Part | Measures | Driver | Install | Licence |
+| --- | --- | --- | --- | --- |
+| DFRobot Gravity Lightning Distance Sensor, SEN0290 | lightning distance and energy | DFRobot's [MicroPython driver](https://github.com/DFRobot/DFRobot_AS3935/tree/master/MicroPython) | `just mip github:DFRobot/DFRobot_AS3935/MicroPython/DFRobot_AS3935_Lib.py` | MIT |
+| Adafruit DS3231 | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231) | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py` | MIT |
+| Adafruit PCA9548 | I2C multiplexer | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py) | `just mip github:sparkfun/qwiic_tca9548a_py` | MIT |
+| Adafruit PMSA003I | particulate matter | None for MicroPython. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py) into `src/miasma/`. | not applicable | MIT |
+
+The lightning sensor is built around the AS3935 chip, which the block diagram in CONTEXT.md names. DFRobot makes the sensor, and its repository keeps the MicroPython driver beside the Arduino library.
+
+Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the general-purpose one, and it supports alarms.
+
+Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so a small helper in `src/miasma/` avoids that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it.
+
+Adafruit's PMSA003I driver reads a 32-byte frame from I2C address `0x12` and checks the checksum in its last two bytes. It depends on CircuitPython's `adafruit_bus_device` and `digitalio`, so the port reads the frame with `machine.I2C.readfrom_into` instead.
 
 ## Project layout
 
