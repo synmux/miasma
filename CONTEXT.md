@@ -25,7 +25,7 @@ The Presto is built around the [Raspberry Pi RP2350 MCU](https://pip-assets.rasp
 
 The Presto has a square (1:1 aspect ratio) 4in touchscreen. We are also using the [Qw/ST Pad](https://thepihut.com/products/qw-st-pad-i2c-game-controller) to provide more physical controls.
 
-We will write our code in C/C++ and use [LVGL Open](https://lvgl.io/docs/open/introduction) to build and operate the graphical interface.
+We will write our code in Micropython.
 
 It should function if any or all of the sensors are missing so that I can develop the code on a local Presto, which doesn't have any of the sensors (or the I2C multiplexer) attached.
 
