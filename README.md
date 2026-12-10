@@ -74,6 +74,7 @@ The PMSA003I, AS3935, DS3231, and PCA9548 have no firmware driver. They need pur
 ├── typings/                   # MicroPython stubs from PyPI (gitignored; `just stubs` rebuilds it)
 ├── backups/                   # device filesystem backups (gitignored; they contain secrets.py)
 ├── .micropico                 # activates the MicroPico extension in VS Code
+├── LICENSE                    # MIT
 ├── justfile                   # every task
 └── pyproject.toml             # host tooling, stub versions, basedpyright and ruff configuration
 ```
@@ -191,3 +192,7 @@ Pimoroni publishes firmware on the [Presto releases page](https://github.com/pim
 | More than one serial device is connected | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow). |
 | The editor accepts `import subprocess` | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright. |
 | The editor cannot resolve `machine` or `presto` | `typings/` is missing. Run `just stubs`. |
+
+## Licence
+
+The MIT licence in [LICENSE](LICENSE) covers Miasma. The vendored files in `stubs/` keep their upstream licences, which [stubs/README.md](stubs/README.md) lists.

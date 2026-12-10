@@ -16,6 +16,8 @@ Never edit these files by hand. The `justfile` recipes below regenerate each fol
 
 `frozen/` holds the real Python source of the ten frozen firmware modules that the PyPI stubs lack, namely `ezwifi`, `lsm6ds3`, `presto`, `psram`, `qwstpad`, `touch`, `umqtt.simple`, `urllib.urequest`, `sdcard`, and `datetime`. The firmware's `boot.py` is left out, because importing it reconfigures the C++ allocator.
 
+`frozen/` also holds `LICENSE.pimoroni-presto` and `LICENSE.micropython-lib`, the upstream licence texts that the MIT terms require every copy to carry. `just vendor-frozen` fetches them with the modules. pimoroni-pico-stubs has no licence file, only the MIT declaration in its `pyproject.toml`, so `pimoroni/` has no licence text to carry.
+
 ## The 2024 Pimoroni stub audit
 
 Pimoroni last published `pimoroni-pico-stubs` in March 2024, for MicroPython 1.21 on the RP2040. For each Pimoroni C module, the audit compared the names in that stub with the names the Presto firmware exposes, at module level and on each class, as `stubs/device` records them. Only exact matches went into `pimoroni/`. Those 23 modules are listed in `pimoroni_stub_modules` in the `justfile`.

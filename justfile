@@ -153,17 +153,20 @@ stubs-device:
 vendor-frozen:
     #!/usr/bin/env bash
     set -euo pipefail
-    presto_base="https://raw.githubusercontent.com/pimoroni/presto/{{ presto_ref }}/modules/py_frozen"
+    presto_base="https://raw.githubusercontent.com/pimoroni/presto/{{ presto_ref }}"
     library_base="https://raw.githubusercontent.com/micropython/micropython-lib/{{ micropython_lib_ref }}"
     rm -rf stubs/frozen
     mkdir -p stubs/frozen/umqtt stubs/frozen/urllib
     for module in {{ presto_frozen_modules }}; do
-        curl -fsSL "$presto_base/$module.py" -o "stubs/frozen/$module.py"
+        curl -fsSL "$presto_base/modules/py_frozen/$module.py" -o "stubs/frozen/$module.py"
     done
     curl -fsSL "$library_base/micropython/umqtt.simple/umqtt/simple.py" -o stubs/frozen/umqtt/simple.py
     curl -fsSL "$library_base/micropython/urllib.urequest/urllib/urequest.py" -o stubs/frozen/urllib/urequest.py
     curl -fsSL "$library_base/micropython/drivers/storage/sdcard/sdcard.py" -o stubs/frozen/sdcard.py
     curl -fsSL "$library_base/python-stdlib/datetime/datetime.py" -o stubs/frozen/datetime.py
+    # Both projects are MIT licensed, and the MIT terms require copies to carry the licence text.
+    curl -fsSL "$presto_base/LICENSE" -o stubs/frozen/LICENSE.pimoroni-presto
+    curl -fsSL "$library_base/LICENSE" -o stubs/frozen/LICENSE.micropython-lib
     echo "Vendored $(find stubs/frozen -name '*.py' | wc -l | tr -d ' ') frozen modules into stubs/frozen"
 
 # Re-download the audited 2024 Pimoroni stubs into stubs/pimoroni from the pinned ref
