@@ -1,0 +1,70 @@
+# AGENTS.md
+
+Context for AI coding agents working on Miasma. Read [README.md](README.md) for the full developer documentation and [CONTEXT.md](CONTEXT.md) for the product design.
+
+## What this is
+
+Miasma is an ambient conditions monitor for Mog. It runs on a Pimoroni Presto, an RP2350 board with a 480×480 touchscreen, and it is written in MicroPython. Every file in `src/` runs on the device under MicroPython 1.29, never under CPython.
+
+The UI uses PicoGraphics and PicoVector. The stock Presto firmware has no LVGL, so ignore any LVGL references in older notes.
+
+CONTEXT.md sets a hard requirement. The code must work when any or all sensors, and the PCA9548 I2C multiplexer, are missing. The development Presto has none of them attached, so a missing sensor must never crash the application.
+
+## Commands
+
+Run every command through `just`. Recipes run under bash, so they work from fish.
+
+| Command | Use |
+| --- | --- |
+| `just setup` | Install `.venv` and `typings/`. Run it first in a fresh checkout. |
+| `just check` | Runs the quality gate of ruff, basedpyright, and an `mpy-cross` compile. It must pass before every commit. |
+| `just fix` | Apply ruff autofixes and formatting. |
+| `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash. |
+| `just backup` | Copy the device file system to `backups/`. |
+| `just deploy` | Write `src/` to flash and replace the device's `main.py`. |
+
+## Device safety rules
+
+- Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto's `main.py` is syn's customised Pimoroni launcher, which imports `word_clock` first, and the device also holds `secrets.py`.
+- Run `just backup` before any write to the device's flash.
+- Never print, commit, or quote `secrets.py` or anything in `backups/`.
+- Never import `_boot`, `_boot_fat`, `boot`, or `main` on the device to inspect them. `_boot*` runs file system mount-or-format code at import time.
+- After a device session, run `just reset` so the launcher runs again.
+- mpremote picks the first USB serial device. Set `PRESTO_PORT` when more than one is connected.
+
+## Device code rules
+
+- Put application code in the `src/miasma/` package. `src/main.py` stays a thin entry point. Do not use `src/lib/`, because `/remote/lib` is not on `sys.path` during `just run`.
+- Import only modules that exist on the Presto. basedpyright enforces this: CPython-only modules such as `pathlib`, `subprocess`, or `typing` at run time fail the type check.
+- For type-only imports, use the `TYPE_CHECKING = False` / `if TYPE_CHECKING:` pattern, because MicroPython has no `typing` module at run time.
+- Use `micropython.const()` for integer constants. ruff treats `const` and the pointer types of MicroPython's Viper code emitter (`ptr8`, `ptr16`, `ptr32`, `uint`) as builtins.
+- f-strings work. Positional-only parameters (`/`) do not, and `just compile` catches them.
+- Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.
+- No unit tests exist yet. TODO: add one with the first sensor logic, either on the MicroPython 1.29 Unix port or on the device. Keep logic separate from hardware access so that it can be tested.
+
+## Type stubs
+
+basedpyright reads `[tool.pyright]` in `pyproject.toml` and resolves imports in this order:
+
+1. `typings/` holds the PyPI MicroPython stubs (gitignored; `just stubs` rebuilds them). They are both `stubPath` and `typeshedPath`.
+2. `stubs/frozen/` holds the real source of the firmware's frozen modules, vendored by `just vendor-frozen` from pinned refs in the `justfile`.
+3. `stubs/pimoroni/` holds 2024 Pimoroni stubs, vendored by `just vendor-pimoroni-stubs`, for 23 modules that passed a name-by-name audit against the firmware.
+4. `stubs/device/` holds names-only stubs that `tools/describe_modules.py` generates on the device through `just stubs-device`.
+
+`stubs/no-host-packages/` is an empty environment. The `venvPath` and `venv` settings point basedpyright at it so the host's CPython stdlib and `.venv` packages never resolve. Do not remove it.
+
+`tests/typecheck_environment.py` is a self-test for this setup. Lines marked `# pyright: ignore[...]` must fail, and `reportUnnecessaryTypeIgnoreComment` is an error, so a resolution leak fails `just typecheck`. When you add a module to the firmware stubs, add an import of it there.
+
+Do not edit files under `stubs/` by hand. Regenerate them with the recipes. To give a Pimoroni C module real signatures, write a hand-maintained stub from the pimoroni-pico C++ bindings, at the commit in the firmware's `version.PIMORONI_PICO_SHA`, and document where it lives.
+
+## Environment notes
+
+- syn's global `uv` config sets `exclude-newer = "7 days"`, so packages published in the past week do not resolve. Respect that cooldown, and do not override it.
+- The host Python is 3.15 (`.python-version`). It runs the tooling only.
+- Firmware details: Presto firmware v2.0.0, MicroPython 1.29.0, micropython-lib `ee4bb8ff`, pimoroni-pico `b96a8cbe`. "Update the firmware" in README.md lists every pin to change when the firmware changes.
+
+## Conventions
+
+- UK English in prose, comments, and identifiers where natural.
+- Descriptive names everywhere, including loop variables.
+- Commits use Conventional Commits with a GitMoji, for example `✨ feat(sensors): read the SCD-41`, with a detailed multi-line body. Commit after each feature or fix.

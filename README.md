@@ -1,3 +1,181 @@
-# Project Miasma
+# Miasma
 
-A doohickey.
+An ambient conditions monitor for Mog, built on a [Pimoroni Presto](https://shop.pimoroni.com/products/presto) and written in MicroPython. [CONTEXT.md](CONTEXT.md) covers the design, the bill of materials, and the hardware block diagram.
+
+This README describes the development environment. It covers the tools, how the editor finds types for code that runs on a microcontroller, and the day-to-day device workflow.
+
+## Quick start
+
+You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), and a Presto connected over USB-C.
+
+```fish
+just setup          # install host tools into .venv, and MicroPython stubs into ./typings
+just check          # lint, format check, type check, MicroPython compile check
+just run            # run src/main.py on the Presto without writing to its flash
+```
+
+Run `just` with no arguments to list every recipe. The recipes run under bash, so they behave the same from fish, zsh, or bash.
+
+## Package managers
+
+The project has two Python environments, so it uses two package managers. Host tooling runs on your computer under CPython, and `uv` manages it. `pyproject.toml` declares the tools and `uv.lock` pins them. Device libraries run on the Presto under MicroPython, and MicroPython's own installer, `mip`, puts them on the device with `just mip <package>`.
+
+Two MicroPython-specific project managers exist, and neither beats `uv` here. [micropy-cli](https://github.com/BradenM/micropy-cli) has had no release since August 2023. [mpstubs](https://micropython-stubs.readthedocs.io/en/main/12_mpstubs.html), from the maintainer of the MicroPython stubs, first reached PyPI in December 2026. That falls inside the 7-day `exclude-newer` cooldown in the global `uv` config, so `uvx mpstubs` refuses to resolve it. The Pyright configuration in `pyproject.toml` follows the mpstubs template, so the project loses nothing.
+
+| Tool | Version | Purpose |
+| --- | --- | --- |
+| [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html) | 1.29 | Opens the Presto's interactive prompt (the REPL), copies files, mounts folders, and runs `mip` |
+| [mpy-cross](https://pypi.org/project/mpy-cross/) | 1.29 | Compiles sources with MicroPython's own compiler, to catch syntax it rejects |
+| [basedpyright](https://docs.basedpyright.com/) | 1.40 | Type checker and language server |
+| [ruff](https://docs.astral.sh/ruff/) | 0.17 | Linter and formatter |
+| [micropython-rp2-rpi_pico2_w-stubs](https://pypi.org/project/micropython-rp2-rpi_pico2_w-stubs/) | 1.29 | Type stubs for MicroPython 1.29 on an RP2350 with a CYW43 radio |
+
+`mpremote` and `mpy-cross` stay on the firmware's minor version, MicroPython 1.29. The Pico 2 W board stubs are the closest published match for the Presto, which uses the same RP2350 microcontroller and the same CYW43 wireless chip.
+
+## The Presto
+
+The development Presto runs Pimoroni's [Presto firmware v2.0.0](https://github.com/pimoroni/presto/releases/tag/v2.0.0), which is MicroPython 1.29.0 plus Pimoroni's additions. Frozen modules are Python modules compiled into the firmware image, so they import without any file on the device.
+
+| Kind | Modules |
+| --- | --- |
+| Pimoroni C modules | `picographics`, `picovector`, `pimoroni_i2c`, `ulab`, and drivers for 25 breakouts |
+| Frozen Pimoroni Python modules | `presto`, `touch`, `ezwifi`, `qwstpad`, `psram`, `lsm6ds3` |
+| Frozen micropython-lib packages | `umqtt.simple`, `urllib.urequest`, `sdcard`, `datetime`, `aioble`, `requests` |
+
+The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector. Several sensors from the bill of materials already have firmware drivers:
+
+| Part | Measures | Firmware module | Stub quality |
+| --- | --- | --- | --- |
+| SCD-41 | CO2, temperature, humidity | `breakout_scd41` | names only |
+| ICP-10125 | pressure | `breakout_icp10125` | full signatures |
+| BME690 | gas, temperature, pressure, humidity | `breakout_bme69x` | names only |
+| AS7343 | spectral light | `breakout_as7343` | names only |
+| Qw/ST Pad | button presses | `qwstpad` | real source |
+
+The PMSA003I, AS3935, DS3231, and PCA9548 have no firmware driver. They need pure-Python drivers, which can come from `mip` or from new code in `src/`.
+
+## Project layout
+
+```plaintext
+.
+├── src/                       # the Presto's filesystem root: everything here is device code
+│   ├── main.py                # entry point; MicroPython runs /main.py at boot
+│   ├── miasma/                # the application package
+│   └── secrets.example.py     # template for src/secrets.py (Wi-Fi credentials, gitignored)
+├── tests/
+│   └── typecheck_environment.py   # self-test for the type-checking setup (see below)
+├── tools/
+│   └── describe_modules.py    # runs on the Presto to generate stubs/device
+├── stubs/                     # committed type information for the Presto firmware
+│   ├── frozen/                # real source of the firmware's frozen Python modules
+│   ├── pimoroni/              # Pimoroni's hand-written stubs that still match the firmware
+│   ├── device/                # names-only stubs generated from the Presto's C modules
+│   └── no-host-packages/      # an empty environment that keeps host packages out of type checks
+├── typings/                   # MicroPython stubs from PyPI (gitignored; `just stubs` rebuilds it)
+├── backups/                   # device filesystem backups (gitignored; they contain secrets.py)
+├── justfile                   # every task
+└── pyproject.toml             # host tooling, stub versions, basedpyright and ruff configuration
+```
+
+Application code lives in the `src/miasma/` package, not in `src/lib/`. On the Presto, `sys.path` is `['', '.frozen', '/lib']`. While `just run` mounts `src/` at `/remote`, the current directory is `/remote`, so `/remote/miasma` imports and `/remote/lib` does not. Keep `/lib` for packages that `mip` installs.
+
+## Device workflow
+
+| Recipe | Effect | Writes to flash? |
+| --- | --- | --- |
+| `just devices` | Lists the serial ports mpremote can see | no |
+| `just repl` | Opens a REPL; leave it with Ctrl-] or Ctrl-x | no |
+| `just ls [path]` | Shows the device file system as a tree | no |
+| `just run [script]` | Mounts `src/` at `/remote` and runs `src/main.py`, or another script | no |
+| `just backup` | Copies the whole device file system into `backups/<timestamp>/` | no |
+| `just deploy` | Copies `src/` to the device root, then resets the device; asks for confirmation | **yes** |
+| `just reset` | Hard-resets the device, which runs `boot.py` then `main.py` | no |
+| `just mip <package>` | Installs a micropython-lib or GitHub package into `/lib` | **yes** |
+
+`just run` is the normal edit-and-test loop. The Presto reads files from your computer over USB, so it always runs the code in your editor, and the flash never wears.
+
+`just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`, which on the development Presto is Pimoroni's launcher. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
+
+The recipes pick the first USB serial device. To choose another, set `PRESTO_PORT`, for example `PRESTO_PORT=/dev/cu.usbmodem211201 just repl`.
+
+### Secrets
+
+The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `secrets` module when the Presto connects to Wi-Fi. Copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. `just run` serves it to the Presto from your disk, and `just deploy` copies it to flash.
+
+## Quality checks
+
+`just check` runs every check, and it must pass before each commit. `just fix` applies ruff's autofixes and formatting.
+
+| Recipe | What it checks |
+| --- | --- |
+| `just lint` | `ruff check` and `ruff format --check` |
+| `just typecheck` | basedpyright, against the MicroPython and Presto stubs |
+| `just compile` | Every device-side file compiles with `mpy-cross` 1.29, the compiler the firmware uses |
+
+`just compile` exists because Pyright parses the code as Python 3.9. Syntax that Python 3.9 allows and MicroPython lacks passes the type check and fails the compile. Positional-only parameters, as in `def split(first, /, second)`, are one example.
+
+The project has no unit tests yet because it has no application logic to test. TODO: decide where logic tests run once the first sensor code lands. The MicroPython 1.29 Unix port (`brew install micropython`) runs pure logic on the host with the same interpreter as the Presto. Hardware tests need the device, through `just run`.
+
+## Type checking and editor setup
+
+### How imports resolve
+
+Code in `src/` runs on MicroPython, so the editor must judge it against MicroPython's library, not CPython's. basedpyright resolves imports from four sources, and the first match wins.
+
+1. `typings/` holds the PyPI stubs for MicroPython 1.29 on the RP2350, covering `machine`, `rp2`, `network`, `time`, and the rest of the core. `stubPath` gives these priority over everything. `typeshedPath` swaps CPython's standard library stubs for MicroPython's, so `time.ticks_ms()` resolves and `time.perf_counter()` is an error.
+2. `stubs/frozen/` holds the real source of the frozen modules, taken from the exact commits used to build the firmware. Go to definition opens the code the Presto runs.
+3. `stubs/pimoroni/` holds 23 modules from Pimoroni's [pimoroni-pico-stubs](https://github.com/pimoroni/pimoroni-pico-stubs), with real signatures.
+4. `stubs/device/` holds names-only stubs for every Pimoroni C module, generated from the Presto by `just stubs-device`. They give completion and catch misspelt names, but every signature is `(*args, **kwargs) -> Any`.
+
+`stubs/no-host-packages/` closes a leak. Without it, the type checker asks the host's Python interpreter for its search paths, and then `import subprocess`, or `import serial` from the dev tools, resolves as if it existed on the Presto. The `venvPath` and `venv` settings point the checker at this empty environment instead.
+
+### The environment self-test
+
+`tests/typecheck_environment.py` imports something from every stub source and must type-check cleanly. It also contains lines that must fail, such as `import subprocess`, each marked with a `# pyright: ignore[...]` comment. `reportUnnecessaryTypeIgnoreComment` is an error, so if a configuration change lets one of those lines pass, `just typecheck` fails. MicroPython never runs this file.
+
+### Editors
+
+basedpyright and ruff read their settings from `pyproject.toml`, so every editor agrees with `just check`. Run `just setup` before you open the project, so that `.venv` and `typings/` exist.
+
+#### Visual Studio Code
+
+Install the basedpyright, Ruff, and Python extensions, which `.vscode/extensions.json` recommends. The workspace settings switch Pylance off, because Pylance ignores `venvPath` and so resolves CPython-only modules. They also tell basedpyright and Ruff to use the versions in `.venv`. Avoid the MicroPico extension, which installs its own Pico stubs and settings that conflict with these.
+
+#### Zed
+
+`.zed/settings.json` runs basedpyright and ruff from `.venv`. basedpyright is already Zed's default Python language server.
+
+#### Neovim
+
+Point `nvim-lspconfig` at the project's language server binary.
+
+```lua
+vim.lsp.config("basedpyright", { cmd = { ".venv/bin/basedpyright-langserver", "--stdio" } })
+vim.lsp.enable("basedpyright")
+```
+
+## Update the firmware
+
+Pimoroni publishes firmware on the [Presto releases page](https://github.com/pimoroni/presto/releases). Each release has two images. Flash the plain `presto-vX.Y.Z-micropython.uf2`, which keeps your files. The `-with-filesystem` image replaces the whole file system with Pimoroni's examples.
+
+1. Run `just backup`.
+2. Hold the **BOOT** button while you tap **RESET**, and the Presto mounts as a drive named `RP2350`.
+3. Copy the `.uf2` file to the `RP2350` drive.
+4. If the MicroPython version changed, update the `~=1.29.0` pins for `mpremote`, `mpy-cross`, and the stubs package in `pyproject.toml`.
+5. Run `uv lock` and then `just setup`.
+6. In the `justfile`, set `presto_ref` to the release tag.
+7. In the `justfile`, set `micropython_lib_ref` to the `lib/micropython-lib` submodule commit of the MicroPython branch that the release's `ci/micropython.sh` names.
+8. Run `just vendor-frozen`.
+9. Run `just stubs-device` to regenerate `stubs/device` from the new firmware.
+10. Repeat the stub audit: for each module in `pimoroni_stub_modules`, compare the names in its `stubs/pimoroni` stub with the names in its regenerated `stubs/device` stub, at module level and on each class.
+11. Remove every module whose names differ from `pimoroni_stub_modules`, and run `just vendor-pimoroni-stubs`.
+12. Run `just check`.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| mpremote reports `could not enter raw repl` | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry. |
+| More than one serial device is connected | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow). |
+| The editor accepts `import subprocess` | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright. |
+| The editor cannot resolve `machine` or `presto` | `typings/` is missing. Run `just stubs`. |
