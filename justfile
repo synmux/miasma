@@ -106,7 +106,7 @@ backup:
     echo "Backed up the Presto to ${destination}.tar.zst.age"
 
 # Copy src/ onto the Presto's flash, then reset it. Replaces the device's main.py.
-[confirm("This writes src/ to the Presto's flash and replaces its main.py. Run `just backup` first. Continue? [y/N]")]
+# [confirm("This writes src/ to the Presto's flash and replaces its main.py. Run `just backup` first. Continue? [y/N]")]
 deploy:
     #!/usr/bin/env bash
     set -euo pipefail

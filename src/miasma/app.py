@@ -15,15 +15,18 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from picographics import PicoGraphics
 
-MARGIN = 12
-TITLE_SCALE = 4
-BODY_SCALE = 2
-LINE_HEIGHT = 24
+# Sized for the full-resolution 480x480 framebuffer.
+MARGIN = 24
+TITLE_SCALE = 8
+BODY_SCALE = 4
+STATUS_TOP = 128
+LINE_HEIGHT = 48
 
 # Relative to the src/ root, which is the working directory under both `just run` and a deployed boot.
 SPLASH_IMAGE_PATH = "images/splash.png"
 WALLPAPER_IMAGE_PATH = "images/bg.png"
-SPLASH_DURATION_SECONDS = 10
+SPLASH_DURATION_MS = 10_000
+TOUCH_POLL_INTERVAL_MS = 20
 
 
 def draw_centred_png(display: "PicoGraphics", png: PNG, image_path: str, width: int, height: int) -> bool:
@@ -39,15 +42,35 @@ def draw_centred_png(display: "PicoGraphics", png: PNG, image_path: str, width: 
     return True
 
 
+def wait_for_timeout_or_touch(presto: Presto, duration_ms: int) -> bool:
+    """Wait up to duration_ms. Returns True as soon as the screen is touched anywhere, or False on timeout."""
+    started_at = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), started_at) < duration_ms:
+        presto.touch_poll()
+        if presto.touch.state:
+            return True
+        time.sleep_ms(TOUCH_POLL_INTERVAL_MS)
+    return False
+
+
+def wait_for_touch_release(presto: Presto):
+    """Block until no finger is on the screen."""
+    presto.touch_poll()
+    while presto.touch.state:
+        time.sleep_ms(TOUCH_POLL_INTERVAL_MS)
+        presto.touch_poll()
+
+
 def run():
-    presto = Presto()
+    presto = Presto(full_res=True, ambient_light=True)
     display = presto.display
     png = PNG(display)
     text_width = presto.width - 2 * MARGIN
 
+    splash_skipped_by_touch = False
     if draw_centred_png(display, png, SPLASH_IMAGE_PATH, presto.width, presto.height):
         presto.update()
-        time.sleep(SPLASH_DURATION_SECONDS)
+        splash_skipped_by_touch = wait_for_timeout_or_touch(presto, SPLASH_DURATION_MS)
 
     draw_centred_png(display, png, WALLPAPER_IMAGE_PATH, presto.width, presto.height)
 
@@ -60,7 +83,12 @@ def run():
         f"Display {presto.width}x{presto.height}",
     ]
     for line_number, status_line in enumerate(status_lines):
-        display.text(status_line, MARGIN, 64 + line_number * LINE_HEIGHT, text_width, BODY_SCALE)
+        display.text(status_line, MARGIN, STATUS_TOP + line_number * LINE_HEIGHT, text_width, BODY_SCALE)
 
     presto.update()
     print(f"Miasma {VERSION}: status screen drawn")
+
+    if splash_skipped_by_touch:
+        # The main screen is already showing. Swallow the touch that skipped the splash so it cannot
+        # also press a control here. Any future input handling must start after this.
+        wait_for_touch_release(presto)
