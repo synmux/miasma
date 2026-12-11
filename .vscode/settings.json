@@ -2,7 +2,7 @@
   // Type checking comes from basedpyright, configured by [tool.pyright] in pyproject.toml.
   // Pylance is switched off because it ignores venvPath and so sees the host's CPython stdlib.
   "python.languageServer": "None",
-  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+  "python.defaultInterpreterPath": "/Users/syn/src/github.com/synmux/miasma/.venv/bin/python",
   // Use the basedpyright version locked in uv.lock, so the editor matches `just typecheck`.
   "basedpyright.importStrategy": "fromEnvironment",
 
