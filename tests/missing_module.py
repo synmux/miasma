@@ -4,17 +4,21 @@ import sys
 
 
 def call_without_module(module_name: str, operation):
-    """Call `operation()` with `module_name` unimportable, then put everything back. Returns what `operation` returns.
+    """Call `operation()` with `module_name`, and every submodule of a package, unimportable, then put everything back.
+    Returns what `operation` returns.
 
-    The wrappers import their drivers lazily, so emptying `sys.path` and forgetting the cached module makes that import
-    fail, while the modules that are already loaded keep working.
+    The wrappers import their drivers lazily, so emptying `sys.path` and forgetting the cached modules makes that import
+    fail, while the modules that are already loaded keep working. A package's submodules are forgotten too, so that
+    `from package.module import name` cannot reach the cached module through the cached package.
     """
     saved_path = list(sys.path)
-    saved_module = sys.modules.pop(module_name, None)
+    saved_modules = {}
+    for cached_name in list(sys.modules):
+        if cached_name == module_name or cached_name.startswith(module_name + "."):
+            saved_modules[cached_name] = sys.modules.pop(cached_name)
     sys.path.clear()
     try:
         return operation()
     finally:
         sys.path.extend(saved_path)
-        if saved_module is not None:
-            sys.modules[module_name] = saved_module
+        sys.modules.update(saved_modules)

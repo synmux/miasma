@@ -58,7 +58,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Four more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
 - Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.
 - Logic tests live in `tests/test_*.py` and run on the MicroPython 1.29 Unix port through `tests/run_tests.py`. Write the test first and watch it fail. `tests/fake_i2c.py` fakes the bus, the PCA9548, and boards at register level, and `tests/fakes/` holds stand-ins for firmware modules, which shadow the built-ins on the Unix port. Keep logic separate from hardware access so that it can be tested.
-- Model each chip in `tests/fake_<chip>.py` from its datasheet, and fake each firmware driver in `tests/fakes/` from its pimoroni-pico v1.29.0 binding, argument conversions included. `tests/fakes/time.py` is a clock that moves only when code sleeps or a test calls `fake_clock.advance()`. `missing_module.call_without_module()` makes a driver unimportable. `assertions.expect_error()` checks for an exception, and `tests/fakes/c_binding.py` holds the C argument conversions that fake bindings share.
+- Model each chip in `tests/fake_<chip>.py` from its datasheet, and fake each firmware driver in `tests/fakes/` from its pimoroni-pico v1.29.0 binding, argument conversions included. `tests/fakes/time.py` is a clock that moves only when code sleeps or a test calls `fake_clock.advance()`. `missing_module.call_without_module()` makes a driver module, or a driver package and its submodules, unimportable. `assertions.expect_error()` checks for an exception, and `tests/fakes/c_binding.py` holds the C argument conversions that fake bindings share.
 - `raise ... from error` prints a warning on MicroPython, which lacks exception chaining. Use `from None` and put the original error in the new message.
 
 ## Sensor modules
@@ -139,6 +139,14 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `Lsm6dsox(route, address=LSM6DSOX_ADDRESS, acceleration_range_g=DEFAULT_ACCELERATION_RANGE_G, rotation_range_dps=DEFAULT_ROTATION_RANGE_DPS, data_rate_hz=DEFAULT_DATA_RATE_HZ)`, with the attributes `address`, `acceleration_range_g`, `rotation_range_dps`, and `data_rate_hz`, and the methods `read()`, `sleep()`, and `wake()`.
 - Construction and `wake()` block for `settling_time_ms()`, 99 ms at 104 Hz. `read()` raises `SensorReadError` while the chip sleeps, and once the chip has lost its settings, until `wake()` writes them again.
 - Call only the driver's constructor. Its `gyro()` reads 12.8% low, its rate keys 1.6, 3.33, and 6.66 select kHz rates, and it leaves block data update off.
+
+`miasma.sensors.lis3mdl`, through jposada202020's `micropython_lis3mdl`:
+
+- Constants: `LIS3MDL_ADDRESS`, `LIS3MDL_ADDRESSES`, `FIELD_RANGES_GAUSS`, `DEFAULT_FIELD_RANGE_GAUSS`, `COUNTS_PER_GAUSS`, `MICROTESLA_PER_GAUSS`, `DATA_RATE_HZ`, `SAMPLE_PERIOD_MS`, `TURN_ON_MS`, `CONVERSION_MS`, and `SAMPLE_TIMEOUT_MS`.
+- `field_microtesla(counts, range_gauss)`, and `Lis3mdlReading` with `field_microtesla`, an `(x, y, z)` tuple.
+- `Lis3mdl(route, address=LIS3MDL_ADDRESS, range_gauss=DEFAULT_FIELD_RANGE_GAUSS)`, with the attributes `address` and `range_gauss`, and the methods `read()`, `sleep()`, and `wake()`.
+- Construction and `wake()` block for about 14 ms. `read()` blocks until a new sample arrives, for at most `SAMPLE_PERIOD_MS`. It raises `SensorReadError` while the chip sleeps, when no sample arrives within `SAMPLE_TIMEOUT_MS`, and once the chip has lost its settings, until `wake()` writes them again.
+- Call only the driver's constructor, which also starts the chip converting. Its `magnetic` reads without the auto-increment bit, its rate names above 80 Hz are mirrored, and its `data_rate` and `operation_mode` getters raise `IndexError` on settings the chip uses. Set bit 7 of the register address for every multibyte transfer.
 
 ## Type stubs
 
