@@ -99,7 +99,7 @@ backup:
     {{ mpremote }} fs cp -r :/ "${destination}/"
     tar -cf "${destination}.tar" "${destination}"
     zstd -9vv "${destination}.tar"
-    age --encrypt -r "${recipient}" -o "${destination}.tar.zstd.age" "${destination}.tar.zst"
+    age --encrypt -r "${recipient}" -o "${destination}.tar.zst.age" "${destination}.tar.zst"
     rm -rf "${destination}"
     rm -rf "${destination}.tar"
     rm -rf "${destination}.tar.zst"
