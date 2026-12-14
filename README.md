@@ -692,7 +692,7 @@ The field is along the chip's axes, and it includes the offsets that the board a
 
 `src/main.py` calls `miasma.app.run()`, which first shows the splash screen, `images/splash.png`, for 10 seconds or until someone touches the screen. The sensor check screen follows and shows whether each module answers. It holds for 10 seconds after its last check finishes, or until someone touches the screen. Last comes a status screen over the wallpaper, `images/bg.png`, which shows the versions of Miasma and the firmware's MicroPython and stands in for the real monitor.
 
-A touch ends a screen only when it is a new press. A finger still on the glass from the screen before must lift first, so one touch skips one screen, and a finger left on the glass only lets the wait run out.
+A touch ends a screen only when it is a new press. A finger still on the glass from the screen before must lift first, so one touch skips one screen, and a finger left on the glass only lets the wait run out. A press counts only after the panel has read untouched for half a second, `RELEASE_SETTLE_MS`. When the touch controller fails to answer, the firmware's driver reports no touch for about 420 ms, and the half second covers that gap under a resting finger. A tap in a screen's first half second therefore does not count.
 
 ### Sensor check
 
