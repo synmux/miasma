@@ -8,3 +8,8 @@ def expect_error(error_type, operation) -> Exception:
     except error_type as error:
         return error
     raise AssertionError(f"expected {error_type.__name__}")
+
+
+def close_to(actual: float, expected: float, relative_tolerance: float = 1e-6) -> bool:
+    """Return whether `actual` is within `relative_tolerance` of `expected`, for results of float arithmetic."""
+    return abs(actual - expected) <= relative_tolerance * abs(expected)

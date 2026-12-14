@@ -195,6 +195,8 @@ Six parts from the bill of materials already have drivers in the firmware, so th
 
 The firmware's `breakout_icp10125` decodes pressure from the wrong bytes, so it reads high by up to about 4.7 hPa. "ICP-10125" under "Sensor modules" has the details.
 
+Miasma does not use the firmware's `breakout_as7343`, because it can hang the app, returns stale data, and sets the wrong integration time. "AS7343" under "Sensor modules" explains each defect.
+
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
 The other five parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
@@ -228,7 +230,7 @@ The PMSA003I has no MicroPython driver yet, so it has no module. The Qw/ST Pad i
 
 Nothing in this section has run against real sensors. The development Presto has none attached, so the logic tests in `tests/` run each wrapper against a fake bus.
 
-Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import.
+Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import. The AS7343 wrapper uses no driver, because it talks to the chip's registers itself.
 
 ```python
 from miasma.bus import open_qwst_bus
@@ -398,6 +400,49 @@ The driver starts with the configuration from Bosch's forced-mode example, which
 
 The driver sets the ambient temperature in Bosch's API to a fixed 20 °C, which the API uses when it converts the heater's target temperature into a resistance, and the binding cannot change that. The plate's real temperature therefore drifts a little from its target as the room warms or cools.
 
+### AS7343
+
+`miasma.sensors.as7343` reads the ams OSRAM AS7343 at `0x39` through its registers, without the firmware's `breakout_as7343` driver. It reports raw counts for each spectral channel, ams's basic counts, and an estimate of each channel's irradiance in mW/m². ATIME and ASTEP are the chip's two integration time registers.
+
+| Name                                                                      | Kind     | Meaning                                                                                                                                                |
+| ------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AS7343_ADDRESS`, `AS7343_PART_ID`                                        | constant | `0x39`, and `0x81`, the value of the chip's ID register                                                                                                |
+| `GAINS`                                                                   | constant | The gains the chip takes, from `0.5` to `2048`                                                                                                         |
+| `CHANNEL_COUNTS`                                                          | constant | `6`, `12`, and `18`                                                                                                                                    |
+| `DEFAULT_GAIN`, `DEFAULT_ATIME`, `DEFAULT_ASTEP`, `DEFAULT_CHANNEL_COUNT` | constant | `256`, `29`, `599`, and `18`, which give 50.04 ms per cycle and every spectral channel                                                                 |
+| `MAX_ATIME`, `MAX_ASTEP`, `MAX_COUNT`                                     | constant | `255`, `65534`, and `65535`                                                                                                                            |
+| `READ_TIMEOUT_MARGIN_MS`                                                  | constant | `1000`, how long `read()` waits past the expected measurement time                                                                                     |
+| `CHANNEL_PEAK_WAVELENGTHS_NM`, `CHANNELS_BY_WAVELENGTH`                   | constant | Each channel's peak wavelength, from F1 at 405 nm to the near-infrared (NIR) channel at 855 nm, and the channel names in that order                    |
+| `TYPICAL_RESPONSIVITY_COUNTS` and the `RESPONSIVITY_` constants           | constant | The datasheet's typical responsivity for each channel, and the gain, integration time, and irradiance it was measured at                               |
+| `integration_time_ms(atime, astep)`, `full_scale_count(atime, astep)`     | function | (ATIME + 1) × (ASTEP + 1) × 2.78 µs in milliseconds, and the highest raw count for those settings                                                      |
+| `basic_counts(raw_count, gain, integration_time)`                         | function | Raw counts divided by gain and by integration time in milliseconds                                                                                     |
+| `irradiance_mw_per_m2(channel_name, basic_count)`                         | function | An irradiance estimate from the typical responsivity                                                                                                   |
+| `As7343Reading`                                                           | class    | `raw_counts`, `basic_counts`, and `irradiance_mw_per_m2`, each a dictionary keyed by channel name, with `saturated`, `gain`, and `integration_time_ms` |
+| `As7343(route)`                                                           | class    | Checks the part ID, stops any measurement left running, turns the LED off, and powers the chip off                                                     |
+| `As7343.configure(gain, atime, astep, channel_count)`                     | method   | Sets the gain, integration time, and channel count for every later `read()`. Raises `ValueError` for a value the chip cannot take.                     |
+| `As7343.read()`                                                           | method   | Runs one measurement and returns an `As7343Reading`. Raises `SensorReadError` if the bus fails or no result arrives in time.                           |
+
+Pimoroni's driver has four defects, in pimoroni-pico v1.29.0, which rule it out:
+
+- Its `read()` waits for data in C with no timeout. A failed register read returns an uninitialised value, so a sensor that drops off the bus can stop the app for good.
+- Its constructor leaves the chip measuring into a 128-entry FIFO, which keeps the oldest entries when full. `read()` takes the oldest entries, so its data is stale, and after an overflow it can fall out of step between channels.
+- Its `set_integration_time()` writes ASTEP with the high byte first, but the chip expects the low byte first. A request for 50.04 ms gives about 55.7 ms.
+- Its binding drops ASTATUS, which carries the saturation flag.
+
+The wrapper follows the datasheet's order and the read path of Adafruit's library for this board. Each `read()` powers the chip on, writes the whole configuration, and starts one measurement. It waits for the chip's data-valid flag, AVALID, then reads ASTATUS and the data in one transfer and powers the chip off. The chip sleeps at about 0.7 µA between reads, so the wrapper has no `sleep()` or `wake()`. A measurement draws about 210 µA. Because every read sends the configuration again, a chip that lost power in between still gets it.
+
+The chip has six analogue-to-digital converters, so its sensor multiplexer (SMUX) connects six photodiodes at a time. A measurement runs one of these auto-SMUX cycles for every six channels. Each cycle takes one integration time and a few milliseconds more, so the default 18 channels take about 150 ms. The cycles also read the broadband visible-light (VIS) photodiodes, which the wrapper does not report.
+
+| Channel count | Channels read                           |
+| ------------- | --------------------------------------- |
+| `6`           | FZ, FY, FXL, NIR                        |
+| `12`          | the 6-channel set, plus F2, F3, F4, F6  |
+| `18`          | the 12-channel set, plus F1, F5, F7, F8 |
+
+Basic counts come from ams, and they do not change with the gain or the integration time. The irradiance estimate scales them by the datasheet's typical responsivity. ams measured that figure at 1024× gain and 27.8 ms, with 155 mW/m² of light near each channel's peak. Parts differ from it by about −25% to +35%. The real gain also differs from its nominal value by up to about 8%, so treat the estimate as rough. Calibrate each sensor against a reference if you need accurate figures.
+
+The datasheet says to discard saturated results. A reading counts as saturated when ASTATUS flags it or when a channel reaches `full_scale_count()`. Its `basic_counts` and `irradiance_mw_per_m2` are then `None`, and its raw counts remain. Lower the gain or the integration time and read again.
+
 ## Project layout
 
 ```plaintext
@@ -415,7 +460,7 @@ The driver sets the ambient temperature in Bosch's API to a fixed 20 °C, which 
 │   ├── fake_i2c.py            # a fake Qw/ST bus, multiplexer, and boards
 │   ├── fake_<chip>.py         # a model of one sensor chip, such as fake_scd41.py
 │   ├── fake_clock.py          # moves the fake clock
-│   ├── assertions.py          # expect_error, shared by the tests
+│   ├── assertions.py          # expect_error and close_to, shared by the tests
 │   ├── missing_module.py      # hides a driver module, to test DriverMissingError
 │   ├── fakes/                 # stand-ins for firmware modules (machine, time, the breakout drivers) and C conversions
 │   ├── test_*.py              # logic tests

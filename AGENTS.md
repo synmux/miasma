@@ -67,7 +67,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 - Open the bus once with `open_qwst_bus()`, then build one `Multiplexer(i2c)`. Give each board behind the PCA9548 a `Route(i2c, multiplexer, CHANNEL)`, and give a board on the hub a `Route(i2c)`.
 - Every sensor class takes a `Route` as its first argument. Its constructor raises `SensorNotFoundError`, or its subclass `DriverMissingError`, and its other methods raise `SensorReadError`. Both derive from `SensorError`, which the application catches.
-- Import a driver inside the function that builds it, never at module level. Wrap every driver call in `open_on_route` or `run_on_route`, which select the route first.
+- Import a driver inside the function that builds it, never at module level. Wrap every driver call, and every register access through `route.i2c`, in `open_on_route` or `run_on_route`, which select the route first.
 - Keep conversions from raw values to units in module-level functions, so the tests can call them directly.
 - Keep the chip's mode rules in the wrapper, and raise `SensorReadError` before sending a command the chip forbids. Test the rules against a fake chip that accepts every command.
 - Convert arguments to what the C binding expects before the call, such as `int()` where it uses `mp_obj_get_int` and `bool()` where it compares with `True`. A wrong type raises TypeError, which no wrapper catches.
@@ -104,6 +104,14 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `Bme690(route, address=BME690_ADDRESS)`, with `configure(temperature_oversampling, pressure_oversampling, humidity_oversampling, filter_coefficient)`, `set_heater(temperature_celsius, duration_ms)`, `read_duration_ms()`, and `read()`.
 - `read()` blocks for one forced-mode cycle, about 143 ms with the defaults, and the sensor then sleeps by itself. `gas_resistance_ohms` holds a value only when the gas measurement was valid and the heater stable, and is None otherwise.
 - Pass every argument to the binding's `configure()`, whose defaults differ from the driver's start-up configuration.
+
+`miasma.sensors.as7343`, through the chip's registers, without the firmware's `breakout_as7343`:
+
+- Constants: `AS7343_ADDRESS`, `AS7343_PART_ID`, `GAINS`, `CHANNEL_COUNTS`, the `DEFAULT_` settings, `MAX_ATIME`, `MAX_ASTEP`, `MAX_COUNT`, `READ_TIMEOUT_MARGIN_MS`, `CHANNEL_PEAK_WAVELENGTHS_NM`, `CHANNELS_BY_WAVELENGTH`, `TYPICAL_RESPONSIVITY_COUNTS`, and the `RESPONSIVITY_` test conditions.
+- Functions: `integration_time_ms(atime, astep)`, `full_scale_count(atime, astep)`, `basic_counts(raw_count, gain, integration_time)`, and `irradiance_mw_per_m2(channel_name, basic_count)`.
+- `As7343Reading` with `raw_counts`, `basic_counts`, and `irradiance_mw_per_m2`, each a dictionary keyed by channel name, plus `saturated`, `gain`, and `integration_time_ms`. The two normalised dictionaries are None when the reading is saturated.
+- `As7343(route)`, with `configure(gain, atime, astep, channel_count)` and `read()`. `configure()` only stores the settings, and every `read()` writes them to the chip.
+- `read()` blocks for one integration time, plus a few milliseconds, per six channels, and powers the chip off afterwards. Never call the firmware driver: its `read()` has no timeout and its `set_integration_time()` swaps the ASTEP bytes.
 
 ## Type stubs
 
