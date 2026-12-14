@@ -132,6 +132,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `Ds3231(route)`, with `read_time()`, `set_time(datetime_tuple)`, `temperature_celsius()`, `restore_system_clock()`, `save_system_clock()`, and `set_32khz_output(enabled)`.
 - `read_time()` returns a `time.localtime()` tuple, or None while the oscillator stop flag, which the chip sets whenever its oscillator stops, is set. `set_time()` writes all seven time registers in one transfer and clears the flag. Never call the driver's `set_time()`, which writes them one at a time.
 - Call `save_system_clock()` only after `ntptime` has set the Presto's clock. Until then it holds 2021-01-01 from power-up, and saving that overwrites a good time. Keep the DS3231 on UTC.
+- TODO: Wi-Fi and network time. Nothing in Miasma connects to Wi-Fi, calls `ntptime.settime()`, or calls `restore_system_clock()` at start-up yet. Build it from the firmware's `ezwifi`, with the credentials in `secrets.py`, and `ntptime`, in the order that the DS3231 example in README.md shows. Until then, the DS3231's time comes from `just set-clock`.
 - A write that lands on one of the chip's own ticks leaves that tick in place, so the clock ends up a second ahead. The datasheet leaves this out, and the real chip did it on 2026-12-14. `host/set_clock.py` writes twice to avoid it. Run `just set-clock` only when syn asks, because it replaces the DS3231's time.
 
 `miasma.sensors.lsm6dsox`, through micropython-lib's `lsm6dsox`:

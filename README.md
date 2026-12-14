@@ -558,6 +558,8 @@ clock.save_system_clock()
 
 Call `save_system_clock()` only after something has set the Presto's clock. The rp2 port starts that clock at 2021-01-01 after power-up or a hard reset, and saving it then replaces a good time with that date. `ntptime` sets the clock to UTC, so the DS3231 keeps UTC too.
 
+TODO: connect to Wi-Fi and set the clock over the Network Time Protocol. Nothing in Miasma does either yet, and nothing calls `restore_system_clock()` at start-up. The firmware already has what this needs, `ezwifi` with the credentials in `secrets.py` and `ntptime.settime()`, and the start-up example in this section shows the order. Until then, `just set-clock` sets the DS3231 by hand, and nothing corrects its drift. The datasheet puts that at ±2 ppm between 0 °C and 40 °C, or about a minute a year.
+
 Hinch's driver reads and decodes the time well, so the wrapper uses it for the time, the presence check, and the temperature. The driver leaves four gaps, which the wrapper fills:
 
 - The chip sets its oscillator stop flag at its first power-up and whenever its oscillator stops, such as when both the supply and the coin cell fail. The time means nothing until the clock is set again. The driver never reads the flag, so it returns that time as if it were good. `read_time()` returns `None` instead, and `set_time()` clears the flag and raises `SensorReadError` if the flag stays set.
@@ -744,7 +746,7 @@ mpremote opens the serial port exclusively, and so does the MicroPico extension 
 
 ### Secrets
 
-The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `secrets` module when the Presto connects to Wi-Fi. Copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. `just run` serves it to the Presto from your disk, and `just deploy` copies it to flash.
+The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `secrets` module when the Presto connects to Wi-Fi. Miasma does not connect yet, as the TODO under "DS3231" says. Copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. `just run` serves it to the Presto from your disk, and `just deploy` copies it to flash.
 
 ## Quality checks
 
