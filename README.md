@@ -182,7 +182,7 @@ The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector.
 
 ### Drivers for the bill of materials
 
-Six parts from the bill of materials already have drivers in the firmware, so they need nothing installed on the device. Pimoroni's sensor drivers talk to the sensor chip, so they work with other makers' boards too. `breakout_scd41` read Adafruit's SCD-41 board on the development Presto on 2026-12-14. Miasma reads the AS7343 through the chip's registers instead of `breakout_as7343`.
+Six parts from the bill of materials already have drivers in the firmware, so they need nothing installed on the device. Pimoroni's sensor drivers talk to the sensor chip, so they work with other makers' boards too. `breakout_scd41` read Adafruit's SCD-41 board on the development Presto on 2026-12-14. Miasma reads the ICP-10125 and the AS7343 through the chips' own commands and registers instead of `breakout_icp10125` and `breakout_as7343`.
 
 | Part                 | Measures                             | Firmware module     | Documentation                                                                                                                                                                                         | Stub quality    |
 | -------------------- | ------------------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
@@ -193,7 +193,7 @@ Six parts from the bill of materials already have drivers in the firmware, so th
 | Adafruit SPH0645LM4H | sound                                | `machine.I2S`       | [MicroPython's `machine.I2S` reference](https://docs.micropython.org/en/latest/library/machine.I2S.html) and [Mike Teachman's I2S examples](https://github.com/miketeachman/micropython-i2s-examples) | full signatures |
 | Qw/ST Pad            | button presses                       | `qwstpad`           | [pimoroni/qwstpad-micropython](https://github.com/pimoroni/qwstpad-micropython)                                                                                                                       | real source     |
 
-The firmware's `breakout_icp10125` decodes pressure from the wrong bytes, so it reads high by up to about 4.7 hPa. "ICP-10125" under "Sensor modules" has the details.
+Miasma does not use the firmware's `breakout_icp10125` because it builds the pressure from the wrong bytes and reads the calibration words as unsigned. "ICP-10125" under "Sensor modules" explains each defect and what it costs.
 
 Miasma does not use the firmware's `breakout_as7343`, because it can hang the app, returns stale data, and sets the wrong integration time. "AS7343" under "Sensor modules" explains each defect.
 
@@ -232,7 +232,7 @@ The PMSA003I has no MicroPython driver yet, so it has no module. The Qw/ST Pad i
 
 On 2026-12-14 every wrapper in this section read its sensor on the development Presto, through the channel map in `miasma.multiplexer`, and every reading was physically plausible. The logic tests in `tests/` run each wrapper against a fake bus, which covers the failure paths that real sensors rarely show.
 
-Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import. The AS7343 wrapper uses no driver, because it talks to the chip's registers itself.
+Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import. The ICP-10125 and AS7343 wrappers use no driver, because they talk to their chips directly.
 
 ```python
 from miasma.bus import open_qwst_bus
@@ -350,18 +350,23 @@ Automatic self-calibration does not run while the sensor sleeps between shots. I
 
 ### ICP-10125
 
-`miasma.sensors.icp10125` wraps the firmware's `breakout_icp10125` driver for the TDK InvenSense ICP-10125 at `0x63`. The driver reads the sensor's factory calibration constants and returns pascals and °C, so the wrapper converts nothing. It turns the driver's CRC status into `SensorReadError` and holds the measurement mode.
+`miasma.sensors.icp10125` reads the TDK InvenSense ICP-10125 at `0x63` through the chip's own commands, without the firmware's `breakout_icp10125`. It follows datasheet DS-000329 and TDK's own driver. Construction reads the sensor's four calibration words, every reply's CRC is checked, and the datasheet's formula converts each measurement to pascals and °C.
 
-| Name                                                  | Kind             | Meaning                                                                                                                             |
-| ----------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `ICP10125_ADDRESS`                                    | constant         | `0x63`                                                                                                                              |
-| `LOW_POWER`, `NORMAL`, `LOW_NOISE`, `ULTRA_LOW_NOISE` | constant         | The measurement modes, as the driver's command codes                                                                                |
-| `MEASUREMENT_MODES`                                   | constant         | All four modes, in that order                                                                                                       |
-| `STATUS_OK`                                           | constant         | `0`, the status the driver returns for a reply that passed its CRC check                                                            |
-| `Icp10125Reading`                                     | class            | `pressure_pa` and `temperature_celsius`                                                                                             |
-| `Icp10125(route, mode=NORMAL)`                        | class            | Soft-resets the sensor and reads its calibration constants. Raises `ValueError` for an unknown mode.                                |
-| `Icp10125.mode`, `Icp10125.set_mode(mode)`            | property, method | The mode that `read()` uses                                                                                                         |
-| `Icp10125.read()`                                     | method           | Measures once and returns an `Icp10125Reading`, blocking for the mode's conversion time. Raises `SensorReadError` on a CRC failure. |
+| Name                                                                | Kind             | Meaning                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ICP10125_ADDRESS`                                                  | constant         | `0x63`                                                                                                                                                                                                                           |
+| `ICP10125_PRODUCT_CODE`                                             | constant         | `0x08`, bits 5 to 0 of the chip's ID word                                                                                                                                                                                        |
+| `LOW_POWER`, `NORMAL`, `LOW_NOISE`, `ULTRA_LOW_NOISE`               | constant         | The measurement modes, as the chip's commands that send temperature first                                                                                                                                                        |
+| `MEASUREMENT_MODES`                                                 | constant         | All four modes, in that order                                                                                                                                                                                                    |
+| `CONVERSION_TIME_MS`                                                | constant         | `2`, `7`, `24`, and `95`, the milliseconds that `read()` waits in each mode, which are the datasheet's maximum conversion times rounded up                                                                                       |
+| `crc8(data)`                                                        | function         | The CRC-8 that the chip sends after each 16-bit word                                                                                                                                                                             |
+| `temperature_celsius(raw_temperature)`                              | function         | Converts the chip's 16-bit temperature to °C                                                                                                                                                                                     |
+| `pressure_pa(raw_pressure, raw_temperature, calibration_constants)` | function         | Converts the chip's 24-bit pressure to pascals, compensated for temperature                                                                                                                                                      |
+| `Icp10125Reading`                                                   | class            | `pressure_pa` and `temperature_celsius`                                                                                                                                                                                          |
+| `Icp10125(route, mode=NORMAL)`                                      | class            | Soft-resets the sensor, checks its product code, and reads its calibration words. Raises `SensorNotFoundError` when nothing answers, another chip answers, or a reply fails its CRC check, and `ValueError` for an unknown mode. |
+| `Icp10125.calibration_constants`                                    | attribute        | The four calibration words, as signed integers                                                                                                                                                                                   |
+| `Icp10125.mode`, `Icp10125.set_mode(mode)`                          | property, method | The mode that `read()` uses                                                                                                                                                                                                      |
+| `Icp10125.read()`                                                   | method           | Measures once and returns an `Icp10125Reading`, blocking for the mode's conversion time. Raises `SensorReadError` when the bus fails, the chip refuses the transfer, or a reply fails its CRC check.                             |
 
 The modes trade conversion time and current against noise. These figures come from datasheet DS-000329, at one measurement a second:
 
@@ -372,13 +377,15 @@ The modes trade conversion time and current against noise. These figures come fr
 | `LOW_NOISE`       | 23.8 ms         | 5.2 µA  | 0.8 Pa RMS     |
 | `ULTRA_LOW_NOISE` | 94.5 ms         | 10.4 µA | 0.4 Pa RMS     |
 
-The sensor wakes for each measurement and returns to idle at about 1 µA, so the wrapper has no `sleep()` or `wake()`.
+The sensor wakes for each measurement and returns to idle at about 1 µA, so the wrapper has no `sleep()` or `wake()`. The chip ignores every transfer while it measures, so a read that comes too early fails instead of returning old data. If construction finds the chip busy, as after a restart in the middle of a measurement, it waits out the longest conversion time and tries once more.
 
-The driver ignores bus errors. A sensor that stops answering leaves the driver reading stale memory, which fails the CRC check, so a missing sensor also raises `SensorReadError` from `read()`.
+Pimoroni's driver gets three things wrong, in pimoroni-pico v1.29.0 and on main as of December 2026:
 
-The firmware driver has a defect, in pimoroni-pico v1.29.0 and on main as of December 2026. The datasheet builds the raw pressure as `P_MMSB << 16 | P_MLSB << 8 | P_LMSB`. The driver drops `P_LMSB` and ORs `P_LLSB`, the noisiest byte, into bits 8 to 15. The pressure therefore reads high by up to about 4.7 hPa, by an amount that changes from one reading to the next.
+- The datasheet builds the raw pressure as `P_MMSB << 16 | P_MLSB << 8 | P_LMSB` and discards `P_LLSB`. The driver drops `P_LMSB` instead and ORs `P_LLSB` into bits 8 to 15. The development Presto's sensor sent `0x00` in `P_LLSB` in all 41 frames of a test on 2026-12-14. There the driver's pressure read up to 255 counts, about 1.4 Pa, low, in steps of that size. The datasheet does not promise that `P_LLSB` stays zero, and a sensor that sent anything else would read high by up to 65,280 counts, several hPa.
+- It reads the calibration words as unsigned, where section 5.10 of the datasheet says they are signed. A sensor with a negative word would read far out. The development Presto's sensor has four positive words, 191, 314, 448, and 3825.
+- It ignores bus errors, so a sensor that stops answering leaves it decoding stale memory.
 
-That error is several times the sensor's ±1 hPa absolute accuracy and swamps the noise of every mode. The temperature is unaffected. TODO: fix the decode in the firmware driver or replace it with a Python one, then remove this paragraph.
+On the development Presto on 2026-12-14, the wrapper's pressure averaged 0.67 Pa and 0.72 Pa above the driver's in two runs, close to the 0.69 Pa that a dropped `P_LMSB` costs on average. It read 0.87 hPa below the BME690, within the ICP-10125's ±1 hPa absolute accuracy.
 
 ### BME690
 

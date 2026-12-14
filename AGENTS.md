@@ -96,12 +96,13 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `Scd41(route)`, with `start_periodic()`, `start_low_power_periodic()`, `stop_periodic()`, `start_single_shot()`, `ready()`, `read()`, `sleep()`, `wake()`, `set_ambient_pressure(pressure_pa)`, `set_altitude(altitude_m)`, `set_temperature_offset(offset_celsius)`, `temperature_offset()`, `set_automatic_self_calibration(enabled)`, `automatic_self_calibration()`, and `force_recalibration(target_co2_ppm)`.
 - `ready()` and `read()` never block. `ready()` discards the first single shot after construction or `wake()` and starts another. The driver's constructor reloads the saved settings, so send settings again after construction and after `wake()`.
 
-`miasma.sensors.icp10125`, through the firmware's `breakout_icp10125`:
+`miasma.sensors.icp10125`, through the chip's own commands, without the firmware's `breakout_icp10125`:
 
-- Constants: `ICP10125_ADDRESS`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, `MEASUREMENT_MODES`, and `STATUS_OK`.
-- `Icp10125Reading` with `pressure_pa` and `temperature_celsius`, and `Icp10125(route, mode=NORMAL)` with the `mode` property, `set_mode(mode)`, and `read()`.
+- Constants: `ICP10125_ADDRESS`, `ICP10125_PRODUCT_CODE`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, `MEASUREMENT_MODES`, and `CONVERSION_TIME_MS`.
+- `crc8(data)`, `temperature_celsius(raw_temperature)`, and `pressure_pa(raw_pressure, raw_temperature, calibration_constants)`.
+- `Icp10125Reading` with `pressure_pa` and `temperature_celsius`, and `Icp10125(route, mode=NORMAL)` with `calibration_constants`, the `mode` property, `set_mode(mode)`, and `read()`.
 - `read()` blocks for 2 ms to 95 ms. The sensor idles between measurements, so it has no `sleep()` or `wake()`.
-- The firmware driver decodes pressure from the wrong bytes and reads high by up to about 4.7 hPa. Do not trust its pressure to better than that until the driver is fixed.
+- Do not go back to `breakout_icp10125`. It drops `P_LMSB` from the pressure, reads the calibration words as unsigned, and ignores bus errors. "ICP-10125" in README.md has the measurements.
 
 `miasma.sensors.bme690`, through the firmware's `breakout_bme69x`:
 
