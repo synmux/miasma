@@ -624,22 +624,22 @@ The chip draws about 0.55 mA with both sensors on in high-performance mode, whic
 
 `miasma.sensors.lis3mdl` reads the LIS3MDL magnetometer from ST on Adafruit's 9-DoF board, through jposada202020's `micropython_lis3mdl` driver. The chip shares `IMU_CHANNEL` with the LSM6DSOX, and answers at `0x1C`, or at `0x1E` with the board's address pin pulled high.
 
-| Name                                                     | Kind     | Meaning                                                                                                                                                                                |
-| -------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LIS3MDL_ADDRESS`, `LIS3MDL_ADDRESSES`                   | constant | `0x1C`, and `(0x1C, 0x1E)`                                                                                                                                                             |
-| `FIELD_RANGES_GAUSS`, `DEFAULT_FIELD_RANGE_GAUSS`        | constant | `(4, 8, 12, 16)`, the full scales, and `4`                                                                                                                                             |
-| `COUNTS_PER_GAUSS`                                       | constant | ST's sensitivity in counts per gauss, `6842` at ±4 gauss down to `1711` at ±16 gauss                                                                                                   |
-| `MICROTESLA_PER_GAUSS`                                   | constant | `100`                                                                                                                                                                                  |
-| `DATA_RATE_HZ`, `SAMPLE_PERIOD_MS`                       | constant | `10` and `100`, the fixed sample rate                                                                                                                                                  |
-| `TURN_ON_MS`                                             | constant | `7`, how long ultra-high-performance mode takes to deliver its first sample after the start command                                                                                    |
-| `CONVERSION_MS`                                          | constant | `7`, the length of one conversion in ultra-high-performance mode. Every other mode takes less.                                                                                         |
-| `SAMPLE_TIMEOUT_MS`                                      | constant | `207`, the longest the wrapper waits for a sample                                                                                                                                      |
-| `field_microtesla(counts, range_gauss)`                  | function | Converts a magnetometer count to µT                                                                                                                                                    |
-| `Lis3mdlReading`                                         | class    | `field_microtesla`, as `(x, y, z)`                                                                                                                                                     |
-| `Lis3mdl(route, address=LIS3MDL_ADDRESS, range_gauss=4)` | class    | Writes the configuration and waits for the first sample, about 14 ms. Raises `ValueError` for an address or range that the constants above leave out, before it touches the bus.       |
-| `Lis3mdl.read()`                                         | method   | Waits for a new sample, up to 100 ms, and returns it as an `Lis3mdlReading`. Raises `SensorReadError` while the chip sleeps, once it has lost its settings, or when no sample arrives. |
-| `Lis3mdl.sleep()`                                        | method   | Powers the chip down, to about 1 µA                                                                                                                                                    |
-| `Lis3mdl.wake()`                                         | method   | Writes the whole configuration again and waits for the first sample                                                                                                                    |
+| Name                                                     | Kind     | Meaning                                                                                                                                                                                                                     |
+| -------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LIS3MDL_ADDRESS`, `LIS3MDL_ADDRESSES`                   | constant | `0x1C`, and `(0x1C, 0x1E)`                                                                                                                                                                                                  |
+| `FIELD_RANGES_GAUSS`, `DEFAULT_FIELD_RANGE_GAUSS`        | constant | `(4, 8, 12, 16)`, the full scales, and `4`                                                                                                                                                                                  |
+| `COUNTS_PER_GAUSS`                                       | constant | ST's sensitivity in counts per gauss, `6842` at ±4 gauss down to `1711` at ±16 gauss                                                                                                                                        |
+| `MICROTESLA_PER_GAUSS`                                   | constant | `100`                                                                                                                                                                                                                       |
+| `DATA_RATE_HZ`, `SAMPLE_PERIOD_MS`                       | constant | `10` and `100`, the fixed sample rate                                                                                                                                                                                       |
+| `TURN_ON_MS`                                             | constant | `7`, how long ultra-high-performance mode takes to deliver its first sample after the start command                                                                                                                         |
+| `CONVERSION_MS`                                          | constant | `7`, the length of one conversion in ultra-high-performance mode. Every other mode takes less.                                                                                                                              |
+| `SAMPLE_TIMEOUT_MS`                                      | constant | `207`, the longest the wrapper waits for a sample                                                                                                                                                                           |
+| `field_microtesla(counts, range_gauss)`                  | function | Converts a magnetometer count to µT                                                                                                                                                                                         |
+| `Lis3mdlReading`                                         | class    | `field_microtesla`, as `(x, y, z)`                                                                                                                                                                                          |
+| `Lis3mdl(route, address=LIS3MDL_ADDRESS, range_gauss=4)` | class    | Writes the configuration and waits for the first sample, about 14 ms. Raises `ValueError` for an address or range that the constants above leave out, before it touches the bus.                                            |
+| `Lis3mdl.read()`                                         | method   | Returns a sample that no read has returned, as an `Lis3mdlReading`, and waits up to 100 ms when none has arrived. Raises `SensorReadError` while the chip sleeps, once it has lost its settings, or when no sample arrives. |
+| `Lis3mdl.sleep()`                                        | method   | Powers the chip down, to about 1 µA                                                                                                                                                                                         |
+| `Lis3mdl.wake()`                                         | method   | Writes the whole configuration again and waits for the first sample                                                                                                                                                         |
 
 ```python
 from miasma.multiplexer import IMU_CHANNEL
@@ -661,7 +661,9 @@ The wrapper uses the driver for its identity check. It writes the configuration 
 
 The wrapper runs the chip continuously at 10 Hz in ultra-high-performance mode, its lowest-noise mode, on all three axes. ST quotes 270 µA for that mode at 20 Hz (DS9463, Table 4), and 10 Hz runs half as many conversions. `sleep()` cuts the current to about 1 µA.
 
-`read()` waits for the chip to flag a sample that no read has returned, then reads it at once. The wrapper turns block data update on, which keeps each axis's two bytes together. A read that the flag does not time can still take X and Y from one sample and Z from the next (AN4602, section 3.2.3). Reading straight after the flag leaves 100 ms before the next sample lands. A read blocks for 50 ms on average and for at most `SAMPLE_PERIOD_MS`.
+`read()` never returns a sample twice. When a sample has arrived since the last read, `read()` returns it at once. Otherwise, it waits for the next one, up to `SAMPLE_PERIOD_MS`, and reads it as soon as the chip flags it, which leaves the transfer 100 ms before the sample after.
+
+The wrapper turns block data update on, which keeps each axis's two bytes together. A sample that lands during a transfer can still give it X and Y from one sample and Z from the next (AN4602, section 3.2.3). Only a read that finds a sample waiting runs that risk. Its transfer takes under 1 ms at 100 kHz, so fewer than 1 in 100 such reads overlap a new sample, and their axes then come from samples 100 ms apart.
 
 Building the driver starts the chip at its power-on settings. Construction and `wake()` first power the chip down and wait out any conversion under way. They write the whole configuration and read the output once, which clears the data-ready flag, then start the chip and wait for its first sample. A `read()` straight after construction or `wake()` therefore returns a sample at the new settings without waiting.
 
@@ -687,7 +689,7 @@ The field is along the chip's axes, and it includes the offsets that the board a
 │   ├── fake_<chip>.py         # a model of one sensor chip, such as fake_scd41.py
 │   ├── fake_clock.py          # moves the fake clock
 │   ├── assertions.py          # expect_error and close_to, shared by the tests
-│   ├── missing_module.py      # hides a driver module, to test DriverMissingError
+│   ├── missing_module.py      # hides a driver module or package, to test DriverMissingError
 │   ├── fakes/                 # stand-ins for firmware modules (machine, time, the breakout drivers) and C conversions
 │   ├── test_*.py              # logic tests
 │   └── typecheck_environment.py   # self-test for the type-checking setup (see below)
@@ -752,7 +754,7 @@ The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `sec
 
 The logic tests run on the MicroPython 1.29 Unix port, the Presto's interpreter built for the host. `tests/run_tests.py` puts `tests/fakes` first on `sys.path`, where stand-ins shadow firmware modules such as `machine`, and then `src`.
 
-`tests/fake_i2c.py` models the bus, the PCA9548, and each board at register level, so every wrapper runs against the bus it expects. `tests/fakes/time.py` replaces `time` with a clock that moves only when code sleeps or a test calls `fake_clock.advance()`, so a 5 s measurement takes no time. `tests/missing_module.py` hides a driver module, to test `DriverMissingError`.
+`tests/fake_i2c.py` models the bus, the PCA9548, and each board at register level, so every wrapper runs against the bus it expects. `tests/fakes/time.py` replaces `time` with a clock that moves only when code sleeps or a test calls `fake_clock.advance()`, so a 5 s measurement takes no time. `tests/missing_module.py` hides a driver module or package, to test `DriverMissingError`.
 
 A test proves the logic and the driver calls, not the hardware. Hardware tests need the device, through `just run`.
 

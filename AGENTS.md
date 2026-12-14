@@ -145,7 +145,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Constants: `LIS3MDL_ADDRESS`, `LIS3MDL_ADDRESSES`, `FIELD_RANGES_GAUSS`, `DEFAULT_FIELD_RANGE_GAUSS`, `COUNTS_PER_GAUSS`, `MICROTESLA_PER_GAUSS`, `DATA_RATE_HZ`, `SAMPLE_PERIOD_MS`, `TURN_ON_MS`, `CONVERSION_MS`, and `SAMPLE_TIMEOUT_MS`.
 - `field_microtesla(counts, range_gauss)`, and `Lis3mdlReading` with `field_microtesla`, an `(x, y, z)` tuple.
 - `Lis3mdl(route, address=LIS3MDL_ADDRESS, range_gauss=DEFAULT_FIELD_RANGE_GAUSS)`, with the attributes `address` and `range_gauss`, and the methods `read()`, `sleep()`, and `wake()`.
-- Construction and `wake()` block for about 14 ms. `read()` blocks until a new sample arrives, for at most `SAMPLE_PERIOD_MS`. It raises `SensorReadError` while the chip sleeps, when no sample arrives within `SAMPLE_TIMEOUT_MS`, and once the chip has lost its settings, until `wake()` writes them again.
+- Construction and `wake()` block for about 14 ms. `read()` returns at once when a sample has arrived since the last read, and otherwise blocks for the next one, for at most `SAMPLE_PERIOD_MS`. It raises `SensorReadError` while the chip sleeps, when no sample arrives within `SAMPLE_TIMEOUT_MS`, and once the chip has lost its settings, until `wake()` writes them again.
 - Call only the driver's constructor, which also starts the chip converting. Its `magnetic` reads without the auto-increment bit, its rate names above 80 Hz are mirrored, and its `data_rate` and `operation_mode` getters raise `IndexError` on settings the chip uses. Set bit 7 of the register address for every multibyte transfer.
 
 ## Type stubs

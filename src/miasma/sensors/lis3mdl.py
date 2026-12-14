@@ -15,10 +15,11 @@ registers, because the driver gets these wrong:
 - The driver leaves block data update off, and never waits for a new sample.
 
 The wrapper runs the chip continuously at 10 Hz in ultra-high-performance mode, its lowest-noise mode, on all three
-axes. `read()` returns the field in µT along the chip's X, Y, and Z axes. It waits for a sample it has not returned
-before, up to one sample period, and reads it at once. Block data update only keeps each axis's two bytes together, so
-a read that is not timed to the data-ready flag can take X and Y from one sample and Z from the next (AN4602, section
-3.2.3).
+axes. `read()` returns the field in µT along the chip's X, Y, and Z axes, and never returns a sample twice. When no
+sample has arrived since the last read, it waits for the next one, up to one sample period, and reads it as soon as the
+chip flags it. Block data update only keeps each axis's two bytes together, so a sample that lands during a transfer can
+give it X and Y from one sample and Z from the next (AN4602, section 3.2.3). A read that waits for the flag has 100 ms
+before the next sample. A read that finds a sample waiting runs the risk, but its transfer takes under 1 ms at 100 kHz.
 
 `sleep()` powers the chip down, to about 1 µA. `wake()` writes the whole configuration again, so it also restores a
 chip that lost power. Each `read()` first checks that the chip still holds the configuration, so a board that was
@@ -175,7 +176,8 @@ class Lis3mdl:
             time.sleep_ms(_POLL_INTERVAL_MS)
 
     def read(self) -> Lis3mdlReading:
-        """Wait for a sample that no read has returned, up to SAMPLE_TIMEOUT_MS, and return it.
+        """Return a sample that no read has returned. When none has arrived since the last read, wait for the next one,
+        up to SAMPLE_TIMEOUT_MS.
 
         Raises SensorReadError if the bus fails, the chip is asleep, no sample arrives, or the chip no longer holds the
         configuration, as after a power cut; `wake()` restores it.
