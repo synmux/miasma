@@ -1,0 +1,369 @@
+"""What each live readout row reads, how often, and how it reads as text.
+
+Each sensor gets the read rate that its driver and its datasheet call for, not a common tick:
+
+| Sensor    | Interval       | Why                                                                                    |
+| --------- | -------------- | -------------------------------------------------------------------------------------- |
+| ICP-10125 | 1 s            | The datasheet's current and noise figures assume one measurement a second.             |
+| BME690    | 3 s            | Each read heats the gas plate for 100 ms at about 12 mA. Bosch's low-power mode: 3 s.  |
+| SCD-41    | 5 s, periodic  | `start_periodic()` makes one measurement every 5 s, and a read takes the latest.       |
+| LSM6DSOX  | 1 s            | The chip samples at 104 Hz by itself, so every read takes a fresh sample.              |
+| LIS3MDL   | 1 s            | At least SAMPLE_PERIOD_MS, so a sample is always waiting and `read()` never blocks.    |
+| AS7343    | 2 s            | Each read blocks the loop for about 175 ms, so 2 s keeps that under a tenth of it.     |
+| DS3231    | 1 s, temp 64 s | The time shows seconds. The chip converts its temperature once every 64 s.             |
+| AS3935    | 250 ms         | An event waits about 1 s. Half POLL_INTERVAL_MS leaves room for another sensor's read. |
+
+The SCD-41's first measurement comes 5 s after `start_periodic()`. Its row checks `ready()` again every
+SCD41_NOT_READY_RETRY_MS while a measurement is late, and fails after SCD41_STALE_AFTER_MS without one. That catches
+an SCD-41 that lost power: it answers, idle, but no measurement ever becomes ready, and building it again restarts
+periodic measurement.
+
+The AS3935 row keeps a tally of the events that `poll()` returns, because `poll()` almost always returns None. It
+reads the storm distance every AS3935_DISTANCE_INTERVAL_MS, and from each lightning event as it arrives.
+
+The PMSA003I has no wrapper yet, so its row runs its sensor check instead and shows "no code yet".
+
+The text is ASCII only: "C" for degrees Celsius and "uT" for microtesla.
+"""
+
+import time
+
+from micropython import const
+
+from miasma.live_readout import CheckRow, Probe, ReadoutRow, SensorRow
+from miasma.multiplexer import (
+    AS3935_CHANNEL,
+    AS7343_CHANNEL,
+    BME690_CHANNEL,
+    DS3231_CHANNEL,
+    ICP10125_CHANNEL,
+    IMU_CHANNEL,
+    PMSA003I_CHANNEL,
+    SCD41_CHANNEL,
+    Route,
+)
+from miasma.sensor_check import PMSA003I_ADDRESS, PMSA003I_NAME, BoardWithoutCodeCheck
+from miasma.sensors import as3935, as7343, bme690, ds3231, icp10125, lis3mdl, lsm6dsox, scd41
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Any, Callable
+
+    from miasma.bus import I2CBus
+    from miasma.multiplexer import Multiplexer
+
+ICP10125_INTERVAL_MS = const(1000)
+BME690_INTERVAL_MS = const(3000)
+SCD41_INTERVAL_MS = const(5000)
+SCD41_NOT_READY_RETRY_MS = const(1000)
+SCD41_STALE_AFTER_MS = const(3 * SCD41_INTERVAL_MS)
+LSM6DSOX_INTERVAL_MS = const(1000)
+LIS3MDL_INTERVAL_MS = const(1000)
+AS7343_INTERVAL_MS = const(2000)
+DS3231_INTERVAL_MS = const(1000)
+# const() takes only names that this module defines, so values built from another module's constants are plain.
+DS3231_TEMPERATURE_INTERVAL_MS = ds3231.TEMPERATURE_CONVERSION_INTERVAL_S * 1000
+AS3935_INTERVAL_MS = as3935.POLL_INTERVAL_MS // 2
+AS3935_DISTANCE_INTERVAL_MS = const(10_000)
+
+AS7343_CHANNELS_PER_LINE = const(3)
+# Irradiance below this shows one decimal place, and above it none, so a line of three stays short.
+AS7343_DECIMAL_LIMIT = const(100)
+
+
+def icp10125_lines(reading: icp10125.Icp10125Reading) -> "list[str]":
+    return [f"{reading.pressure_pa / 100:.2f} hPa  {reading.temperature_celsius:.1f} C"]
+
+
+def bme690_lines(reading: bme690.Bme690Reading) -> "list[str]":
+    gas_resistance_ohms = reading.gas_resistance_ohms
+    if gas_resistance_ohms is not None:
+        gas_line = f"gas {gas_resistance_ohms / 1000:.1f} kohm"
+    elif not reading.heater_stable:
+        gas_line = "gas: heater not stable"
+    else:
+        gas_line = "gas: not valid"
+    return [
+        f"{reading.temperature_celsius:.1f} C  {reading.relative_humidity_percent:.1f} %RH",
+        f"{reading.pressure_pa / 100:.2f} hPa",
+        gas_line,
+    ]
+
+
+def scd41_lines(reading: scd41.Scd41Reading) -> "list[str]":
+    return [
+        f"{reading.co2_ppm} ppm CO2",
+        f"{reading.temperature_celsius:.1f} C  {reading.relative_humidity_percent:.1f} %RH",
+    ]
+
+
+def lsm6dsox_lines(reading: lsm6dsox.Lsm6dsoxReading) -> "list[str]":
+    acceleration_x, acceleration_y, acceleration_z = reading.acceleration_m_per_s2
+    rotation_x, rotation_y, rotation_z = reading.rotation_dps
+    return [
+        f"acc {acceleration_x:.2f} {acceleration_y:.2f} {acceleration_z:.2f} m/s2",
+        f"gyro {rotation_x:.1f} {rotation_y:.1f} {rotation_z:.1f} dps",
+        f"chip {reading.temperature_celsius:.1f} C",
+    ]
+
+
+def lis3mdl_lines(reading: lis3mdl.Lis3mdlReading) -> "list[str]":
+    field_x, field_y, field_z = reading.field_microtesla
+    return [f"x {field_x:.1f} y {field_y:.1f} z {field_z:.1f} uT"]
+
+
+def _irradiance_text(irradiance_mw_per_m2: float) -> str:
+    if irradiance_mw_per_m2 < AS7343_DECIMAL_LIMIT:
+        return f"{irradiance_mw_per_m2:.1f}"
+    return f"{irradiance_mw_per_m2:.0f}"
+
+
+def as7343_lines(reading: as7343.As7343Reading) -> "list[str]":
+    """A heading, then the irradiance of each channel that the reading has, three to a line by peak wavelength. A
+    saturated reading has no irradiance, so its one line says so."""
+    irradiance = reading.irradiance_mw_per_m2
+    if irradiance is None:
+        return [f"saturated at gain {reading.gain}"]
+    entries = [
+        f"{as7343.CHANNEL_PEAK_WAVELENGTHS_NM[channel_name]} {_irradiance_text(irradiance[channel_name])}"
+        for channel_name in as7343.CHANNELS_BY_WAVELENGTH
+        if channel_name in irradiance
+    ]
+    lines = ["mW/m2 at peak nm"]
+    for first_index in range(0, len(entries), AS7343_CHANNELS_PER_LINE):
+        lines.append("  ".join(entries[first_index : first_index + AS7343_CHANNELS_PER_LINE]))
+    return lines
+
+
+def ds3231_lines(datetime_tuple: "tuple[int, ...] | None", temperature_celsius: float) -> "list[str]":
+    if datetime_tuple is None:
+        time_line = "clock not set"
+    else:
+        year, month, day, hour, minute, second = datetime_tuple[:6]
+        time_line = f"{year:04d}-{month:02d}-{day:02d} {hour:02d}:{minute:02d}:{second:02d} UTC"
+    return [time_line, f"chip {temperature_celsius:.2f} C"]
+
+
+class As3935Tally:
+    """The AS3935's events since the readout started, and the latest strike."""
+
+    def __init__(self):
+        self.strikes = 0
+        self.disturbers = 0
+        self.noise = 0
+        self.other = 0
+        self.last_strike: "as3935.As3935Event | None" = None
+
+    def count(self, event: as3935.As3935Event):
+        """Count `event`. Lightning flagged alongside another bit counts as a strike, and a code the datasheet does not
+        describe counts as other."""
+        if event.lightning:
+            self.strikes += 1
+            self.last_strike = event
+        elif event.kind == as3935.INTERRUPT_DISTURBER:
+            self.disturbers += 1
+        elif event.kind == as3935.INTERRUPT_NOISE_TOO_HIGH:
+            self.noise += 1
+        else:
+            self.other += 1
+
+
+def as3935_lines(tally: As3935Tally, storm_distance_km: "int | None") -> "list[str]":
+    """The storm distance and the strike count, the other events, then the latest strike. A distance of None means
+    out of range or no estimate, and 0 means overhead."""
+    if storm_distance_km is None:
+        storm_text = "none"
+    elif storm_distance_km == 0:
+        storm_text = "overhead"
+    else:
+        storm_text = f"{storm_distance_km} km"
+    other_events = f"disturbers {tally.disturbers}  noise {tally.noise}"
+    if tally.other:
+        other_events += f"  other {tally.other}"
+    last_strike = tally.last_strike
+    if last_strike is None:
+        strike_line = "no strikes yet"
+    elif last_strike.distance_km is None:
+        strike_line = f"last strike, energy {last_strike.energy}"
+    elif last_strike.distance_km == 0:
+        strike_line = f"last overhead, energy {last_strike.energy}"
+    else:
+        strike_line = f"last {last_strike.distance_km} km, energy {last_strike.energy}"
+    return [f"storm {storm_text}  strikes {tally.strikes}", other_events, strike_line]
+
+
+class ReadingProbe(Probe):
+    """A sensor whose wrapper measures on demand: `open_sensor(route)` builds it, and `read_lines(sensor)` reads it
+    and returns the row's lines."""
+
+    def __init__(
+        self,
+        name: str,
+        interval_ms: int,
+        line_count: int,
+        open_sensor: "Callable[[Route], Any]",
+        read_lines: "Callable[[Any], list[str]]",
+    ):
+        super().__init__(name, interval_ms, line_count)
+        self.open_sensor = open_sensor
+        self.read_lines = read_lines
+        self.sensor = None
+
+    def open(self, route: Route):
+        self.sensor = self.open_sensor(route)
+
+    def sample(self) -> "list[str] | None":
+        return self.read_lines(self.sensor)
+
+    def close(self):
+        self.sensor = None
+
+
+class Scd41Probe(Probe):
+    """The SCD-41 in periodic measurement, read when each measurement is ready."""
+
+    def __init__(self):
+        super().__init__(
+            scd41.SENSOR_NAME,
+            SCD41_INTERVAL_MS,
+            2,
+            first_reading_delay_ms=scd41.SINGLE_SHOT_DURATION_MS,
+            not_ready_retry_ms=SCD41_NOT_READY_RETRY_MS,
+            stale_after_ms=SCD41_STALE_AFTER_MS,
+        )
+        self.sensor: "scd41.Scd41 | None" = None
+
+    def open(self, route: Route):
+        sensor = scd41.Scd41(route)
+        sensor.start_periodic()
+        self.sensor = sensor
+
+    def sample(self) -> "list[str] | None":
+        sensor = self.sensor
+        if sensor is None or not sensor.ready():
+            return None
+        return scd41_lines(sensor.read())
+
+    def close(self):
+        self.sensor = None
+
+
+class Ds3231Probe(Probe):
+    """The DS3231's time every second, and its temperature once per conversion."""
+
+    def __init__(self):
+        super().__init__(ds3231.SENSOR_NAME, DS3231_INTERVAL_MS, 2)
+        self.sensor: "ds3231.Ds3231 | None" = None
+        self._temperature_celsius = 0.0
+        self._temperature_read_ms = None
+
+    def open(self, route: Route):
+        self.sensor = ds3231.Ds3231(route)
+        self._temperature_read_ms = None
+
+    def sample(self) -> "list[str] | None":
+        sensor = self.sensor
+        if sensor is None:
+            return None
+        datetime_tuple = sensor.read_time()
+        now_ms = time.ticks_ms()
+        last_read_ms = self._temperature_read_ms
+        if last_read_ms is None or time.ticks_diff(now_ms, last_read_ms) >= DS3231_TEMPERATURE_INTERVAL_MS:
+            self._temperature_celsius = sensor.temperature_celsius()
+            self._temperature_read_ms = now_ms
+        return ds3231_lines(datetime_tuple, self._temperature_celsius)
+
+    def close(self):
+        self.sensor = None
+
+
+class As3935Probe(Probe):
+    """The AS3935, polled for events, with the storm distance read on a slower timer."""
+
+    def __init__(self):
+        super().__init__(as3935.SENSOR_NAME, AS3935_INTERVAL_MS, 3, urgent=True)
+        self.sensor: "as3935.As3935 | None" = None
+        self.tally = As3935Tally()
+        self._storm_distance_km: "int | None" = None
+        self._distance_read_ms = None
+
+    def open(self, route: Route):
+        self.sensor = as3935.As3935(route)
+        self._distance_read_ms = None
+
+    def sample(self) -> "list[str] | None":
+        sensor = self.sensor
+        if sensor is None:
+            return None
+        event = sensor.poll()
+        now_ms = time.ticks_ms()
+        if event is not None:
+            self.tally.count(event)
+            if event.lightning:
+                self._storm_distance_km = event.distance_km
+                self._distance_read_ms = now_ms
+        last_read_ms = self._distance_read_ms
+        if last_read_ms is None or time.ticks_diff(now_ms, last_read_ms) >= AS3935_DISTANCE_INTERVAL_MS:
+            self._storm_distance_km = sensor.storm_distance_km()
+            self._distance_read_ms = now_ms
+        return as3935_lines(self.tally, self._storm_distance_km)
+
+    def close(self):
+        self.sensor = None
+
+
+def live_readout_rows(i2c: "I2CBus", multiplexer: "Multiplexer") -> "list[ReadoutRow]":
+    """Return the live readout's rows in screen order: each sensor behind the PCA9548, in channel order. Nothing
+    touches the bus until a row runs."""
+
+    def channel(channel_number: int) -> Route:
+        return Route(i2c, multiplexer, channel_number)
+
+    return [
+        SensorRow(
+            ReadingProbe(
+                icp10125.SENSOR_NAME,
+                ICP10125_INTERVAL_MS,
+                1,
+                icp10125.Icp10125,
+                lambda sensor: icp10125_lines(sensor.read()),
+            ),
+            channel(ICP10125_CHANNEL),
+        ),
+        SensorRow(
+            ReadingProbe(
+                bme690.SENSOR_NAME, BME690_INTERVAL_MS, 3, bme690.Bme690, lambda sensor: bme690_lines(sensor.read())
+            ),
+            channel(BME690_CHANNEL),
+        ),
+        SensorRow(Scd41Probe(), channel(SCD41_CHANNEL)),
+        SensorRow(
+            ReadingProbe(
+                lsm6dsox.SENSOR_NAME,
+                LSM6DSOX_INTERVAL_MS,
+                3,
+                lsm6dsox.Lsm6dsox,
+                lambda sensor: lsm6dsox_lines(sensor.read()),
+            ),
+            channel(IMU_CHANNEL),
+        ),
+        SensorRow(
+            ReadingProbe(
+                lis3mdl.SENSOR_NAME,
+                LIS3MDL_INTERVAL_MS,
+                1,
+                lis3mdl.Lis3mdl,
+                lambda sensor: lis3mdl_lines(sensor.read()),
+            ),
+            channel(IMU_CHANNEL),
+        ),
+        CheckRow(BoardWithoutCodeCheck(PMSA003I_NAME, channel(PMSA003I_CHANNEL), PMSA003I_ADDRESS)),
+        SensorRow(
+            ReadingProbe(
+                as7343.SENSOR_NAME, AS7343_INTERVAL_MS, 5, as7343.As7343, lambda sensor: as7343_lines(sensor.read())
+            ),
+            channel(AS7343_CHANNEL),
+        ),
+        SensorRow(Ds3231Probe(), channel(DS3231_CHANNEL)),
+        SensorRow(As3935Probe(), channel(AS3935_CHANNEL)),
+    ]

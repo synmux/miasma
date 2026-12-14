@@ -690,7 +690,7 @@ The field is along the chip's axes, and it includes the offsets that the board a
 
 ## The application
 
-`src/main.py` calls `miasma.app.run()`, which first shows the splash screen, `images/splash.png`, for 10 seconds or until someone touches the screen. The sensor check screen follows and shows whether each module answers. It holds for 10 seconds after its last check finishes, or until someone touches the screen. Last comes a status screen over the wallpaper, `images/bg.png`, which shows the versions of Miasma and the firmware's MicroPython and stands in for the real monitor.
+`src/main.py` calls `miasma.app.run()`, which first shows the splash screen, `images/splash.png`, for 10 seconds or until someone touches the screen. The sensor check screen follows and shows whether each module answers. It holds for 10 seconds after its last check finishes, or until someone touches the screen. Last comes the live readout over the wallpaper, `images/bg.png`. It shows the latest reading from every sensor and runs until the power goes off. It stands in for the real monitor.
 
 A touch ends a screen only when it is a new press. A finger still on the glass from the screen before must lift first, so one touch skips one screen, and a finger left on the glass only lets the wait run out. A press counts only after the panel has read untouched for half a second, `RELEASE_SETTLE_MS`. When the touch controller fails to answer, the firmware's driver reports no touch for about 420 ms, and the half second covers that gap under a resting finger. A tap in a screen's first half second therefore does not count.
 
@@ -732,14 +732,58 @@ A sensor passes when its wrapper is built and then completes one short operation
 | `MultiplexerCheck(multiplexer)`                                      | class     | Passes when `multiplexer.present` is True                                                                                                     |
 | `SensorCheck(name, route, open_sensor, exercise)`                    | class     | Builds the wrapper with `open_sensor(route)`, then calls `exercise(sensor)` once. Pass the wrapper class and one of its methods.              |
 | `BoardWithoutCodeCheck(name, route, address)`                        | class     | Reads one byte from `address` on `route`. Never passes.                                                                                       |
+| `outcome_for_error(error)`                                           | function  | Returns the outcome that a `SensorError` from a wrapper means. The live readout uses it too.                                                  |
 | `CheckResult`                                                        | class     | `name`, `outcome`, and `message`, plus `passed`, which is True only for `PASSED`                                                              |
 | `PASSED`, `NOT_FOUND`, `DRIVER_MISSING`, `NOT_RESPONDING`, `NO_CODE` | constants | The outcomes, which are also the badge labels. `OUTCOMES` holds all five.                                                                     |
 | `MULTIPLEXER_NAME`, `PMSA003I_NAME`, `PMSA003I_ADDRESS`              | constants | The names of the two rows without a wrapper module, and `0x12`, the PMSA003I's address, until the PMSA003I has its own module                 |
 | `show_sensor_check(presto, png, checks)`                             | function  | In `miasma.sensor_check_screen`. Draws the screen, runs each check, holds for `HOLD_DURATION_MS`, and returns True if a touch ended the hold. |
 
-`miasma.screen` holds the parts that every screen shares, which are `draw_centred_png()`, the touch waits `wait_for_timeout_or_touch()` and `wait_for_touch_release()`, the font, the colours, and the wallpaper's path. It does not import `presto` or `pngdec`, so the logic tests run the waits against a fake Presto.
+`miasma.screen` holds the parts that every screen shares, which are `draw_centred_png()`, the touch waits `wait_for_timeout_or_touch()` and `wait_for_touch_release()`, the font, the colours, the status colours that the sensor check and the live readout share, and the wallpaper's path. It does not import `presto` or `pngdec`, so the logic tests run the waits against a fake Presto.
 
 `draw_centred_png()` reads the PNG into memory in binary mode and decodes it with `PNG.open_RAM()`. pngdec's `open_file()` opens files in text mode, which works on the Presto's flash but fails over the `/remote` mount that `just run` uses. There, mpremote decodes the PNG's bytes as UTF-8 on the computer and stops with a `UnicodeDecodeError`.
+
+### Live readout
+
+The live readout gives each of the nine sensors behind the PCA9548 multiplexer a row, in channel order. Each row shows the sensor's name on the left and its latest reading on the right. A sensor's name is green while readings arrive, and its row is grey while the sensor starts up. A missing sensor, or one that stops responding, turns its whole row red, with the sensor check's label for the failure, which is `not found`, `no driver`, or `no response`. The PMSA003I's row stays red with `no code yet` until its driver is ported. The serial console gets each failure once, with its reason, and each recovery.
+
+Each sensor is read on its own schedule, at the rate that its driver and datasheet call for:
+
+| Row       | Read every            | Shows                                           | Why                                                                                               |
+| --------- | --------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| ICP-10125 | 1 s                   | pressure and temperature                        | The datasheet's current and noise figures assume one measurement a second.                        |
+| BME690    | 3 s                   | temperature, humidity, pressure, and gas        | Every read heats the gas plate for 100 ms at about 12 mA. Bosch's low-power mode reads every 3 s. |
+| SCD-41    | 5 s                   | CO2, temperature, and humidity                  | `start_periodic()` measures every 5 s. The first measurement comes 5 s after the start.           |
+| LSM6DSOX  | 1 s                   | acceleration, rotation, and chip temperature    | The chip samples at 104 Hz by itself, so every read takes a fresh sample.                         |
+| LIS3MDL   | 1 s                   | the magnetic field on each axis                 | The chip samples every 100 ms, so a sample is always waiting and `read()` never blocks.           |
+| PMSA003I  | 10 s                  | `no code yet`, or `not found`                   | It has no wrapper, so the row runs its sensor check again.                                        |
+| AS7343    | 2 s                   | estimated irradiance for each of 12 channels    | Each read blocks the loop for about 175 ms, so 2 s keeps that under a tenth of the time.          |
+| DS3231    | 1 s, temperature 64 s | the UTC time and the chip temperature           | The time shows seconds, and the chip converts its temperature once every 64 s.                    |
+| AS3935    | 250 ms                | storm distance, event counts, and latest strike | An unread event clears after about 1 s.                                                           |
+
+A row runs one blocking read at most, and then the loop picks the next row that is due. The AS3935 goes first whenever it is due, so a poll waits behind one other read at most. The other rows run in the order they fell due. Each row counts its next interval from the start of its last read, so no sensor is read more often than its interval.
+
+A row that fails drops its sensor and builds it again 10 s later, `RETRY_INTERVAL_MS`. Building the wrapper again resets the chip and writes its configuration. The rebuild brings back a board plugged in after start-up, a board that dropped off the bus and returned, and a chip that lost its settings in a power cut. A row whose driver is missing never retries, because only a restart can load the driver. An SCD-41 that lost power still answers but no longer measures, so its row also fails after 15 s without a new measurement, and the rebuild starts periodic measurement again.
+
+The readout keeps the SCD-41 in periodic measurement, which averages 15 mA and draws 175 mA during each measurement, beside the PMSA003I, which never stops. "Power" above explains why that pair can pass the 3.3 V regulator's rating. The development Presto ran the readout for 25 s on 2026-12-14 without a reset, which says nothing about the margin, so the measurement in "Power" is still due. If the rail proves too weak, `start_low_power_periodic()` measures every 30 s instead.
+
+In that run, every row but the PMSA003I's went live. The AS3935's polls came 250 ms to 251 ms apart. The longest reads took 178 ms for the AS7343 and 163 ms for the BME690. Redrawing one row with `partial_update()` took 2.9 ms, where a full `update()` took 24 ms.
+
+The AS3935 reported 40 disturbers in those 25 s and nothing else. A disturber is a man-made pulse that the chip rejects as not lightning. Every one of its detection settings is still at its default. TODO: find the source of the disturbers. Then raise the watchdog threshold or the spike rejection, or mask disturbers with `set_disturber_detection(False)`.
+
+`miasma.live_readout` runs the rows, and it imports nothing from the firmware's display modules, so the logic tests run it on the fake clock. `miasma.readout_probes` sets each sensor's schedule and the text of its row. `miasma.live_readout_screen` draws the rows. Each row sits on an opaque panel, so a change redraws only that panel and sends only its strip of the screen to the display. The screen redraws a row only when its status or its text changes. The text is ASCII, with `C` for degrees Celsius and `uT` for microtesla, because nobody has checked which other characters PicoGraphics' bitmap6 font draws.
+
+| Name                                                                          | Kind      | Meaning                                                                                                                                           |
+| ----------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `live_readout_rows(i2c, multiplexer)`                                         | function  | In `miasma.readout_probes`. Returns one row per sensor, in screen order. Nothing touches the bus until a row runs.                                |
+| `LiveReadout(rows)`                                                           | class     | The rows, with `next_due_row()`, which picks the row to run next, and `ms_until_next_due()`                                                       |
+| `run_live_readout(readout, after_run, duration_ms=None)`                      | function  | Runs each row as it falls due, and calls `after_run(row)` after every run. Runs forever unless `duration_ms` is given.                            |
+| `ReadoutRow`                                                                  | class     | The base class: `name`, `line_count`, `status`, `lines`, `message`, `due_ms`, `needs_drawing`, `run()`, `mark_drawn()`, and `take_announcement()` |
+| `SensorRow(probe, route)`                                                     | class     | A row that reads a sensor through a `Probe`, and builds the sensor again after a failure                                                          |
+| `CheckRow(check)`                                                             | class     | A row that runs a `ModuleCheck` every `RETRY_INTERVAL_MS`, for a board without a wrapper                                                          |
+| `Probe`                                                                       | class     | What a row reads: its timing, `open(route)`, `sample()`, and `close()`. `miasma.readout_probes` holds one for each sensor.                        |
+| `STARTING`, `WAITING`, `LIVE`, `FAILED`                                       | constants | A row's states, which `STATUSES` holds                                                                                                            |
+| `RETRY_INTERVAL_MS`, `LONGEST_IDLE_MS`                                        | constants | `10_000`, the wait before a failed row builds its sensor again, and `1000`, the longest the loop sleeps at once                                   |
+| `show_live_readout(presto, png, readout, wait_for_release, duration_ms=None)` | function  | In `miasma.live_readout_screen`. Draws the screen and keeps it up to date. Runs forever unless `duration_ms` is given, as for a screenshot.       |
 
 ## Project layout
 
@@ -749,9 +793,12 @@ A sensor passes when its wrapper is built and then completes one short operation
 │   ├── main.py                # entry point; MicroPython runs /main.py at boot
 │   ├── miasma/                # the application package
 │   │   ├── __init__.py        # VERSION
-│   │   ├── app.py             # the application: splash, sensor check, and a placeholder status screen
+│   │   ├── app.py             # the application: splash, sensor check, then the live readout
 │   │   ├── bus.py             # opens the Qw/ST I2C bus
+│   │   ├── live_readout.py    # runs each live readout row on its own schedule (see The application)
+│   │   ├── live_readout_screen.py  # draws the live readout, the main screen
 │   │   ├── multiplexer.py     # the PCA9548, the channel map, and routes to each board
+│   │   ├── readout_probes.py  # what each live readout row reads, how often, and its text
 │   │   ├── screen.py          # what every screen shares: PNG drawing, touch waits, font, colours
 │   │   ├── sensor_check.py    # the start-up check of each module (see The application)
 │   │   ├── sensor_check_screen.py  # draws the sensor check screen
@@ -762,6 +809,7 @@ A sensor passes when its wrapper is built and then completes one short operation
 │   ├── run_tests.py           # runs the logic tests on the MicroPython Unix port
 │   ├── fake_i2c.py            # a fake Qw/ST bus, multiplexer, and boards
 │   ├── fake_<chip>.py         # a model of one sensor chip, such as fake_scd41.py
+│   ├── fake_boards.py         # every board on the bus as wired, for tests that run every module
 │   ├── fake_clock.py          # moves the fake clock
 │   ├── assertions.py          # expect_error and close_to, shared by the tests
 │   ├── missing_module.py      # hides a driver module or package, to test DriverMissingError
