@@ -703,7 +703,7 @@ The sensor check screen lists the PCA9548 and the nine sensors behind it, one ro
 | `OK`          | green  | The module answered and responded.                                                                             |
 | `not found`   | red    | Nothing answered, or another chip did. The wrapper raised `SensorNotFoundError`.                               |
 | `no driver`   | red    | The driver module is not on the device, and `just mip` installs it. The wrapper raised `DriverMissingError`.   |
-| `no response` | red    | The wrapper was built, but its one operation raised `SensorError`.                                             |
+| `no response` | red    | The wrapper's one operation raised `SensorError`, or building the wrapper raised one other than those above.   |
 | `no code yet` | red    | The board answers, but Miasma has no wrapper for it. Only the PMSA003I shows this, until its driver is ported. |
 
 Every result also goes to the serial console, with the error message behind a red badge, so `just run` shows why a check failed. On 2026-12-14 the development Presto passed every check except the PMSA003I's, which read `no code yet`. The checks took about 2 s in all, 566 ms of it for the SCD-41.

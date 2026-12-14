@@ -26,6 +26,7 @@ from miasma.multiplexer import (
     PMSA003I_CHANNEL,
     SCD41_CHANNEL,
     Multiplexer,
+    Route,
 )
 from miasma.sensor_check import (
     DRIVER_MISSING,
@@ -36,8 +37,10 @@ from miasma.sensor_check import (
     PASSED,
     PMSA003I_ADDRESS,
     CheckResult,
+    SensorCheck,
     sensor_checks,
 )
+from miasma.sensors.common import SensorReadError
 
 SCREEN_ORDER = (
     "PCA9548",
@@ -182,3 +185,19 @@ def test_a_failed_check_names_where_it_looked():
 def test_only_a_pass_counts_as_passed():
     for outcome in OUTCOMES:
         assert CheckResult("BME690", outcome, "").passed == (outcome == PASSED)
+
+
+def test_a_sensor_whose_construction_fails_part_way_does_not_respond():
+    """No wrapper raises SensorReadError from its constructor today, but run() must still return a result if one does,
+    because a SensorError escaping a check would stop the application at start-up."""
+
+    def open_failing_sensor(route: Route) -> object:
+        raise SensorReadError(f"the sensor on {route} stopped answering while it was set up")
+
+    def exercise(sensor: object):
+        raise AssertionError("a sensor that failed to build must not be exercised")
+
+    bus = FakeI2C(FakeMultiplexer())
+    result = SensorCheck("BME690", Route(bus, Multiplexer(bus), BME690_CHANNEL), open_failing_sensor, exercise).run()
+    assert result.outcome == NOT_RESPONDING
+    assert "stopped answering" in result.message

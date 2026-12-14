@@ -122,6 +122,10 @@ class SensorCheck(ModuleCheck):
             return CheckResult(self.name, DRIVER_MISSING, str(error))
         except SensorNotFoundError as error:
             return CheckResult(self.name, NOT_FOUND, str(error))
+        except SensorError as error:
+            # No wrapper raises anything else from its constructor yet, but a SensorError escaping here would stop the
+            # application at start-up.
+            return CheckResult(self.name, NOT_RESPONDING, str(error))
         try:
             self.exercise(sensor)
         except SensorError as error:
