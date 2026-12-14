@@ -113,8 +113,17 @@ run script="src/main.py":
 
 # Set the DS3231 to this computer's clock, in UTC, then reset the Presto. Writes the clock chip, not flash.
 set-clock:
-    uv run --frozen python host/set_clock.py --port "{{ presto_port }}" --source src
-    {{ mpremote }} reset
+    #!/usr/bin/env bash
+    set -uo pipefail
+    # Reset even when setting the clock failed, so the application runs again, then report the first failure.
+    set_status=0
+    uv run --frozen python host/set_clock.py --port "{{ presto_port }}" --source src || set_status=$?
+    reset_status=0
+    {{ mpremote }} reset || reset_status=$?
+    if [ "$set_status" -ne 0 ]; then
+        exit "$set_status"
+    fi
+    exit "$reset_status"
 
 # Copy the Presto's whole filesystem, secrets.py included, into backups/, compress, and encrypt
 backup:

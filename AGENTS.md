@@ -45,7 +45,8 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Run `just backup` before any write to the device's flash.
 - Never print, commit, or quote `secrets.py`. The archives in `backups/` are encrypted with age, and the repository tracks them. Never try to decrypt one.
 - Never import `_boot`, `_boot_fat`, `boot`, or `main` on the device to inspect them. `_boot*` runs file system mount-or-format code at import time.
-- After a device session, run `just reset` so the launcher runs again.
+- After a device session, run `just reset` so the device's `main.py` runs again.
+- Run `just set-clock` only when syn asks for it in the current conversation, because it replaces the DS3231's time.
 - mpremote picks the first USB serial device. Set `PRESTO_PORT` when more than one is connected.
 - If mpremote reports `failed to access` the port, the MicroPico extension in syn's Visual Studio Code probably holds it. Ask syn to disconnect it. Never stop the editor or its processes.
 
@@ -133,7 +134,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `read_time()` returns a `time.localtime()` tuple, or None while the oscillator stop flag, which the chip sets whenever its oscillator stops, is set. `set_time()` writes all seven time registers in one transfer and clears the flag. Never call the driver's `set_time()`, which writes them one at a time.
 - Call `save_system_clock()` only after `ntptime` has set the Presto's clock. Until then it holds 2021-01-01 from power-up, and saving that overwrites a good time. Keep the DS3231 on UTC.
 - TODO: Wi-Fi and network time. Nothing in Miasma connects to Wi-Fi, calls `ntptime.settime()`, or calls `restore_system_clock()` at start-up yet. Build it from the firmware's `ezwifi`, with the credentials in `secrets.py`, and `ntptime`, in the order that the DS3231 example in README.md shows. Until then, the DS3231's time comes from `just set-clock`.
-- A write that lands on one of the chip's own ticks leaves that tick in place, so the clock ends up a second ahead. The datasheet leaves this out, and the real chip did it on 2026-12-14. `host/set_clock.py` writes twice to avoid it. Run `just set-clock` only when syn asks, because it replaces the DS3231's time.
+- A write that lands on one of the chip's own ticks leaves that tick in place, so the clock ends up a second ahead. The datasheet leaves this out, and the real chip did it on 2026-12-14. `host/set_clock.py` writes twice to avoid it.
 
 `miasma.sensors.lsm6dsox`, through micropython-lib's `lsm6dsox`:
 
@@ -154,7 +155,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 ## Host scripts
 
-- `host/` holds Python that runs on the computer, under the CPython in `.venv`, never on the Presto. `just typecheck` checks it against CPython through `host/pyrightconfig.json`, and `just test-host` runs its `unittest` tests.
+- `host/` holds Python that runs on the computer, under the CPython in `.venv`, never on the Presto. `just typecheck` checks it against CPython through `host/pyrightconfig.json`, and `just test-host` runs its `unittest` tests. The root configuration in `pyproject.toml` ignores `host/`, so editors show no type errors there.
 - Keep host code out of `src/`, `tools/`, and `tests/`, which the gate type-checks and compiles as MicroPython, and keep device code out of `host/`. ruff lets `host/` import `typing` at module level.
 
 ## Type stubs

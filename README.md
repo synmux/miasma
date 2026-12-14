@@ -734,7 +734,7 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 
 `just run` is the normal edit-and-test loop. The Presto reads files from your computer over USB, so it always runs the code in your editor, and the flash never wears.
 
-`just set-clock` sets the DS3231 by hand, from this computer's clock, so check that the computer's clock is right first. It writes UTC to within about 10 ms, then watches the chip tick for four seconds and fails if the clock ended up more than 100 ms out. It writes the clock chip, not the flash, and resets the Presto at the end so that the application runs again. `host/set_clock.py` explains how it times the write.
+`just set-clock` sets the DS3231 by hand, from this computer's clock, so check that the computer's clock is right first. It writes UTC to within about 10 ms, then watches the chip tick for four seconds and fails if the clock ended up more than 100 ms out. It writes the clock chip, not the flash, and resets the Presto at the end, even after a failure, so that the application runs again. `host/set_clock.py` explains how it times the write.
 
 `just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`, which on the development Presto is Pimoroni's launcher. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
 
@@ -793,6 +793,8 @@ Code in `src/` runs on MicroPython, so the editor must judge it against MicroPyt
 ### Editors
 
 basedpyright and ruff read their settings from `pyproject.toml`, so every editor agrees with `just check`. Run `just setup` before you open the project, so that `.venv` and `typings/` exist.
+
+The settings in `pyproject.toml` ignore `host/`, which runs under CPython, so an editor shows no type errors there. `just typecheck` checks it against CPython through `host/pyrightconfig.json`.
 
 #### Visual Studio Code
 

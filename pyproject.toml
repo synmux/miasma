@@ -36,7 +36,10 @@ default-groups = ["dev"]
 include = ["src", "tools", "tests"]
 exclude = ["**/__pycache__", ".venv", "typings", "stubs", "backups"]
 # Vendored and generated stubs are third-party code: resolve them, but report nothing in them.
-ignore = ["typings", "stubs"]
+# host/ runs under CPython, which this configuration cannot describe, because typeshedPath and venv apply to every
+# file. `just typecheck` checks it with host/pyrightconfig.json instead. Ignoring it here keeps editors that read this
+# table from reporting CPython's standard library as missing.
+ignore = ["typings", "stubs", "host"]
 
 # MicroPython stubs from PyPI (see the `stubs` dependency group).
 # stubPath wins over every other import source; typeshedPath swaps CPython's stdlib
