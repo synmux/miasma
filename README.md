@@ -786,7 +786,7 @@ The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `sec
 
 The logic tests run on the MicroPython 1.29 Unix port, the Presto's interpreter built for the host. `tests/run_tests.py` puts `tests/fakes` first on `sys.path`, where stand-ins shadow firmware modules such as `machine`, and then `src`.
 
-`tests/fake_i2c.py` models the bus, the PCA9548, and each board at register level, so every wrapper runs against the bus it expects. `tests/fakes/time.py` replaces `time` with a clock that moves only when code sleeps or a test calls `fake_clock.advance()`, so a 5 s measurement takes no time. It counts microseconds, and `fake_clock.with_sleep_ms_returning_early()` runs a test while `sleep_ms()` returns as early as it can on the Presto. `tests/missing_module.py` hides a driver module or package, to test `DriverMissingError`.
+`tests/fake_i2c.py` models the bus, the PCA9548, and each board at register level, so every wrapper runs against the bus it expects. `tests/fakes/time.py` replaces `time` with a clock that moves only when code sleeps or a test calls `fake_clock.advance()`, so a 5 s measurement takes no time. It counts microseconds, and `fake_clock.with_sleep_ms_returning_early()` runs a test while `sleep_ms()` returns as early as it can on the Presto. `tests/missing_module.py` hides a driver module or package, to test `DriverMissingError`. While it runs, MicroPython imports only built-in modules and ignores even those already in `sys.modules`, so build only the sensor whose driver it hides.
 
 A test proves the logic and the driver calls, not the hardware. Hardware tests need the device, through `just run`.
 

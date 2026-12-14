@@ -8,8 +8,13 @@ def call_without_module(module_name: str, operation):
     Returns what `operation` returns.
 
     The wrappers import their drivers lazily, so emptying `sys.path` and forgetting the cached modules makes that import
-    fail, while the modules that are already loaded keep working. A package's submodules are forgotten too, so that
-    `from package.module import name` cannot reach the cached module through the cached package.
+    fail. A package's submodules are forgotten too, so that `from package.module import name` cannot reach the cached
+    module through the cached package.
+
+    Emptying `sys.path` hides more than `module_name`. With it empty, MicroPython 1.29 imports nothing but built-in
+    modules, and it skips `sys.modules` too, so every other driver fails to import as well, cached or not. Objects
+    that are already bound, such as a driver built before the call, keep working. Inside `operation`, build only the
+    sensor whose driver is hidden.
     """
     saved_path = list(sys.path)
     saved_modules = {}
