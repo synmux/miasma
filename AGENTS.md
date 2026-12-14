@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Context for AI coding agents working on Miasma. Read [README.md](README.md) for the design, the hardware, and the full developer documentation. README.md is for humans and this file is for agents, so keep the two in step when either changes.
+Context for AI coding agents working on Miasma. Read [README.md](README.md) for the design, the hardware, and the development workflow. README.md is for humans. This file is for agents, so keep the two in step when either changes.
 
 ## What this is
 
@@ -15,7 +15,7 @@ The design in README.md sets a hard requirement. The code must work when any or 
 "Design", "Bill of materials", "Block diagram", "Power", and "I2C addresses" in README.md describe the hardware. These facts shape the code.
 
 - The Presto's Qw/ST port feeds a 5-port passive hub. The PCA9548 (`0x70`), the Qw/ST Pad (`0x21`), the OLED (`0x3C`), and the MAX17048 (`0x36`) sit on the hub. They answer whatever channel is open, so they need no channel selection.
-- The other eight I2C boards sit behind the PCA9548, one per channel: the BME690, ICP-10125, AS7343, SCD-41, PMSA003I, DS3231, LSM6DSOX + LIS3MDL IMU, and AS3935. Nobody has fixed the channel numbers yet, so keep the mapping in one place. Select a board's channel before you construct its driver and before every access, and open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset, so set it at start-up.
+- The other eight I2C boards sit behind the PCA9548, one per channel: the BME690, ICP-10125, AS7343, SCD-41, PMSA003I, DS3231, LSM6DSOX + LIS3MDL IMU, and AS3935. Nobody has fixed the channel numbers yet, so keep the mapping in one place. Select a board's channel before you construct its driver and before every access, and open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set it at start-up.
 - Every default address on the bill of materials is unique. Keep it that way when you add a part, and update the README table.
 - The MAX17048 runs from the battery, not from the bus. Silence from it means the battery is unplugged or flat, so treat it as a missing part, not an error.
 - `I2C.scan()` cannot see the AS3935, whose addresses are `0x01` to `0x03`. Probe it by reading a register.
