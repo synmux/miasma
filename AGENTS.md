@@ -68,6 +68,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Open the bus once with `open_qwst_bus()`, then build one `Multiplexer(i2c)`. Give each board behind the PCA9548 a `Route(i2c, multiplexer, CHANNEL)`, and give a board on the hub a `Route(i2c)`.
 - Every sensor class takes a `Route` as its first argument. Its constructor raises `SensorNotFoundError`, or its subclass `DriverMissingError`, and its other methods raise `SensorReadError`. Both derive from `SensorError`, which the application catches.
 - Import a driver inside the function that builds it, never at module level. Wrap every driver call, and every register access through `route.i2c`, in `open_on_route` or `run_on_route`, which select the route first.
+- Use `read_register()` and `write_register()` for one-byte register access, `ensure_awake()` to refuse an operation while the chip sleeps, and `check_settings()` to catch a chip that lost its settings.
 - Keep conversions from raw values to units in module-level functions, so the tests can call them directly.
 - Keep the chip's mode rules in the wrapper, and raise `SensorReadError` before sending a command the chip forbids. Test the rules against a fake chip that accepts every command.
 - Convert arguments to what the C binding expects before the call, such as `int()` where it uses `mp_obj_get_int` and `bool()` where it compares with `True`. A wrong type raises TypeError, which no wrapper catches.
@@ -81,7 +82,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `Multiplexer(i2c, address=PCA9548_ADDRESS)`, with `.present`, `.select(channel)`, and `.close_all()`.
 - `Route(i2c, multiplexer=None, channel=None)`, with `.select()` and `.i2c`.
 
-`miasma.sensors.common`: `SensorError`, `SensorNotFoundError`, `DriverMissingError`, `SensorReadError`, `open_on_route(route, sensor_name, open_driver)`, and `run_on_route(route, sensor_name, action, operation)`.
+`miasma.sensors.common`: `SensorError`, `SensorNotFoundError`, `DriverMissingError`, `SensorReadError`, `open_on_route(route, sensor_name, open_driver)`, `run_on_route(route, sensor_name, action, operation)`, `read_register(i2c, address, register)`, `write_register(i2c, address, register, value)`, `ensure_awake(route, sensor_name, asleep, action)`, and `check_settings(i2c, address, register, expected)`.
 
 `miasma.sensors.scd41`, through the firmware's `breakout_scd41`:
 

@@ -35,7 +35,14 @@ import time
 
 from micropython import const
 
-from miasma.sensors.common import SensorNotFoundError, SensorReadError, open_on_route, run_on_route
+from miasma.sensors.common import (
+    SensorNotFoundError,
+    SensorReadError,
+    open_on_route,
+    read_register,
+    run_on_route,
+    write_register,
+)
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -170,17 +177,9 @@ class As7343Reading:
         self.integration_time_ms = integration_time_ms
 
 
-def _read_register(i2c: "I2CBus", register: int) -> int:
-    return i2c.readfrom_mem(AS7343_ADDRESS, register, 1)[0]
-
-
-def _write_register(i2c: "I2CBus", register: int, value: int):
-    i2c.writeto_mem(AS7343_ADDRESS, register, bytes([value]))
-
-
 def _select_register_bank(i2c: "I2CBus", bank_one: bool):
-    configuration = _read_register(i2c, _CFG0) & ~_REG_BANK
-    _write_register(i2c, _CFG0, configuration | _REG_BANK if bank_one else configuration)
+    configuration = read_register(i2c, AS7343_ADDRESS, _CFG0) & ~_REG_BANK
+    write_register(i2c, AS7343_ADDRESS, _CFG0, configuration | _REG_BANK if bank_one else configuration)
 
 
 class As7343:
@@ -197,7 +196,7 @@ class As7343:
     def _identify_and_sleep(self):
         i2c = self.route.i2c
         _select_register_bank(i2c, True)
-        part_id = _read_register(i2c, _ID)
+        part_id = read_register(i2c, AS7343_ADDRESS, _ID)
         _select_register_bank(i2c, False)
         if part_id != AS7343_PART_ID:
             raise SensorNotFoundError(
@@ -205,8 +204,8 @@ class As7343:
                 f"0x{part_id:02x}, not 0x{AS7343_PART_ID:02x}"
             )
         # Stop any measurement that the firmware driver or an earlier run left going, then turn the LED off.
-        _write_register(i2c, _ENABLE, 0)
-        _write_register(i2c, _LED, _read_register(i2c, _LED) & ~_LED_ACT)
+        write_register(i2c, AS7343_ADDRESS, _ENABLE, 0)
+        write_register(i2c, AS7343_ADDRESS, _LED, read_register(i2c, AS7343_ADDRESS, _LED) & ~_LED_ACT)
 
     def configure(
         self,
@@ -270,23 +269,25 @@ class As7343:
         except Exception:
             self._try_to_sleep(i2c)
             raise
-        _write_register(i2c, _ENABLE, 0)
+        write_register(i2c, AS7343_ADDRESS, _ENABLE, 0)
         return result
 
     def _run_measurement(self, i2c: "I2CBus", gain: float, atime: int, astep: int, cycle_count: int) -> bytes:
         _select_register_bank(i2c, False)
-        _write_register(i2c, _ENABLE, _PON)
-        _write_register(i2c, _CFG1, GAINS.index(gain))
-        _write_register(i2c, _ATIME, atime)
+        write_register(i2c, AS7343_ADDRESS, _ENABLE, _PON)
+        write_register(i2c, AS7343_ADDRESS, _CFG1, GAINS.index(gain))
+        write_register(i2c, AS7343_ADDRESS, _ATIME, atime)
         i2c.writeto_mem(AS7343_ADDRESS, _ASTEP, bytes([astep & 0xFF, astep >> 8]))
         auto_smux = _AUTO_SMUX_SETTINGS[cycle_count * _REGISTERS_PER_CYCLE] << _AUTO_SMUX_SHIFT
-        _write_register(i2c, _CFG20, (_read_register(i2c, _CFG20) & ~_AUTO_SMUX_MASK) | auto_smux)
-        _write_register(i2c, _ENABLE, _PON | _SP_EN)
+        write_register(
+            i2c, AS7343_ADDRESS, _CFG20, (read_register(i2c, AS7343_ADDRESS, _CFG20) & ~_AUTO_SMUX_MASK) | auto_smux
+        )
+        write_register(i2c, AS7343_ADDRESS, _ENABLE, _PON | _SP_EN)
         started_ms = time.ticks_ms()
         expected_ms = cycle_count * integration_time_ms(atime, astep)
         timeout_ms = int(expected_ms) + READ_TIMEOUT_MARGIN_MS
         time.sleep_ms(int(expected_ms) + 1)
-        while not _read_register(i2c, _STATUS2) & _AVALID:
+        while not read_register(i2c, AS7343_ADDRESS, _STATUS2) & _AVALID:
             if time.ticks_diff(time.ticks_ms(), started_ms) > timeout_ms:
                 raise SensorReadError(
                     f"{SENSOR_NAME} failed while measuring on {self.route}: no result after {timeout_ms} ms"
@@ -298,6 +299,6 @@ class As7343:
         """Power the chip off after a failed measurement, so it does not keep measuring. The bus may be the reason
         the measurement failed, so a second bus error here is expected, and the caller raises the first one."""
         try:
-            _write_register(i2c, _ENABLE, 0)
+            write_register(i2c, AS7343_ADDRESS, _ENABLE, 0)
         except OSError:
             pass

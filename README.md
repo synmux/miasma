@@ -278,16 +278,20 @@ Pimoroni's breakout drivers accept a hardware `machine.I2C` and reject a `SoftI2
 
 ### Errors
 
-`miasma.sensors.common` holds the errors that every wrapper raises, and the two helpers that raise them.
+`miasma.sensors.common` holds the errors that every wrapper raises, the two helpers that raise them, and the register helpers that several wrappers share.
 
-| Name                                                  | Kind      | Meaning                                                                                                                       |
-| ----------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `SensorError`                                         | exception | The base class. Catch it to keep the application running.                                                                     |
-| `SensorNotFoundError`                                 | exception | A sensor class could not be built because nothing answered or the driver rejected the board.                                  |
-| `DriverMissingError`                                  | exception | The driver module is not on the device. It subclasses `SensorNotFoundError`.                                                  |
-| `SensorReadError`                                     | exception | An operation on a sensor failed, or its data failed a check.                                                                  |
-| `open_on_route(route, sensor_name, open_driver)`      | function  | Selects the route, then returns `open_driver()`. Converts `ImportError`, `OSError`, and `RuntimeError` into the errors above. |
-| `run_on_route(route, sensor_name, action, operation)` | function  | Selects the route, then returns `operation()`. Converts `OSError` and `RuntimeError` into `SensorReadError`.                  |
+| Name                                                  | Kind      | Meaning                                                                                                                                             |
+| ----------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SensorError`                                         | exception | The base class. Catch it to keep the application running.                                                                                           |
+| `SensorNotFoundError`                                 | exception | A sensor class could not be built because nothing answered or the driver rejected the board.                                                        |
+| `DriverMissingError`                                  | exception | The driver module is not on the device. It subclasses `SensorNotFoundError`.                                                                        |
+| `SensorReadError`                                     | exception | An operation on a sensor failed, or its data failed a check.                                                                                        |
+| `open_on_route(route, sensor_name, open_driver)`      | function  | Selects the route, then returns `open_driver()`. Converts `ImportError`, `OSError`, and `RuntimeError` into the errors above.                       |
+| `run_on_route(route, sensor_name, action, operation)` | function  | Selects the route, then returns `operation()`. Converts `OSError` and `RuntimeError` into `SensorReadError`.                                        |
+| `read_register(i2c, address, register)`               | function  | Reads one byte from a register                                                                                                                      |
+| `write_register(i2c, address, register, value)`       | function  | Writes one byte, from 0 to 255, to a register                                                                                                       |
+| `ensure_awake(route, sensor_name, asleep, action)`    | function  | Raises `SensorReadError`, naming the refused `action`, when `asleep` is true                                                                        |
+| `check_settings(i2c, address, register, expected)`    | function  | Reads back as many bytes as `expected` holds and raises `RuntimeError` if they differ, as they do after a power cut. Call it inside `run_on_route`. |
 
 Programming errors pass through. A `ValueError` for an out-of-range setting stays a `ValueError`.
 

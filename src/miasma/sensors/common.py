@@ -13,6 +13,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable, TypeVar
 
+    from miasma.bus import I2CBus
     from miasma.multiplexer import Route
 
     DriverResult = TypeVar("DriverResult")
@@ -61,3 +62,31 @@ def run_on_route(
         return operation()
     except (OSError, RuntimeError) as error:
         raise SensorReadError(f"{sensor_name} failed while {action} on {route}: {error}") from None
+
+
+def read_register(i2c: "I2CBus", address: int, register: int) -> int:
+    """Read one byte from `register` of the chip at `address`."""
+    return i2c.readfrom_mem(address, register, 1)[0]
+
+
+def write_register(i2c: "I2CBus", address: int, register: int, value: int):
+    """Write the byte `value`, from 0 to 255, to `register` of the chip at `address`."""
+    i2c.writeto_mem(address, register, bytes((value,)))
+
+
+def ensure_awake(route: "Route", sensor_name: str, asleep: bool, action: str):
+    """Raise SensorReadError if the sensor is asleep. `action` names the refused operation in the message, such as
+    "a read"."""
+    if asleep:
+        raise SensorReadError(f"{sensor_name} on {route} refused {action} while asleep; call wake() first")
+
+
+def check_settings(i2c: "I2CBus", address: int, register: int, expected: bytes):
+    """Read as many bytes as `expected` holds, from `register` on, and raise RuntimeError if they differ from it.
+
+    A chip that lost power, as when someone unplugs its board and plugs it back in, starts again with its default
+    settings, and its data stops changing. Call this inside `run_on_route`, which turns the RuntimeError into
+    SensorReadError.
+    """
+    if i2c.readfrom_mem(address, register, len(expected)) != expected:
+        raise RuntimeError("the chip no longer holds its settings, as after a power cut; call wake() to restore them")

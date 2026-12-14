@@ -8,8 +8,12 @@ from miasma.sensors.common import (
     SensorError,
     SensorNotFoundError,
     SensorReadError,
+    check_settings,
+    ensure_awake,
     open_on_route,
+    read_register,
     run_on_route,
+    write_register,
 )
 
 SENSOR_ADDRESS = 0x62
@@ -90,3 +94,40 @@ def test_run_on_route_lets_programming_errors_through():
     except ValueError:
         return
     raise AssertionError("a ValueError was swallowed or converted")
+
+
+def test_write_register_and_read_register_move_one_byte():
+    device = FakeDevice(SENSOR_ADDRESS)
+    bus = FakeI2C(device)
+    write_register(bus, SENSOR_ADDRESS, 0x10, 0xAB)
+    assert device.writes == [(0x10, b"\xab")]
+    assert read_register(bus, SENSOR_ADDRESS, 0x10) == 0xAB
+    device.registers[0x11] = 0x07
+    assert read_register(bus, SENSOR_ADDRESS, 0x11) == 0x07
+
+
+def test_ensure_awake_raises_only_while_asleep():
+    _, route = make_route()
+    ensure_awake(route, "LSM6DSOX", False, "a read")
+    try:
+        ensure_awake(route, "LSM6DSOX", True, "a read")
+    except SensorReadError as error:
+        assert "LSM6DSOX" in str(error)
+        assert "refused a read while asleep" in str(error)
+        assert "wake()" in str(error)
+        return
+    raise AssertionError("an asleep sensor did not raise SensorReadError")
+
+
+def test_check_settings_accepts_matching_settings_and_raises_on_any_difference():
+    device = FakeDevice(SENSOR_ADDRESS)
+    bus = FakeI2C(device)
+    device.write_registers(0x10, b"\x4a\x4c\x44")
+    check_settings(bus, SENSOR_ADDRESS, 0x10, b"\x4a\x4c\x44")
+    device.registers[0x12] = 0x04
+    try:
+        check_settings(bus, SENSOR_ADDRESS, 0x10, b"\x4a\x4c\x44")
+    except RuntimeError as error:
+        assert "settings" in str(error)
+        return
+    raise AssertionError("a changed setting did not raise RuntimeError")

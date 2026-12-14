@@ -40,7 +40,7 @@ import time
 
 from micropython import const
 
-from miasma.sensors.common import SensorReadError, open_on_route, run_on_route
+from miasma.sensors.common import ensure_awake, open_on_route, run_on_route
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -260,16 +260,12 @@ class As3935:
     def _run(self, action: str, operation):
         return run_on_route(self.route, SENSOR_NAME, action, operation)
 
-    def _refuse_while_asleep(self, action: str):
-        if self._asleep:
-            raise SensorReadError(f"{SENSOR_NAME} on {self.route} refused {action} while asleep; call wake() first")
-
     def poll(self) -> "As3935Event | None":
         """Return the latest event and clear it, or return None if nothing happened since the last poll.
 
         Raises SensorReadError if the bus fails or the sensor is asleep.
         """
-        self._refuse_while_asleep("a poll")
+        ensure_awake(self.route, SENSOR_NAME, self._asleep, "a poll")
         return self._run("polling", self._read_event)
 
     def _read_event(self) -> "As3935Event | None":
@@ -287,7 +283,7 @@ class As3935:
     def storm_distance_km(self) -> "int | None":
         """Return the current distance estimate, which changes as the chip forgets old strikes. 0 means overhead, and
         None means out of range or no estimate yet. Raises SensorReadError if the bus fails or the sensor is asleep."""
-        self._refuse_while_asleep("a distance read")
+        ensure_awake(self.route, SENSOR_NAME, self._asleep, "a distance read")
         return distance_km(self._run("reading the distance", lambda: _read(self._driver, _DISTANCE)))
 
     def sleep(self):

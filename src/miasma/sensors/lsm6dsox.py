@@ -29,7 +29,7 @@ import time
 
 from micropython import const
 
-from miasma.sensors.common import SensorReadError, open_on_route, run_on_route
+from miasma.sensors.common import check_settings, ensure_awake, open_on_route, run_on_route, write_register
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -77,8 +77,6 @@ _ROTATION_RANGE_CODES = {250: 0, 500: 1, 1000: 2, 2000: 3}
 # The temperature, the gyroscope's X, Y, and Z, then the accelerometer's X, Y, and Z, from OUT_TEMP_L on.
 _SAMPLE_FORMAT = "<7h"
 _SAMPLE_LENGTH = const(14)
-# CTRL1_XL, CTRL2_G, and CTRL3_C, which `read()` checks.
-_CONFIGURATION_LENGTH = const(3)
 
 
 def acceleration_m_per_s2(counts: int, range_g: int) -> float:
@@ -174,23 +172,20 @@ class Lsm6dsox:
         self._configure()
         return driver
 
-    def _write_register(self, register: int, value: int):
-        self.route.i2c.writeto_mem(self.address, register, bytes((value,)))
-
     def _configure(self):
         """Write the whole configuration, turning the sensors on last, and wait for them to settle."""
         accelerometer, gyroscope, control = self._configuration
-        self._write_register(_CTRL3_C, control)
-        self._write_register(_CTRL8_XL, _CTRL8_XL_SETTING)
-        self._write_register(_CTRL1_XL, accelerometer)
-        self._write_register(_CTRL2_G, gyroscope)
+        i2c = self.route.i2c
+        write_register(i2c, self.address, _CTRL3_C, control)
+        write_register(i2c, self.address, _CTRL8_XL, _CTRL8_XL_SETTING)
+        write_register(i2c, self.address, _CTRL1_XL, accelerometer)
+        write_register(i2c, self.address, _CTRL2_G, gyroscope)
         time.sleep_ms(settling_time_ms(self.data_rate_hz))
 
     def read(self) -> Lsm6dsoxReading:
         """Return the latest sample. Raises SensorReadError if the bus fails, the chip is asleep, or the chip no longer
         holds the configuration, as after a power cut; `wake()` restores it."""
-        if self._asleep:
-            raise SensorReadError(f"{SENSOR_NAME} on {self.route} refused a read while asleep; call wake() first")
+        ensure_awake(self.route, SENSOR_NAME, self._asleep, "a read")
         temperature, rotation_x, rotation_y, rotation_z, acceleration_x, acceleration_y, acceleration_z = run_on_route(
             self.route, SENSOR_NAME, "reading", self._read_sample
         )
@@ -212,10 +207,7 @@ class Lsm6dsox:
 
     def _read_sample(self) -> "tuple[int, int, int, int, int, int, int]":
         i2c = self.route.i2c
-        if i2c.readfrom_mem(self.address, _CTRL1_XL, _CONFIGURATION_LENGTH) != self._configuration:
-            raise RuntimeError(
-                "the chip no longer holds its settings, as after a power cut; call wake() to restore them"
-            )
+        check_settings(i2c, self.address, _CTRL1_XL, self._configuration)
         return struct.unpack(_SAMPLE_FORMAT, i2c.readfrom_mem(self.address, _OUT_TEMP_L, _SAMPLE_LENGTH))
 
     def sleep(self):
@@ -224,8 +216,8 @@ class Lsm6dsox:
         accelerometer, gyroscope, _ = self._configuration
 
         def power_down():
-            self._write_register(_CTRL1_XL, accelerometer & _RANGE_BITS)
-            self._write_register(_CTRL2_G, gyroscope & _RANGE_BITS)
+            write_register(self.route.i2c, self.address, _CTRL1_XL, accelerometer & _RANGE_BITS)
+            write_register(self.route.i2c, self.address, _CTRL2_G, gyroscope & _RANGE_BITS)
 
         run_on_route(self.route, SENSOR_NAME, "powering down", power_down)
         self._asleep = True

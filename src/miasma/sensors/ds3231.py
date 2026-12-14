@@ -26,7 +26,7 @@ Presto does not use and which `set_32khz_output(False)` turns off.
 import machine
 from micropython import const
 
-from miasma.sensors.common import open_on_route, run_on_route
+from miasma.sensors.common import open_on_route, read_register, run_on_route, write_register
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -130,10 +130,10 @@ class Ds3231:
         return run_on_route(self.route, SENSOR_NAME, action, operation)
 
     def _status(self) -> int:
-        return self.route.i2c.readfrom_mem(DS3231_ADDRESS, _STATUS, 1)[0]
+        return read_register(self.route.i2c, DS3231_ADDRESS, _STATUS)
 
     def _write_status(self, status: int):
-        self.route.i2c.writeto_mem(DS3231_ADDRESS, _STATUS, bytes((status & 0xFF,)))
+        write_register(self.route.i2c, DS3231_ADDRESS, _STATUS, status)
 
     def read_time(self) -> "tuple[int, int, int, int, int, int, int, int] | None":
         """Return the time as `time.localtime()` gives it, or None if the oscillator has stopped since the clock was
