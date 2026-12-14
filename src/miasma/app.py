@@ -1,6 +1,6 @@
 """Placeholder application: shows a splash screen, then draws one status screen over a wallpaper.
 
-TODO: replace with the real monitor (sensor polling, display, MQTT reporting). See CONTEXT.md.
+TODO: replace with the real monitor (sensor polling, display, MQTT reporting). See "Design" in README.md.
 """
 
 import os

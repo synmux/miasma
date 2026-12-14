@@ -1,8 +1,105 @@
 # Miasma
 
-An ambient conditions monitor for Mog, built on a [Pimoroni Presto](https://github.com/pimoroni/presto) and written in MicroPython. [CONTEXT.md](CONTEXT.md) covers the design, the bill of materials, and the hardware block diagram.
+Miasma is an ambient conditions monitor for Mog. It runs on a [Pimoroni Presto](https://github.com/pimoroni/presto), and it is written in MicroPython. It also has some features that stay undisclosed at first, to surprise and delight.
 
-This README describes the development environment. It covers the tools, how the editor finds types for code that runs on a microcontroller, and the day-to-day device workflow.
+## Background
+
+Mog's current barometer is a [Raspberry Pi Zero](https://www.raspberrypi.com/products/raspberry-pi-zero) with a [segment display](https://en.wikipedia.org/wiki/Segment_display) and a pressure sensor, probably a [BMP580](https://cdn-shop.adafruit.com/product-files/6411/BMP580.pdf) or similar, built into a cardboard box.
+
+The Pi stays up all day and writes to its SD card constantly. It has worn out two cards so far, and a broken card takes the whole device down. A full Linux system also gives many more things the chance to go wrong.
+
+The barometer shows too little, too. Its pressure reading is correct but imprecise, and its segment display can show only one number.
+
+## Design
+
+Miasma replaces the barometer with a [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161) and a set of sensors. The Presto is built around the [Raspberry Pi RP2350 microcontroller](https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf) and has a square 4-inch touchscreen of 480×480 pixels. A [Qw/ST Pad](https://thepihut.com/products/qw-st-pad-i2c-game-controller) adds physical controls. The design also calls for an 8 Ω mono speaker, which the bill of materials does not list yet.
+
+The software must keep working when any or all of the sensors, and the PCA9548 I2C multiplexer, are missing. The development Presto has none of them attached, so the code must treat every part as optional.
+
+### Bill of materials
+
+| Part | Role |
+| --- | --- |
+| [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161) | RP2350 board with the touchscreen, Wi-Fi, and a microSD slot |
+| [Qw/ST Pad (I2C Game Controller)](https://thepihut.com/products/qw-st-pad-i2c-game-controller) | physical controls |
+| [Adafruit Qwiic / Stemma QT 5 Port Hub](https://thepihut.com/products/adafruit-qwiic-stemma-qt-5-port-hub) | passive hub on the Presto's Qw/ST port |
+| [Adafruit PCA9548 8-Channel STEMMA QT/Qwiic I2C Multiplexer - TCA9548A Compatible](https://thepihut.com/products/adafruit-pca9548-8-channel-stemma-qt-qwiic-i2c-multiplexer-tca9548a-compatible?variant=42201042354371) | I2C multiplexer |
+| [BME690 4-in-1 Air Quality Breakout (Gas, Temperature, Pressure, Humidity)](https://thepihut.com/products/bme690-4-in-1-air-quality-breakout-gas-temperature-pressure-humidity?variant=54382484128129) | gas, temperature, pressure, and humidity |
+| [ICP-10125 Air Pressure Sensor Breakout - High Accuracy](https://thepihut.com/products/icp-10125-air-pressure-sensor-breakout-high-accuracy-pressure-altitude?variant=41359034056899) | pressure |
+| [Adafruit SCD-41 - True CO2 Temperature and Humidity Sensor - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-scd-41-ndir-co2-temperature-and-humidity-sensor-stemma-qt-qwiic?variant=40602800586947) | CO2, temperature, and humidity |
+| [Adafruit PMSA003I Air Quality Breakout - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-pmsa003i-air-quality-breakout-stemma-qt-qwiic?variant=42951823458499) | particulate matter |
+| [Adafruit AS7343 14-Channel Light / Colour Sensor Breakout](https://thepihut.com/products/adafruit-as7343-14-channel-light-colour-sensor-breakout?variant=55437755875713) | spectral light |
+| [Gravity: Lightning Distance Sensor](https://thepihut.com/products/gravity-lightning-distance-sensor?variant=42071740973251) | lightning distance and energy |
+| [Adafruit I2S MEMS Microphone Breakout - SPH0645LM4H](https://thepihut.com/products/adafruit-i2s-mems-microphone-breakout-sph0645lm4h?variant=31955951377) | sound |
+| [Adafruit LSM6DSOX + LIS3MDL - Precision 9 DoF IMU (STEMMA QT / Qwiic)](https://thepihut.com/products/adafruit-lsm6dsox-lis3mdl-precision-9-dof-imu?variant=31618642182206) | acceleration, rotation, and magnetic field |
+| [Adafruit DS3231 Precision RTC - STEMMA QT](https://thepihut.com/products/adafruit-ds3231-precision-rtc-stemma-qt?variant=40339115114691) | real-time clock |
+| [CR1220 3V Lithium Coin Cell Battery](https://thepihut.com/products/cr1220-12mm-diameter-3v-lithium-coin-cell-battery?variant=27740417809) | backup battery for the DS3231 |
+| [Monochrome 0.91" 128x32 I2C OLED Display - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-monochrome-0-91-128x32-i2c-oled-display?variant=31257707151422) | battery status display |
+| [Adafruit MAX17048 LiPoly / LiIon Fuel Gauge and Battery Monitor](https://shop.pimoroni.com/products/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor-stemma-jst-ph-qt-qwiic?variant=40263977467987) | battery fuel gauge |
+| [LiPo Amigo Pro](https://shop.pimoroni.com/products/lipo-amigo?variant=39779302506579) | battery charger and power button |
+| [2000mAh 3.7V LiPo Battery - JST-PH Connector](https://thepihut.com/products/2000mah-3-7v-lipo-battery?variant=42143258050755) | battery |
+| [Qwiic to Gravity Cable - JST-SH to JST-PH (200mm, 28 AWG)](https://thepihut.com/products/qwiic-to-gravity-cable-jst-sh-to-jst-ph-200mm-28-awg?variant=54814425383297) | connects the lightning sensor to the multiplexer |
+| [STEMMA QT/Qwiic JST-SH 4-Pin Cable (200mm)](https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable-200mm-long?variant=31257708855358) | I2C cables |
+
+The MAX17048 and the LiPo Amigo Pro come from Pimoroni. Every other part comes from The Pi Hut.
+
+### Block diagram
+
+```mermaid
+---
+config:
+  look: neo
+  theme: neo-dark
+  layout: hola
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+id: 9a4b48e3-cdee-42a2-872b-2005096e26eb
+---
+flowchart LR
+    n2["Presto (RP2350)"] -- I2C --- n19["5-port passive hub"]
+    n19 --- n3["PCA9548"] & n16["Qw/ST Pad"] & n20["SSD1306 OLED"] & n21["MAX17048"]
+    n3 --- n5["BME690"] & n6["ICP-10125"] & n7["AS7343"] & n8["SCD-41"] & n9["PMSA003I"] & n10["DS3231"] & n22["LSM6DSOX + LIS3MDL"]
+    n3 -- Qw/ST to Gravity --- n11["AS3935"]
+    n10 --- n14["CR1220 3V battery"]
+    n23["2000mAh LiPo battery"] -- JST-PH --- n21
+    n21 -- JST-PH --- n24["LiPo Amigo Pro (charger and power button)"]
+    n25["USB-C power"] --- n24
+    n24 -- JST-PH --- n2
+    n2 -- I2S --- n15["SPH0645LM4H"]
+    n2 -- SD --- n17["Onboard µSD"]
+    n2 -- MQTT --- n18["Remote reporting and analysis"]
+```
+
+### Power
+
+The LiPo battery plugs into one of the MAX17048's two JST-PH ports, which Adafruit wires straight through to each other. The other port feeds the BAT connector of the LiPo Amigo Pro. The Amigo's DEVICE connector feeds the Presto's 2-pin JST-PH battery connector, which accepts 3 V to 5.5 V. The Presto has no charger of its own.
+
+A USB-C cable into the LiPo Amigo Pro charges the battery, at 200 mA by default or up to 500 mA with the board's FAST CHARGE pads bridged. The DEVICE connector draws its current from the battery, so it powers the Presto only while a battery is plugged in. The Amigo's button switches the DEVICE output on and off, and the battery keeps charging while the output is off. No software controls the charger or the button.
+
+The MAX17048 takes its power from the battery, and not from the STEMMA QT connector, according to [Adafruit's pinout guide](https://learn.adafruit.com/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor/pinouts). It answers on I2C whenever a charged battery is plugged in, whatever powers the Presto at the time. It goes silent only when no battery is connected or the battery is too low.
+
+### I2C addresses
+
+The Qw/ST Pad, the OLED, and the MAX17048 sit on the 5-port passive hub ahead of the PCA9548. The multiplexer's eight channels take the other eight boards, one each. A board ahead of the multiplexer answers whichever channel is selected, so its address must differ from every board behind it. This table shows that every part on the bill of materials has its own default address, so nothing clashes, and any two boards could also share a channel.
+
+| Address | Part |
+| --- | --- |
+| `0x01`, `0x02`, or `0x03` | AS3935 lightning sensor; DFRobot's example uses `0x03` |
+| `0x12` | PMSA003I |
+| `0x1C` | LIS3MDL on the 9-DoF board; `0x1E` with its address pin pulled high |
+| `0x21` | Qw/ST Pad; `0x23`, `0x25`, and `0x27` are the alternatives |
+| `0x36` | MAX17048 |
+| `0x39` | AS7343 |
+| `0x3C` | SSD1306 OLED |
+| `0x62` | SCD-41 |
+| `0x63` | ICP-10125 |
+| `0x68` | DS3231 |
+| `0x6A` | LSM6DSOX on the 9-DoF board; `0x6B` with its address pin pulled high |
+| `0x70` | PCA9548 |
+| `0x76` | BME690; `0x77` is the alternative |
+
+`I2C.scan()` checks only addresses `0x08` to `0x77`, so it never finds the lightning sensor. To tell whether the AS3935 is present, read one of its registers.
 
 ## Quick start
 
@@ -74,7 +171,7 @@ The other seven parts need a driver on the device. `just mip` installs one into 
 | Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip | magnetic field | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived | `just mip github:jposada202020/MicroPython_LIS3MDL` | MIT |
 | Adafruit MAX17048 | battery voltage, charge, and charge rate | None that works in full. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_MAX1704x/blob/main/adafruit_max1704x.py) into `src/miasma/`. | not applicable | MIT |
 
-The lightning sensor is built around the AS3935 chip, which the block diagram in CONTEXT.md names. DFRobot makes the sensor, and its repository keeps the MicroPython driver beside the Arduino library.
+The lightning sensor is built around the AS3935 chip, which the block diagram names. DFRobot makes the sensor, and its repository keeps the MicroPython driver beside the Arduino library.
 
 Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the general-purpose one, and it supports alarms.
 
@@ -90,33 +187,7 @@ jposada202020 has archived the LIS3MDL repository, and its README marks the driv
 
 The MicroPython repository holds a MAX17048 driver, [`max17048.py`](https://github.com/micropython/micropython/blob/master/ports/esp32/boards/UM_OMGS3/modules/max17048.py), which the firmware for Unexpected Maker's OMGS3 board freezes in. Its voltage and charge readings are right. Read against Adafruit's driver, though nobody has tested it on hardware, three other parts look wrong. `reset()` lets an `OSError` escape, because the chip resets before it acknowledges the reset command. The `hibernate` getter reads the `HIBRT` threshold register, though the hibernation status bit lives in `MODE`. In `CONFIG`, the setter flips the top bit of `RCOMP` when it should flip the `SLEEP` bit.
 
-Adafruit's CircuitPython driver catches the reset error, handles hibernation correctly, and reads the charge rate, so port that one with `machine.I2C.readfrom_mem`. Its constructor sends a reset command, which restarts the chip as if it had lost power, so leave that call out of the port. Adafruit's own example asks you to plug in a battery when it cannot find the MAX17048. Expect no reply on I2C while the battery is unplugged, and handle that like any other missing part.
-
-### I2C addresses
-
-The Qw/ST Pad, the OLED, and the MAX17048 sit on a passive I2C hub ahead of the PCA9548, which leaves the multiplexer's eight channels for the other eight boards. A board ahead of the multiplexer answers whichever channel is selected, so its address must differ from every board behind it. This table shows that every part on the bill of materials has its own default address, so nothing clashes, and any two boards could also share a channel.
-
-| Address | Part |
-| --- | --- |
-| `0x01`, `0x02`, or `0x03` | AS3935 lightning sensor; DFRobot's example uses `0x03` |
-| `0x12` | PMSA003I |
-| `0x1C` | LIS3MDL on the 9-DoF board; `0x1E` with its address pin pulled high |
-| `0x21` | Qw/ST Pad; `0x23`, `0x25`, and `0x27` are the alternatives |
-| `0x36` | MAX17048 |
-| `0x39` | AS7343 |
-| `0x3C` | SSD1306 OLED |
-| `0x62` | SCD-41 |
-| `0x63` | ICP-10125 |
-| `0x68` | DS3231 |
-| `0x6A` | LSM6DSOX on the 9-DoF board; `0x6B` with its address pin pulled high |
-| `0x70` | PCA9548 |
-| `0x76` | BME690; `0x77` is the alternative |
-
-`I2C.scan()` checks only addresses `0x08` to `0x77`, so it never finds the lightning sensor. To tell whether the AS3935 is present, read one of its registers.
-
-### Power
-
-The LiPo battery plugs into one of the MAX17048's two JST-PH ports. The other port feeds a Pimoroni LiPo Amigo Pro, which charges the battery and powers the Presto. A USB-C cable into the LiPo Amigo Pro charges the battery and runs the device, and the Amigo's button switches the power. The fuel gauge sits between the battery and the charger, so it reads the cell while the battery charges and while it runs the Presto. No software controls the charger or the power button.
+Adafruit's CircuitPython driver catches the reset error, handles hibernation correctly, and reads the charge rate, so port that one with `machine.I2C.readfrom_mem`. Its constructor sends a reset command, which restarts the chip as if it had lost power, so leave that call out of the port. The chip runs from the battery, so it does not answer on I2C without a charged one, as "Power" explains. Handle that silence like any other missing part.
 
 ## Project layout
 
