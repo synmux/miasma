@@ -34,14 +34,11 @@ The software must keep working when any or all of the sensors, and the PCA9548 I
 | [Adafruit LSM6DSOX + LIS3MDL - Precision 9 DoF IMU (STEMMA QT / Qwiic)](https://thepihut.com/products/adafruit-lsm6dsox-lis3mdl-precision-9-dof-imu?variant=31618642182206) | acceleration, rotation, and magnetic field |
 | [Adafruit DS3231 Precision RTC - STEMMA QT](https://thepihut.com/products/adafruit-ds3231-precision-rtc-stemma-qt?variant=40339115114691) | real-time clock |
 | [CR1220 3V Lithium Coin Cell Battery](https://thepihut.com/products/cr1220-12mm-diameter-3v-lithium-coin-cell-battery?variant=27740417809) | backup battery for the DS3231 |
-| [Monochrome 0.91" 128x32 I2C OLED Display - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-monochrome-0-91-128x32-i2c-oled-display?variant=31257707151422) | battery status display |
-| [Adafruit MAX17048 LiPoly / LiIon Fuel Gauge and Battery Monitor](https://shop.pimoroni.com/products/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor-stemma-jst-ph-qt-qwiic?variant=40263977467987) | battery fuel gauge |
-| [LiPo Amigo Pro](https://shop.pimoroni.com/products/lipo-amigo?variant=39779302539347) | battery charger and power button |
-| [2000mAh 3.7V LiPo Battery - JST-PH Connector](https://thepihut.com/products/2000mah-3-7v-lipo-battery?variant=42143258050755) | battery |
+| [Monochrome 0.91" 128x32 I2C OLED Display - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-monochrome-0-91-128x32-i2c-oled-display?variant=31257707151422) | small status display, with no job yet |
 | [Qwiic to Gravity Cable - JST-SH to JST-PH (200mm, 28 AWG)](https://thepihut.com/products/qwiic-to-gravity-cable-jst-sh-to-jst-ph-200mm-28-awg?variant=54814425383297) | connects the lightning sensor to the multiplexer |
 | [STEMMA QT/Qwiic JST-SH 4-Pin Cable (200mm)](https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable-200mm-long?variant=31257708855358) | I2C cables |
 
-The MAX17048 and the LiPo Amigo Pro come from Pimoroni. Every other part comes from The Pi Hut.
+Every part comes from The Pi Hut.
 
 ### Block diagram
 
@@ -58,14 +55,11 @@ id: 9a4b48e3-cdee-42a2-872b-2005096e26eb
 ---
 flowchart LR
     n2["Presto (RP2350)"] -- I2C --- n19["5-port passive hub"]
-    n19 --- n3["PCA9548"] & n16["Qw/ST Pad"] & n20["SSD1306 OLED"] & n21["MAX17048"]
+    n19 --- n3["PCA9548"] & n16["Qw/ST Pad"] & n20["SSD1306 OLED"]
     n3 --- n5["BME690"] & n6["ICP-10125"] & n7["AS7343"] & n8["SCD-41"] & n9["PMSA003I"] & n10["DS3231"] & n22["LSM6DSOX + LIS3MDL"]
     n3 -- Qw/ST to Gravity --- n11["AS3935"]
     n10 --- n14["CR1220 3V battery"]
-    n23["2000mAh LiPo battery"] -- JST-PH --- n21
-    n21 -- JST-PH --- n24["LiPo Amigo Pro (charger and power button)"]
-    n25["USB-C power"] --- n24
-    n24 -- JST-PH --- n2
+    n25["USB-C power"] -- USB-C --- n2
     n15["SPH0645LM4H (not connected)"]
     n2 -- SD --- n17["Onboard µSD"]
     n2 -- MQTT --- n18["Remote reporting and analysis"]
@@ -73,25 +67,19 @@ flowchart LR
 
 ### Power
 
-The LiPo battery plugs into one of the MAX17048's two JST-PH ports, which Adafruit wires straight through to each other. The other port feeds the BAT connector of the LiPo Amigo Pro. The Amigo's DEVICE connector feeds the Presto's 2-pin JST-PH battery connector, which accepts 3 V to 5.5 V. The Presto has no charger of its own.
+The Presto runs from a 5 V supply plugged into its own USB-C port. The build has no battery. In the [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf), a Schottky diode takes USB power to the system rail, which feeds the backlight driver and the ambient LEDs. An NCP115 regulator makes the 3.3 V rail from the system rail.
 
-A USB-C cable into the LiPo Amigo Pro charges the battery, at 200 mA by default or up to 500 mA with the board's FAST CHARGE pads bridged. The DEVICE connector draws its current from the battery, so it powers the Presto only while a battery is plugged in. The Amigo's button switches the DEVICE output on and off, and the battery keeps charging while the output is off. No software controls the charger or the button.
+The 3.3 V rail has the tighter budget. It feeds the RP2350, the wireless module, the flash and PSRAM chips, the display logic, the microSD slot, and the Qw/ST port, so every I2C board shares it. onsemi rates the [NCP115](https://www.onsemi.com/download/data-sheet/pdf/ncp115-d.pdf) for 300 mA.
 
-The MAX17048 takes its power from the battery, and not from the STEMMA QT connector, according to [Adafruit's pinout guide](https://learn.adafruit.com/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor/pinouts). It answers on I2C whenever a charged battery is plugged in, whatever powers the Presto at the time. It goes silent only when no battery is connected or the battery is too low.
+Two sensors take a large share of that rail. The [PMSA003I](https://www.adafruit.com/product/4632) draws up to 100 mA at 5 V while active, and Adafruit's board boosts that 5 V from the 3.3 V rail. The [SCD-41](https://sensirion.com/media/documents/48C4B7FB/64C134E7/Sensirion_SCD4x_Datasheet.pdf) averages 15 mA in its default mode, with peaks of 175 mA, and `BreakoutSCD41.start_low_power()` brings the average down to 3.2 mA. The only published figure for the Presto comes from [Elektronik-Kompendium](https://www.elektronik-kompendium.de/sites/raspberry-pi/3005051.htm), which measured a bare board at 225 mA on average and 255 mA at peak from USB. Their reading covers the whole board, so it does not show the 3.3 V rail's share.
 
-#### Charge current
+TODO: measure the assembled build. A USB-C power meter between the supply and the Presto gives the total. A current meter in the 3.3 V wire of the Qw/ST cable gives the share that the I2C boards take from the regulator.
 
-The charger has to supply the Presto as well as the battery. The LiPo Amigo Pro schematic, linked from [Pimoroni's product page](https://shop.pimoroni.com/products/lipo-amigo?variant=39779302539347), labels the DEVICE output "3-4.2V from battery". The MCP73831 charger therefore feeds the battery and the Presto through the same pin. It has only one output, and its [datasheet](https://ww1.microchip.com/downloads/en/DeviceDoc/MCP73831-Family-Data-Sheet-DS20001984H.pdf) says that the programmed charge current "is supplied to the battery or load", so no separate path takes USB power to the Presto. The DEVICE output can still deliver more than the charge current, up to the protector's limit of about 1 A, but everything above the charge current comes from the battery, with or without USB-C. Microchip's application note [AN1149](https://ww1.microchip.com/downloads/en/AppNotes/01149c.pdf) warns against this arrangement for two reasons. The charger's current limit covers the load and the battery together, and the charge may never finish because the load keeps the current above the charger's cut-off.
-
-The Presto alone may need all of the default 200 mA. [Elektronik-Kompendium](https://www.elektronik-kompendium.de/sites/raspberry-pi/3005051.htm) measured one at 225 mA on average and 255 mA at peak, from USB at 5.25 V. Nobody has measured Miasma's own build yet, and the sensors draw more on top. The [PMSA003I](https://www.adafruit.com/product/4632) draws up to 100 mA at 5 V while active, and Adafruit's board boosts that 5 V from the 3.3 V bus. The [SCD-41](https://sensirion.com/media/documents/48C4B7FB/64C134E7/Sensirion_SCD4x_Datasheet.pdf) averages 15 mA in its default mode, with peaks of 175 mA. If the load outruns the charger, the battery drains even with USB-C plugged in, and the Presto shuts down when the battery's own protection cuts out at about 3 V.
-
-Bridging the FAST CHARGE pads raises the limit to 500 mA. Pimoroni allows the faster rate only with a protected battery, and the 2000 mAh battery from The Pi Hut has its own protection. The termination problem remains, and the MCP73831 [reduces its current when the chip gets hot](https://ww1.microchip.com/downloads/en/DeviceDoc/MCP73831-Family-Data-Sheet-DS20001984H.pdf), so the real figure can fall short of 500 mA. Software can also cut the load. It can dim the backlight with `Presto.set_backlight()`, leave the ambient LEDs off, which is the `Presto` default, and start the SCD-41 with `start_low_power()`, a mode that averages 3.2 mA. The PMSA003I's datasheet documents only its SET pin for sleep, and no Presto pin can drive SET short of soldering a wire to the GPIO 0 test pad.
-
-TODO: measure the assembled build. The MAX17048 answers without extra equipment. Its `CRATE` register reports the charge rate in percent per hour, and on the 2000 mAh battery each 1% per hour is roughly 20 mA. A negative rate with USB-C plugged into the LiPo Amigo Pro means the load is outrunning the charger. To measure the load itself, unplug the battery lead and power the Presto from its own USB-C port through a USB-C power meter. That reading is at 5 V, like the published one, while the battery side runs at 3 V to 4.2 V. A meter between the supply and the LiPo Amigo Pro shows only the charger's input, which stops at the charge limit.
+The Presto's 2-pin JST-PH battery connector stays empty. The schematic joins it to the system rail through a P-channel MOSFET that switches off while USB power is present, so a battery can stay connected alongside USB. By the schematic, a supply on both connectors does no harm, but it adds nothing unless the second supply is independent of the first.
 
 ### I2C addresses
 
-The Qw/ST Pad, the OLED, and the MAX17048 sit on the 5-port passive hub ahead of the PCA9548. The multiplexer's eight channels take the other eight boards, one each. A board ahead of the multiplexer answers whichever channel is selected, so its address must differ from every board behind it. This table shows that every part on the bill of materials has its own default address, so nothing clashes, and any two boards could also share a channel.
+The Qw/ST Pad and the OLED sit on the 5-port passive hub ahead of the PCA9548, and one hub port is free. The multiplexer's eight channels take the other eight boards, one each. A board ahead of the multiplexer answers whichever channel is selected, so its address must differ from every board behind it. This table shows that every part on the bill of materials has its own default address, so nothing clashes, and any two boards could also share a channel.
 
 | Address | Part |
 | --- | --- |
@@ -99,7 +87,6 @@ The Qw/ST Pad, the OLED, and the MAX17048 sit on the 5-port passive hub ahead of
 | `0x12` | PMSA003I |
 | `0x1C` | LIS3MDL on the 9-DoF board; `0x1E` with its address pin pulled high |
 | `0x21` | Qw/ST Pad; `0x23`, `0x25`, and `0x27` are the alternatives |
-| `0x36` | MAX17048 |
 | `0x39` | AS7343 |
 | `0x3C` | SSD1306 OLED |
 | `0x62` | SCD-41 |
@@ -115,7 +102,7 @@ The Qw/ST Pad, the OLED, and the MAX17048 sit on the 5-port passive hub ahead of
 
 Neither the SPH0645LM4H microphone nor the 8 Ω speaker is connected because the Presto has no free pins for them. The [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf) assigns every RP2350 pin to the display, the wireless module, the touch panel, the ambient LEDs, the microSD slot, the piezo, or the Qw/ST port. GPIO 0 is the one exception, and [forum users](https://forums.pimoroni.com/t/pimoroni-presto-feedback/26951) found that it reaches only a bare test pad. Pimoroni [confirmed](https://forums.pimoroni.com/t/pimeroni-presto-debug/26824) that the other test pads carry the SWD debug pins, the wireless module's GPIO pins, and the end of the LED chain. None of them gives the three dedicated pins that an I2S microphone needs. The piezo on GPIO 43 still plays tones, as [Pimoroni's buzzer example](https://github.com/pimoroni/presto/blob/main/examples/buzzer.py) shows.
 
-Every hub port and every multiplexer channel is in use, so a new I2C board has to chain from a board with a second STEMMA QT connector, such as the PMSA003I. The new board then shares that board's multiplexer channel, and its address must stay unique, as "I2C addresses" explains. Any of three routes can measure sound over I2C, and the choice is still open.
+Every multiplexer channel is in use, but the hub has one free port, and a new I2C board there needs no channel selection. Its address must differ from every other board's, as "I2C addresses" explains. Any of three routes can measure sound over I2C, and the choice is still open.
 
 1. An analogue sound level meter, read by an I2C analogue-to-digital converter (ADC). DFRobot's [Gravity: Analog Sound Level Meter](https://thepihut.com/products/gravity-analog-sound-level-meter) (SEN0232) measures 30 to 130 dBA to within 1.5 dB, and its output voltage multiplied by 50 gives dBA without calibration. It draws 22 mA at 3.3 V, and its three-wire analogue lead needs jumper wires to an ADC's header pins. Adafruit's [ADS1115 ADC](https://www.adafruit.com/product/1085) has STEMMA QT connectors and an address from `0x48` to `0x4B`, and [robert-hh/ads1x15](https://github.com/robert-hh/ads1x15) is an MIT-licensed MicroPython driver for it. Pimoroni's [IO Expander](https://shop.pimoroni.com/products/io-expander) at `0x18` also has an ADC, and the firmware already includes its driver, `breakout_ioexpander`. It has a 5-pin header in place of a Qw/ST connector, so it needs an adapter cable. Its spare pins could also drive the PMSA003I's SET pin, which puts the sensor to sleep.
 2. A self-contained I2C sound level meter. PCB Artists' [I2C Decibel Sound Level Meter Module](https://pcbartists.com/product/i2c-decibel-sound-level-meter-module/) has its own MEMS microphone and reports A-weighted decibels at `0x48`, to within 2 dB for the Regular version. It has [MicroPython example code](https://pcbartists.com/product-documentation/pi-pico-sound-level-sensor/) and runs from 3.3 V. Its connector is a 0.1-inch header or a JST-XH socket, so it needs an adapter cable too.
@@ -182,7 +169,7 @@ Six parts from the bill of materials already have drivers in the firmware, so th
 
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
-The other seven parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
+The other six parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
 
 | Part | Measures | Driver | Install | Licence |
 | --- | --- | --- | --- | --- |
@@ -190,10 +177,9 @@ The other seven parts need a driver on the device. `just mip` installs one into 
 | Adafruit DS3231 | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231) | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py` | MIT |
 | Adafruit PCA9548 | I2C multiplexer | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py) | `just mip github:sparkfun/qwiic_tca9548a_py` | MIT |
 | Adafruit PMSA003I | particulate matter | None for MicroPython. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py) into `src/miasma/`. | not applicable | MIT |
-| Adafruit 0.91" 128x32 OLED, SSD1306 | nothing; it shows the battery status | micropython-lib's [`ssd1306`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/display/ssd1306) | `just mip ssd1306` | MIT |
+| Adafruit 0.91" 128x32 OLED, SSD1306 | nothing; it is a small display | micropython-lib's [`ssd1306`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/display/ssd1306) | `just mip ssd1306` | MIT |
 | Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox) | `just mip lsm6dsox` | MIT |
 | Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip | magnetic field | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived | `just mip github:jposada202020/MicroPython_LIS3MDL` | MIT |
-| Adafruit MAX17048 | battery voltage, charge, and charge rate | None that works in full. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_MAX1704x/blob/main/adafruit_max1704x.py) into `src/miasma/`. | not applicable | MIT |
 
 The lightning sensor is built around the AS3935 chip, which the block diagram names. DFRobot makes the sensor, and its repository keeps the MicroPython driver beside the Arduino library.
 
@@ -208,10 +194,6 @@ micropython-lib's `ssd1306` driver draws with MicroPython's `framebuf` module. N
 The 9-DoF board puts both chips on one bus, the LSM6DSOX at `0x6A` and the LIS3MDL at `0x1C`. The firmware's frozen `lsm6ds3` module is for the older LSM6DS3. It never reads the chip's identity register, so it raises no error when an LSM6DSOX answers instead. micropython-lib's `lsm6dsox` checks for the LSM6DSOX's identity value, `0x6C`, so use it for this board.
 
 jposada202020 has archived the LIS3MDL repository, and its README marks the driver deprecated, so the driver gets no fixes. mip still installs it from GitHub. Its three files are small enough to copy into `src/miasma/` if the repository disappears.
-
-The MicroPython repository holds a MAX17048 driver, [`max17048.py`](https://github.com/micropython/micropython/blob/master/ports/esp32/boards/UM_OMGS3/modules/max17048.py), which the firmware for Unexpected Maker's OMGS3 board freezes in. Its voltage and charge readings are right. Read against Adafruit's driver, though nobody has tested it on hardware, three other parts look wrong. `reset()` lets an `OSError` escape, because the chip resets before it acknowledges the reset command. The `hibernate` getter reads the `HIBRT` threshold register, though the hibernation status bit lives in `MODE`. In `CONFIG`, the setter flips the top bit of `RCOMP` and leaves the `SLEEP` bit alone.
-
-Adafruit's CircuitPython driver catches the reset error, handles hibernation correctly, and reads the charge rate, so port that one with `machine.I2C.readfrom_mem`. Its constructor sends a reset command, which restarts the chip as if it had lost power, so leave that call out of the port. The chip runs from the battery, so it answers on I2C only while a charged one is plugged in, as "Power" explains. Handle that silence like any other missing part.
 
 ## Project layout
 
