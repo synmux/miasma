@@ -22,8 +22,8 @@ The design in README.md sets a hard requirement. The code must work when any or 
 - Every RP2350 pin already has a job. GPIO 40 and 41 carry the Qw/ST bus (I2C0), GPIO 43 drives the piezo, and GPIO 34 to 39 serve the microSD slot. GPIO 0 reaches only a bare test pad. Add hardware over I2C, never on Presto pins.
 - The SPH0645LM4H microphone and the 8 Ω speaker are not connected, so write no I2S code for them. The piezo on GPIO 43 is the only sound output. "Microphone and speaker" in README.md lists the I2C routes under consideration.
 - The OLED shows battery status from the MAX17048. The LiPo Amigo Pro handles charging and the power button, and no software controls either.
-- USB-C on the LiPo Amigo Pro does not mean the battery is charging. Its charger's 200 mA feeds the Presto and the battery together, and the Presto alone can draw more ("Charge current" in README.md). Decide charging from the sign of the MAX17048's charge rate (`CRATE`): a positive rate means charging and a negative one means draining. Never infer it from USB.
-- Treat current as a budget. The backlight, the ambient LEDs, Wi-Fi, and the SCD-41's measurement mode all change the draw, and the PMSA003I's fan runs whenever it has power.
+- USB-C on the LiPo Amigo Pro does not mean the battery is charging. Its charger's 200 mA feeds the Presto and the battery together, and one published reading puts a bare Presto at 225 mA from USB ("Charge current" in README.md). Anything above the charge current comes from the battery. Decide charging from the sign of the MAX17048's charge rate (`CRATE`): a positive rate means charging and a negative one means draining. Never infer it from USB.
+- Treat current as a budget. The backlight (`Presto.set_backlight()`), the ambient LEDs (off unless `Presto(ambient_light=True)`), Wi-Fi, and the SCD-41's measurement mode (`start()` or `start_low_power()`) all change the draw. The PMSA003I runs until its SET pin goes low, and nothing drives SET yet.
 
 ## Commands
 
