@@ -130,6 +130,15 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `read_time()` returns a `time.localtime()` tuple, or None while the oscillator stop flag, which the chip sets whenever its oscillator stops, is set. `set_time()` writes all seven time registers in one transfer and clears the flag. Never call the driver's `set_time()`, which writes them one at a time.
 - Call `save_system_clock()` only after `ntptime` has set the Presto's clock. Until then it holds 2021-01-01 from power-up, and saving that overwrites a good time. Keep the DS3231 on UTC.
 
+`miasma.sensors.lsm6dsox`, through micropython-lib's `lsm6dsox`:
+
+- Constants: `LSM6DSOX_ADDRESS`, `LSM6DSOX_ADDRESSES`, `ACCELERATION_RANGES_G`, `ROTATION_RANGES_DPS`, `DATA_RATES_HZ`, the `DEFAULT_` settings, `ACCELERATION_SENSITIVITY_MG`, `ROTATION_SENSITIVITY_MDPS`, `STANDARD_GRAVITY_M_PER_S2`, the `TEMPERATURE_` constants, `GYROSCOPE_TURN_ON_MS`, and `SETTLING_SAMPLES`.
+- Functions: `acceleration_m_per_s2(counts, range_g)`, `rotation_dps(counts, range_dps)`, `temperature_celsius(counts)`, and `settling_time_ms(data_rate_hz)`.
+- `Lsm6dsoxReading` with `acceleration_m_per_s2`, `rotation_dps`, and `temperature_celsius`.
+- `Lsm6dsox(route, address=LSM6DSOX_ADDRESS, acceleration_range_g=DEFAULT_ACCELERATION_RANGE_G, rotation_range_dps=DEFAULT_ROTATION_RANGE_DPS, data_rate_hz=DEFAULT_DATA_RATE_HZ)`, with the attributes `address`, `acceleration_range_g`, `rotation_range_dps`, and `data_rate_hz`, and the methods `read()`, `sleep()`, and `wake()`.
+- Construction and `wake()` block for `settling_time_ms()`, 99 ms at 104 Hz. `read()` raises `SensorReadError` while the chip sleeps, and once the chip has lost its settings, until `wake()` writes them again.
+- Call only the driver's constructor. Its `gyro()` reads 12.8% low, its rate keys 1.6, 3.33, and 6.66 select kHz rates, and it leaves block data update off.
+
 ## Type stubs
 
 basedpyright reads `[tool.pyright]` in `pyproject.toml` and resolves imports in this order:

@@ -6,9 +6,20 @@ An address nobody answers raises OSError(EIO), as rp2's `machine.I2C` does, and 
 fail the test, because on the real bus their replies would collide.
 """
 
+import uctypes
+
 EIO = 5
 FIRST_SCANNED_ADDRESS = 0x08
 LAST_SCANNED_ADDRESS = 0x77
+
+
+def _byte_view(buffer: "bytearray | memoryview") -> bytearray:
+    """Return a bytearray over `buffer`'s memory, so that a read fills it byte by byte, as rp2's `machine.I2C` does.
+
+    The drivers read into typed buffers too. micropython-lib's lsm6dsox reads into a memoryview of an array('h'),
+    whose len() counts three 2-byte items, not six bytes, so writing to it by index would put one byte in each item.
+    """
+    return uctypes.bytearray_at(uctypes.addressof(buffer), len(bytes(buffer)))
 
 
 class FakeDevice:
@@ -102,10 +113,11 @@ class FakeI2C:
     def readfrom(self, address: int, count: int, stop: bool = True) -> bytes:
         return self.device_at(address).handle_read(count)
 
-    def readfrom_into(self, address: int, buffer: bytearray, stop: bool = True):
-        data = self.readfrom(address, len(buffer))
+    def readfrom_into(self, address: int, buffer: "bytearray | memoryview", stop: bool = True):
+        target = _byte_view(buffer)
+        data = self.readfrom(address, len(target))
         for index, value in enumerate(data):
-            buffer[index] = value
+            target[index] = value
 
     def writeto_mem(self, address: int, register: int, buffer: bytes, addrsize: int = 8):
         self.device_at(address).write_registers(register, bytes(buffer))
@@ -113,7 +125,8 @@ class FakeI2C:
     def readfrom_mem(self, address: int, register: int, count: int, addrsize: int = 8) -> bytes:
         return self.device_at(address).read_registers(register, count)
 
-    def readfrom_mem_into(self, address: int, register: int, buffer: bytearray, addrsize: int = 8):
-        data = self.readfrom_mem(address, register, len(buffer))
+    def readfrom_mem_into(self, address: int, register: int, buffer: "bytearray | memoryview", addrsize: int = 8):
+        target = _byte_view(buffer)
+        data = self.readfrom_mem(address, register, len(target))
         for index, value in enumerate(data):
-            buffer[index] = value
+            target[index] = value
