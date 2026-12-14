@@ -122,6 +122,14 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - The chip's interrupt pin (IRQ) is not wired, so call `poll()` every `POLL_INTERVAL_MS` or sooner. An unread event clears after about 1 s. `poll()` and `storm_distance_km()` raise `SensorReadError` while the chip sleeps.
 - The driver discards write errors. Call only its `singRegRead`, `singRegWrite`, and `writeByte`, check every write, and never call its `powerUp()`, its `getStrikeEnergyRaw()`, or its setters, which print.
 
+`miasma.sensors.ds3231`, through Peter Hinch's `ds3231_gen`:
+
+- Constants: `DS3231_ADDRESS`, `MIN_YEAR`, `MAX_YEAR`, `TEMPERATURE_RESOLUTION_CELSIUS`, `TEMPERATURE_ACCURACY_CELSIUS`, and `TEMPERATURE_CONVERSION_INTERVAL_S`.
+- Functions: `to_bcd(value)`, `is_leap_year(year)`, `days_in_month(year, month)`, `day_of_year(year, month, day)`, and `day_of_week(year, month, day)`.
+- `Ds3231(route)`, with `read_time()`, `set_time(datetime_tuple)`, `temperature_celsius()`, `restore_system_clock()`, `save_system_clock()`, and `set_32khz_output(enabled)`.
+- `read_time()` returns a `time.localtime()` tuple, or None while the oscillator stop flag, which the chip sets whenever its oscillator stops, is set. `set_time()` writes all seven time registers in one transfer and clears the flag. Never call the driver's `set_time()`, which writes them one at a time.
+- Call `save_system_clock()` only after `ntptime` has set the Presto's clock. Until then it holds 2021-01-01 from power-up, and saving that overwrites a good time. Keep the DS3231 on UTC.
+
 ## Type stubs
 
 basedpyright reads `[tool.pyright]` in `pyproject.toml` and resolves imports in this order:

@@ -517,6 +517,56 @@ These questions need a device test:
 - whether the rp2 port can address `0x03`, which I2C reserves;
 - whether the DONE bits rise when the calibration shows the SRCO.
 
+### DS3231
+
+`miasma.sensors.ds3231` reads the DS3231 real-time clock on Adafruit's STEMMA QT board at `0x68`, through Peter Hinch's `ds3231_gen` driver. A CR1220 coin cell keeps it counting while the Presto is off. The wrapper reads and sets the time, copies it to and from the Presto's own clock, and reads the chip's temperature.
+
+| Name                                                             | Kind     | Meaning                                                                                                                                 |
+| ---------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `DS3231_ADDRESS`                                                 | constant | `0x68`                                                                                                                                  |
+| `MIN_YEAR`, `MAX_YEAR`                                           | constant | `2000` and `2099`, the years that the two-digit years register can hold                                                                 |
+| `TEMPERATURE_RESOLUTION_CELSIUS`, `TEMPERATURE_ACCURACY_CELSIUS` | constant | `0.25` and `3`                                                                                                                          |
+| `TEMPERATURE_CONVERSION_INTERVAL_S`                              | constant | `64`, how often the chip measures its temperature                                                                                       |
+| `to_bcd(value)`                                                  | function | Packs 0 to 99 into binary-coded decimal (BCD), the format of the time registers                                                         |
+| `is_leap_year(year)`, `days_in_month(year, month)`               | function | The Gregorian calendar's rules                                                                                                          |
+| `day_of_year(year, month, day)`, `day_of_week(year, month, day)` | function | The day of the year from 1, and the weekday from 0 on Monday, as `time.localtime()` numbers them                                        |
+| `Ds3231(route)`                                                  | class    | Raises `SensorNotFoundError` when nothing answers at `0x68`                                                                             |
+| `Ds3231.read_time()`                                             | method   | Returns the time as `time.localtime()` does, or `None` if the oscillator has stopped since the clock was last set                       |
+| `Ds3231.set_time(datetime_tuple)`                                | method   | Sets the clock from `(year, month, day, hour, minute, second)` and clears the oscillator stop flag. Accepts a `time.localtime()` tuple. |
+| `Ds3231.temperature_celsius()`                                   | method   | The chip's temperature, as of its last conversion                                                                                       |
+| `Ds3231.restore_system_clock()`                                  | method   | Sets the Presto's clock from the DS3231 and returns True, or returns False if the DS3231's time is invalid                              |
+| `Ds3231.save_system_clock()`                                     | method   | Sets the DS3231 from the Presto's clock                                                                                                 |
+| `Ds3231.set_32khz_output(enabled)`                               | method   | Turns the 32 kHz output pin on or off                                                                                                   |
+
+At start-up, before the network is up, copy the DS3231's time to the Presto. Once `ntptime` has set the Presto's clock, copy it back:
+
+```python
+import ntptime
+
+from miasma.multiplexer import DS3231_CHANNEL
+from miasma.sensors.ds3231 import Ds3231
+
+clock = Ds3231(Route(i2c, multiplexer, DS3231_CHANNEL))
+clock.restore_system_clock()
+
+# Later, once Wi-Fi is up:
+ntptime.settime()
+clock.save_system_clock()
+```
+
+Call `save_system_clock()` only after something has set the Presto's clock. The rp2 port starts that clock at 2021-01-01 after power-up or a hard reset, and saving it then replaces a good time with that date. `ntptime` sets the clock to UTC, so the DS3231 keeps UTC too.
+
+Hinch's driver reads and decodes the time well, so the wrapper uses it for the time, the presence check, and the temperature. The driver leaves four gaps, which the wrapper fills:
+
+- The chip sets its oscillator stop flag at its first power-up and whenever its oscillator stops, such as when both the supply and the coin cell fail. The time means nothing until the clock is set again. The driver never reads the flag, so it returns that time as if it were good. `read_time()` returns `None` instead, and `set_time()` clears the flag and raises `SensorReadError` if the flag stays set.
+- The driver's `set_time()` writes the seven time registers in seven transfers, so a bus failure part-way leaves a half-written time that looks valid. The wrapper writes all seven in one transfer.
+- The driver decodes whatever the registers hold. The wrapper checks every field, and raises `SensorReadError` for an impossible date, or for a clock that another tool left in 12-hour mode. `set_time()` always writes 24-hour mode.
+- The chip leaves the meaning of its day-of-week register to whoever set it. The wrapper works out the weekday and the day of the year from the date, and writes 1 for Monday, as Hinch's driver does.
+
+The temperature comes from the sensor the chip uses to correct its crystal. It has 0.25 °C steps but is accurate only to ±3 °C, so it is no substitute for the BME690.
+
+The DS3231 has no sleep mode, because it has to keep counting. It draws up to 110 µA from the bus supply while idle, and about 1 µA to 3 µA from the coin cell while the Presto is off. Its only power setting is the 32 kHz output, which is on at power-up. The Presto does not use it, and turning it off saves a little current.
+
 ## Project layout
 
 ```plaintext
