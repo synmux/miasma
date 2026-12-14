@@ -214,6 +214,8 @@ The lightning sensor is built around the AS3935 chip, which the block diagram na
 
 Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the general-purpose one, and it supports alarms.
 
+`just vendor-drivers` copies the AS3935, DS3231, LSM6DSOX, and LIS3MDL drivers into `stubs/drivers/` for the type checker and the logic tests. The `justfile` pins the commit of each. `just mip` installs the newest copy on the device, so when a driver changes upstream, move its pin, run `just vendor-drivers`, and run `just check` before you install it.
+
 Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so `miasma.multiplexer` does it without that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it. Open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set the mask when the application starts.
 
 Adafruit's PMSA003I driver reads a 32-byte frame from I2C address `0x12` and checks the checksum in its last two bytes. It depends on CircuitPython's `adafruit_bus_device` and `digitalio`, so the port reads the frame with `machine.I2C.readfrom_into` instead.
@@ -467,10 +469,11 @@ The datasheet says to discard saturated results. A reading counts as saturated w
 │   └── typecheck_environment.py   # self-test for the type-checking setup (see below)
 ├── tools/
 │   └── describe_modules.py    # runs on the Presto to generate stubs/device
-├── stubs/                     # committed type information for the Presto firmware
+├── stubs/                     # committed type information for the Presto firmware and its drivers
 │   ├── frozen/                # real source of the firmware's frozen Python modules
 │   ├── pimoroni/              # Pimoroni's hand-written stubs that still match the firmware
 │   ├── device/                # names-only stubs generated from the Presto's C modules
+│   ├── drivers/               # real source of the third-party sensor drivers that `just mip` installs
 │   └── no-host-packages/      # an empty environment that keeps host packages out of type checks
 ├── typings/                   # MicroPython stubs from PyPI (gitignored; `just stubs` rebuilds it)
 ├── backups/                   # age-encrypted device backups, safe to commit (see Device workflow)
@@ -533,12 +536,13 @@ A test proves the logic and the driver calls, not the hardware. Hardware tests n
 
 ### How imports resolve
 
-Code in `src/` runs on MicroPython, so the editor must judge it against MicroPython's library, not CPython's. basedpyright resolves imports from four sources, and the first match wins.
+Code in `src/` runs on MicroPython, so the editor must judge it against MicroPython's library, not CPython's. basedpyright resolves imports from five sources, and the first match wins.
 
 1. `typings/` holds the PyPI stubs for MicroPython 1.29 on the RP2350, covering `machine`, `rp2`, `network`, `time`, and the rest of the core. `stubPath` gives these priority over everything. `typeshedPath` swaps CPython's standard library stubs for MicroPython's, so `time.ticks_ms()` resolves and `time.perf_counter()` is an error.
 2. `stubs/frozen/` holds the real source of the frozen modules, taken from the exact commits used to build the firmware. Go to definition opens the code the Presto runs.
 3. `stubs/pimoroni/` holds 23 modules from Pimoroni's [pimoroni-pico-stubs](https://github.com/pimoroni/pimoroni-pico-stubs), with real signatures.
 4. `stubs/device/` holds names-only stubs for every Pimoroni C module, generated from the Presto by `just stubs-device`. They give completion and catch misspelt names, but every signature is `(*args, **kwargs) -> Any`.
+5. `stubs/drivers/` holds the real source of the third-party sensor drivers that `just mip` installs, at the commits pinned in the `justfile`. `just vendor-drivers` refreshes it. The logic tests run these drivers against the fake bus.
 
 `extraPaths` also starts with `src`, so the logic tests in `tests/` resolve the `miasma` package the way the Unix port does.
 

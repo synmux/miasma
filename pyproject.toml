@@ -47,8 +47,9 @@ typeshedPath = "typings"
 #   stubs/frozen   - real source of the firmware's frozen Python modules (presto, touch, ezwifi, umqtt, ...)
 #   stubs/pimoroni - Pimoroni's hand-written stubs, for the modules that still match the firmware
 #   stubs/device   - names-only stubs for every Pimoroni C module, generated from the device
+#   stubs/drivers  - real source of the third-party sensor drivers that `just mip` installs
 # src comes first so the logic tests in tests/ resolve `miasma`, as tests/run_tests.py does on the Unix port.
-extraPaths = ["src", "stubs/frozen", "stubs/pimoroni", "stubs/device"]
+extraPaths = ["src", "stubs/frozen", "stubs/pimoroni", "stubs/device", "stubs/drivers"]
 
 # Point the checker at an empty environment. Otherwise it asks the host interpreter for its
 # search paths, and CPython-only modules (subprocess, pathlib, ...) and host packages

@@ -121,6 +121,7 @@ basedpyright reads `[tool.pyright]` in `pyproject.toml` and resolves imports in 
 2. `stubs/frozen/` holds the real source of the firmware's frozen modules, vendored by `just vendor-frozen` from pinned refs in the `justfile`.
 3. `stubs/pimoroni/` holds 2024 Pimoroni stubs, vendored by `just vendor-pimoroni-stubs`, for 23 modules that passed a name-by-name audit against the firmware.
 4. `stubs/device/` holds names-only stubs that `tools/describe_modules.py` generates on the device through `just stubs-device`.
+5. `stubs/drivers/` holds the real source of the third-party sensor drivers that `just mip` installs, vendored by `just vendor-drivers` from pinned refs in the `justfile`. `tests/run_tests.py` puts it on the Unix port's path, so the logic tests run the real drivers.
 
 `extraPaths` starts with `src`, so the tests in `tests/` resolve `miasma`.
 

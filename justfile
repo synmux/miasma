@@ -15,6 +15,13 @@ presto_ref := "v2.0.0"
 micropython_lib_ref := "ee4bb8ff139e24c42b739935fbd8ec7c4d061e02"
 pimoroni_stubs_ref := "924b6ede397a573a1c4f1c9f82488bc09a6bf0e1"
 
+# Pinned sources for the third-party sensor drivers that `just mip` installs. `just vendor-drivers` copies them into
+# stubs/drivers for the type checker and the logic tests. The lsm6dsox driver comes from micropython_lib_ref, whose
+# copy is identical to version 1.1.0 on micropython-lib's master.
+dfrobot_as3935_ref := "1d974051b06a0d3930311fc47a98b1fabfb1f35c"
+micropython_samples_ref := "6c4b362c0c0eb2ab8424dbe63587283154293ad0"
+micropython_lis3mdl_ref := "c4fdb898458c09079972dfd288a51552d6ce23f1"
+
 # Frozen pure-Python modules in the Presto firmware (pimoroni/presto modules/py_frozen, minus boot.py).
 presto_frozen_modules := "ezwifi lsm6ds3 presto psram qwstpad touch"
 
@@ -199,3 +206,26 @@ vendor-pimoroni-stubs:
         curl -fsSL "$stubs_base/$module/__init__.pyi" -o "stubs/pimoroni/$module/__init__.pyi"
     done
     echo "Vendored $(find stubs/pimoroni -name '*.pyi' | wc -l | tr -d ' ') Pimoroni stub modules into stubs/pimoroni"
+
+# Re-download the third-party sensor drivers into stubs/drivers from the pinned refs
+vendor-drivers:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dfrobot_base="https://raw.githubusercontent.com/DFRobot/DFRobot_AS3935/{{ dfrobot_as3935_ref }}"
+    samples_base="https://raw.githubusercontent.com/peterhinch/micropython-samples/{{ micropython_samples_ref }}"
+    lis3mdl_base="https://raw.githubusercontent.com/jposada202020/MicroPython_LIS3MDL/{{ micropython_lis3mdl_ref }}"
+    library_base="https://raw.githubusercontent.com/micropython/micropython-lib/{{ micropython_lib_ref }}"
+    rm -rf stubs/drivers
+    mkdir -p stubs/drivers/micropython_lis3mdl
+    curl -fsSL "$dfrobot_base/MicroPython/DFRobot_AS3935_Lib.py" -o stubs/drivers/DFRobot_AS3935_Lib.py
+    curl -fsSL "$samples_base/DS3231/ds3231_gen.py" -o stubs/drivers/ds3231_gen.py
+    curl -fsSL "$library_base/micropython/drivers/imu/lsm6dsox/lsm6dsox.py" -o stubs/drivers/lsm6dsox.py
+    for module in __init__ i2c_helpers lis3mdl; do
+        curl -fsSL "$lis3mdl_base/micropython_lis3mdl/$module.py" -o "stubs/drivers/micropython_lis3mdl/$module.py"
+    done
+    # All four projects are MIT licensed, and the MIT terms require copies to carry the licence text.
+    curl -fsSL "$dfrobot_base/LICENSE" -o stubs/drivers/LICENSE.dfrobot-as3935
+    curl -fsSL "$samples_base/LICENSE" -o stubs/drivers/LICENSE.micropython-samples
+    curl -fsSL "$lis3mdl_base/LICENSE" -o stubs/drivers/LICENSE.micropython-lis3mdl
+    curl -fsSL "$library_base/LICENSE" -o stubs/drivers/LICENSE.micropython-lib
+    echo "Vendored $(find stubs/drivers -name '*.py' | wc -l | tr -d ' ') driver files into stubs/drivers"

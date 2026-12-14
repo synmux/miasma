@@ -35,6 +35,12 @@ from qwstpad import QwSTPad
 from umqtt.simple import MQTTClient
 from urllib import urequest
 
+# Third-party sensor drivers that `just mip` installs: their real source in stubs/drivers
+from ds3231_gen import DS3231
+from DFRobot_AS3935_Lib import DFRobot_AS3935
+from lsm6dsox import LSM6DSOX
+from micropython_lis3mdl.lis3mdl import LIS3MDL
+
 time.ticks_ms()
 time.sleep_ms(1)
 machine.Pin(0)
