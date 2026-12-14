@@ -236,7 +236,7 @@ Each wrapper imports its driver when you build the sensor class, never at module
 
 A wait that must last a minimum time, such as a conversion time, belongs in `time.sleep_us()`. MicroPython's documentation says that `time.sleep_ms(n)` waits at least n ms, but on the Presto it can return just over n − 1 ms after the call. The rp2 port's `mp_hal_delay_ms()` counts whole millisecond ticks from the tick in progress when it starts, and an interrupt can wake it before its deadline. `sleep_us()` busy-waits to a microsecond deadline, so it never returns early. On 2026-12-14 the development Presto's `sleep_ms(2)` was short in 2 calls of 400, the shortest 1.014 ms. Each call in a loop starts in the tick where the last one ended, so a loop of `sleep_ms()` calls loses under 1 ms in total. The early return matters only for a wait with less than 1 ms to spare, as the ICP-10125's `LOW_POWER` wait had. `fake_clock.with_sleep_ms_returning_early()` runs a test with the same behaviour, starting 1 µs before a tick.
 
-TODO: only the ICP-10125 wrapper uses `sleep_us()` so far. Check the other wrappers' single waits against their datasheets, and move to `sleep_us()` any with less than 1 ms to spare. The short waits are the SCD-41's 1 ms power-down wait, the AS3935's 2 ms and 3 ms waits, and the LIS3MDL's 7 ms conversion wait.
+Every wrapper waits with `sleep_us()` where a wait must last a minimum time. Poll loops, which have deadlines, and the AS7343's first wait, which a poll follows, keep `sleep_ms()`.
 
 ```python
 from miasma.bus import open_qwst_bus

@@ -105,7 +105,7 @@ class Scd41:
         self._single_shot_started_ms = None
         self._discard_next_single_shot = True
         open_on_route(route, SENSOR_NAME, self._send_wake_up)
-        time.sleep_ms(WAKE_UP_DURATION_MS)
+        time.sleep_us(WAKE_UP_DURATION_MS * 1000)
         self._driver = open_on_route(route, SENSOR_NAME, lambda: _build_driver(route.i2c))
 
     def _send(self, command: bytes):
@@ -204,7 +204,7 @@ class Scd41:
         if self._measuring_periodically:
             self.stop_periodic()
         self._run("powering down", lambda: self._send(_POWER_DOWN_COMMAND))
-        time.sleep_ms(POWER_DOWN_DURATION_MS)
+        time.sleep_us(POWER_DOWN_DURATION_MS * 1000)
         self._single_shot_started_ms = None
 
     def wake(self):
@@ -215,7 +215,7 @@ class Scd41:
         """
         self._refuse_during_single_shot("waking up")
         self._run("waking up", self._send_wake_up)
-        time.sleep_ms(WAKE_UP_DURATION_MS)
+        time.sleep_us(WAKE_UP_DURATION_MS * 1000)
         self._run("waking up", self._driver.ready)
         self._discard_next_single_shot = True
 

@@ -15,21 +15,26 @@ from fake_as3935 import (
     TRCO_CALIBRATION,
     FakeAs3935,
 )
+from fake_clock import elapsed_us_with_sleep_ms_returning_early
 from fake_i2c import FakeI2C, FakeMultiplexer
 from missing_module import call_without_module
 
 from miasma.multiplexer import AS3935_CHANNEL, Multiplexer, Route
 from miasma.sensors.as3935 import (
+    CALIBRATION_DISPLAY_MS,
     DEFAULT_TUNING_CAPACITANCE_PF,
     INTERRUPT_DISTURBER,
     INTERRUPT_LIGHTNING,
     INTERRUPT_NOISE_TOO_HIGH,
+    LCO_STARTUP_MS,
     As3935,
     distance_km,
     strike_energy,
 )
 from miasma.sensors.common import DriverMissingError, SensorNotFoundError, SensorReadError
 
+# The wrapper's wait after PRESET_DEFAULT, for which the datasheet gives no figure.
+PRESET_WAIT_MS = 3
 INDOOR_AFE_GAIN = 0x24
 OUTDOOR_AFE_GAIN = 0x1C
 
@@ -292,3 +297,15 @@ def test_each_poll_selects_the_sensor_channel_again():
     event = sensor.poll()
     assert event is not None
     assert event.distance_km == 10
+
+
+def test_construction_and_wake_wait_their_whole_times_even_when_sleep_ms_returns_early():
+    chip = FakeAs3935(channel=AS3935_CHANNEL)
+    bus = FakeI2C(FakeMultiplexer(), chip)
+    route = Route(bus, Multiplexer(bus), AS3935_CHANNEL)
+    sensors = []
+    elapsed_us = elapsed_us_with_sleep_ms_returning_early(lambda: sensors.append(As3935(route)))
+    assert elapsed_us >= (PRESET_WAIT_MS + LCO_STARTUP_MS + CALIBRATION_DISPLAY_MS) * 1000
+    sensor = sensors[0]
+    sensor.sleep()
+    assert elapsed_us_with_sleep_ms_returning_early(sensor.wake) >= (LCO_STARTUP_MS + CALIBRATION_DISPLAY_MS) * 1000

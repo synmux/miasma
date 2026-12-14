@@ -180,7 +180,7 @@ class Lsm6dsox:
         write_register(i2c, self.address, _CTRL8_XL, _CTRL8_XL_SETTING)
         write_register(i2c, self.address, _CTRL1_XL, accelerometer)
         write_register(i2c, self.address, _CTRL2_G, gyroscope)
-        time.sleep_ms(settling_time_ms(self.data_rate_hz))
+        time.sleep_us(settling_time_ms(self.data_rate_hz) * 1000)
 
     def read(self) -> Lsm6dsoxReading:
         """Return the latest sample. Raises SensorReadError if the bus fails, the chip is asleep, or the chip no longer

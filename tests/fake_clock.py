@@ -27,3 +27,14 @@ def with_sleep_ms_returning_early(action: "Callable[[], Result]") -> "Result":
         return action()
     finally:
         time.return_early_from_sleep_ms(False)  # pyright: ignore[reportAttributeAccessIssue] - the checker sees the real time module
+
+
+def elapsed_us_with_sleep_ms_returning_early(action: "Callable[[], object]") -> int:
+    """Run `action` as `with_sleep_ms_returning_early()` does, and return how many µs it took on the fake clock."""
+
+    def timed_action() -> int:
+        started_us = time.ticks_diff(time.ticks_us(), 0)
+        action()
+        return time.ticks_diff(time.ticks_us(), 0) - started_us
+
+    return with_sleep_ms_returning_early(timed_action)

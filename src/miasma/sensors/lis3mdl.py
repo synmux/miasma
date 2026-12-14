@@ -157,7 +157,7 @@ class Lis3mdl:
         """
         i2c = self.route.i2c
         write_register(i2c, self.address, _CTRL_REG3, _POWER_DOWN)
-        time.sleep_ms(CONVERSION_MS)
+        time.sleep_us(CONVERSION_MS * 1000)
         control_1, control_2, _, control_4, control_5 = self._settings
         write_register(i2c, self.address, _CTRL_REG1, control_1)
         write_register(i2c, self.address, _CTRL_REG2, control_2)

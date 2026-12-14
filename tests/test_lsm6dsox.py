@@ -3,6 +3,7 @@
 import time
 
 from assertions import close_to, expect_error
+from fake_clock import elapsed_us_with_sleep_ms_returning_early
 from fake_i2c import FakeI2C, FakeMultiplexer
 from fake_lsm6dsox import BDU, CTRL1_XL, CTRL2_G, CTRL3_C, CTRL8_XL, IF_INC, FakeLsm6dsox
 from lsm6dsox import LSM6DSOX
@@ -226,3 +227,10 @@ def test_each_read_selects_the_imu_channel_again():
     chip.set_counts(temperature=512)
     multiplexer.select(0)
     assert imu.read().temperature_celsius == 27.0
+
+
+def test_wake_waits_the_whole_settling_time_even_when_sleep_ms_returns_early():
+    _, _, _, imu = make_imu()
+    imu.sleep()
+    elapsed_us = elapsed_us_with_sleep_ms_returning_early(imu.wake)
+    assert elapsed_us >= settling_time_ms(imu.data_rate_hz) * 1000

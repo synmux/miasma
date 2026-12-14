@@ -1,7 +1,7 @@
 """Tests for miasma.sensors.scd41, against a model of the SCD-41 behind the PCA9548."""
 
 from assertions import expect_error
-from fake_clock import advance
+from fake_clock import advance, elapsed_us_with_sleep_ms_returning_early
 from fake_i2c import FakeI2C, FakeMultiplexer
 from fake_scd41 import MEASURE_SINGLE_SHOT, POWER_DOWN, WAKE_UP, FakeScd41
 from missing_module import call_without_module
@@ -12,7 +12,9 @@ from miasma.sensors.scd41 import (
     MAX_ALTITUDE_M,
     MAX_AMBIENT_PRESSURE_HPA,
     MIN_AMBIENT_PRESSURE_HPA,
+    POWER_DOWN_DURATION_MS,
     SINGLE_SHOT_DURATION_MS,
+    WAKE_UP_DURATION_MS,
     Scd41,
     ambient_pressure_hpa,
 )
@@ -327,3 +329,17 @@ def test_wrapper_refuses_every_command_while_a_single_shot_runs():
     assert chip.ambient_pressure_hpa == 1013
     assert chip.count_raw(MEASURE_SINGLE_SHOT) == 1
     assert chip.periodic_mode is None
+
+
+def test_construction_waits_the_whole_wake_up_time_even_when_sleep_ms_returns_early():
+    chip = FakeScd41(channel=SCD41_CHANNEL)
+    bus = FakeI2C(FakeMultiplexer(), chip)
+    route = Route(bus, Multiplexer(bus), SCD41_CHANNEL)
+    elapsed_us = elapsed_us_with_sleep_ms_returning_early(lambda: Scd41(route))
+    assert elapsed_us >= WAKE_UP_DURATION_MS * 1000
+
+
+def test_sleep_and_wake_wait_their_whole_times_even_when_sleep_ms_returns_early():
+    _, _, _, sensor = make_sensor()
+    assert elapsed_us_with_sleep_ms_returning_early(sensor.sleep) >= POWER_DOWN_DURATION_MS * 1000
+    assert elapsed_us_with_sleep_ms_returning_early(sensor.wake) >= WAKE_UP_DURATION_MS * 1000

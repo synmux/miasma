@@ -193,10 +193,10 @@ def _send_command(driver: "DFRobot_AS3935", register: int, command_name: str):
 def _power_up_and_calibrate(driver: "DFRobot_AS3935"):
     """Leave power-down and calibrate both RC oscillators, by the datasheet's procedure."""
     _write_bits(driver, _AFE_GAIN, _POWER_DOWN, 0, "power-up")
-    time.sleep_ms(LCO_STARTUP_MS)
+    time.sleep_us(LCO_STARTUP_MS * 1000)
     _send_command(driver, _CALIB_RCO, "CALIB_RCO")
     _write_bits(driver, _OSCILLATOR, _DISPLAY_SRCO, _DISPLAY_SRCO, "SRCO display")
-    time.sleep_ms(CALIBRATION_DISPLAY_MS)
+    time.sleep_us(CALIBRATION_DISPLAY_MS * 1000)
     _write_bits(driver, _OSCILLATOR, _DISPLAY_SRCO, 0, "SRCO display")
     _await_calibration(driver)
 
@@ -251,7 +251,7 @@ class As3935:
         driver = _build_driver(self.route.i2c, address)
         # The board is invisible to I2C.scan(), so this first command is also the presence check.
         _send_command(driver, _PRESET_DEFAULT, "PRESET_DEFAULT")
-        time.sleep_ms(_PRESET_WAIT_MS)
+        time.sleep_us(_PRESET_WAIT_MS * 1000)
         _write_bits(driver, _OSCILLATOR, _TUNING_MASK, tuning_code, "tuning capacitance")
         _write_bits(driver, _AFE_GAIN, _GAIN_MASK, _INDOOR_GAIN if indoor else _OUTDOOR_GAIN, "indoor or outdoor gain")
         _power_up_and_calibrate(driver)

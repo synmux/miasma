@@ -3,7 +3,8 @@
 import time
 
 from assertions import close_to, expect_error
-from fake_i2c import FakeI2C, FakeMultiplexer
+from fake_clock import with_sleep_ms_returning_early
+from fake_i2c import FakeDevice, FakeI2C, FakeMultiplexer
 from fake_lis3mdl import CTRL_REG1, CTRL_REG2, CTRL_REG3, CTRL_REG4, CTRL_REG5, FakeLis3mdl
 from fake_lsm6dsox import FakeLsm6dsox
 from micropython_lis3mdl.lis3mdl import LIS3MDL
@@ -11,7 +12,7 @@ from missing_module import call_without_module
 
 from miasma.multiplexer import IMU_CHANNEL, Multiplexer, Route
 from miasma.sensors.common import DriverMissingError, SensorNotFoundError, SensorReadError
-from miasma.sensors.lis3mdl import SAMPLE_TIMEOUT_MS, Lis3mdl, field_microtesla
+from miasma.sensors.lis3mdl import CONVERSION_MS, SAMPLE_TIMEOUT_MS, Lis3mdl, field_microtesla
 from miasma.sensors.lsm6dsox import Lsm6dsox
 
 # One sample period at the wrapper's 10 Hz.
@@ -246,3 +247,31 @@ def test_the_driver_misreads_its_own_settings():
     magnetometer.sleep()
     route.select()
     expect_error(IndexError, lambda: driver.operation_mode)
+
+
+class TimedBus(FakeI2C):
+    """A fake bus that records when each register write happens, on the fake clock, in µs."""
+
+    def __init__(self, *devices: FakeDevice):
+        super().__init__(*devices)
+        self.timed_writes = []
+
+    def writeto_mem(self, address: int, register: int, buffer: bytes, addrsize: int = 8):
+        self.timed_writes.append((time.ticks_diff(time.ticks_us(), 0), register, bytes(buffer)))
+        return super().writeto_mem(address, register, buffer, addrsize)
+
+
+def test_wake_waits_out_a_whole_conversion_after_powering_down_even_when_sleep_ms_returns_early():
+    chip = FakeLis3mdl(channel=IMU_CHANNEL)
+    bus = TimedBus(FakeMultiplexer(), chip)
+    multiplexer = Multiplexer(bus)
+    magnetometer = Lis3mdl(Route(bus, multiplexer, IMU_CHANNEL))
+    magnetometer.sleep()
+    bus.timed_writes.clear()
+    with_sleep_ms_returning_early(magnetometer.wake)
+    power_down_index = bus.timed_writes.index(
+        next(write for write in bus.timed_writes if write[1:] == (CTRL_REG3, b"\x03"))
+    )
+    power_down_us = bus.timed_writes[power_down_index][0]
+    next_write_us = bus.timed_writes[power_down_index + 1][0]
+    assert next_write_us - power_down_us >= CONVERSION_MS * 1000
