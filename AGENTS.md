@@ -20,14 +20,14 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 | `just check` | Runs the quality gate of ruff, basedpyright, and an `mpy-cross` compile. It must pass before every commit. |
 | `just fix` | Apply ruff autofixes and formatting. |
 | `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash. |
-| `just backup` | Copy the device file system to `backups/`. |
-| `just deploy` | Write `src/` to flash and replace the device's `main.py`. |
+| `just backup` | Copy the device file system into an age-encrypted archive in `backups/`. |
+| `just deploy` | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation. |
 
 ## Device safety rules
 
-- Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto's `main.py` is syn's customised Pimoroni launcher, which imports `word_clock` first, and the device also holds `secrets.py`.
+- Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto's `main.py` is syn's customised Pimoroni launcher, which imports `word_clock` first, and the device also holds `secrets.py`. `just deploy` no longer asks for confirmation, so that approval is the only check.
 - Run `just backup` before any write to the device's flash.
-- Never print, commit, or quote `secrets.py` or anything in `backups/`.
+- Never print, commit, or quote `secrets.py`. The archives in `backups/` are encrypted with age, and the repository tracks them. Never try to decrypt one.
 - Never import `_boot`, `_boot_fat`, `boot`, or `main` on the device to inspect them. `_boot*` runs file system mount-or-format code at import time.
 - After a device session, run `just reset` so the launcher runs again.
 - mpremote picks the first USB serial device. Set `PRESTO_PORT` when more than one is connected.

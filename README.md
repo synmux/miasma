@@ -125,6 +125,7 @@ The LiPo battery plugs into one of the MAX17048's two JST-PH ports. The other po
 ├── src/                       # the Presto's filesystem root: everything here is device code
 │   ├── main.py                # entry point; MicroPython runs /main.py at boot
 │   ├── miasma/                # the application package
+│   ├── images/                # splash screen and wallpaper PNGs that the app draws
 │   └── secrets.example.py     # template for src/secrets.py (Wi-Fi credentials, gitignored)
 ├── tests/
 │   └── typecheck_environment.py   # self-test for the type-checking setup (see below)
@@ -136,8 +137,9 @@ The LiPo battery plugs into one of the MAX17048's two JST-PH ports. The other po
 │   ├── device/                # names-only stubs generated from the Presto's C modules
 │   └── no-host-packages/      # an empty environment that keeps host packages out of type checks
 ├── typings/                   # MicroPython stubs from PyPI (gitignored; `just stubs` rebuilds it)
-├── backups/                   # device filesystem backups (gitignored; they contain secrets.py)
+├── backups/                   # age-encrypted device backups, safe to commit (see Device workflow)
 ├── .micropico                 # activates the MicroPico extension in VS Code
+├── AGENTS.md                  # context and rules for AI coding agents
 ├── LICENSE                    # MIT
 ├── justfile                   # every task
 └── pyproject.toml             # host tooling, stub versions, basedpyright and ruff configuration
@@ -153,14 +155,16 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 | `just repl` | Opens a REPL; leave it with Ctrl-] or Ctrl-x | no |
 | `just ls [path]` | Shows the device file system as a tree | no |
 | `just run [script]` | Mounts `src/` at `/remote` and runs `src/main.py`, or another script | no |
-| `just backup` | Copies the whole device file system into `backups/<timestamp>/` | no |
-| `just deploy` | Copies `src/` to the device root, then resets the device; asks for confirmation | **yes** |
+| `just backup` | Copies the whole device file system, then compresses it with zstd and encrypts it with age into `backups/` | no |
+| `just deploy` | Copies `src/` to the device root, then resets the device, without asking first | **yes** |
 | `just reset` | Hard-resets the device, which runs `boot.py` then `main.py` | no |
 | `just mip <package>` | Installs a micropython-lib or GitHub package into `/lib` | **yes** |
 
 `just run` is the normal edit-and-test loop. The Presto reads files from your computer over USB, so it always runs the code in your editor, and the flash never wears.
 
 `just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`, which on the development Presto is Pimoroni's launcher. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
+
+`just backup` encrypts each archive to the single age recipient that the `justfile` names, so an archive holds no plaintext secrets, including `secrets.py`, and the repository tracks it. Only the holder of the matching age identity can decrypt it.
 
 The recipes pick the first USB serial device. To choose another, set `PRESTO_PORT`, for example `PRESTO_PORT=/dev/cu.usbmodem211201 just repl`.
 
