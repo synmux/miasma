@@ -97,6 +97,14 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `read()` blocks for 2 ms to 95 ms. The sensor idles between measurements, so it has no `sleep()` or `wake()`.
 - The firmware driver decodes pressure from the wrong bytes and reads high by up to about 4.7 hPa. Do not trust its pressure to better than that until the driver is fixed.
 
+`miasma.sensors.bme690`, through the firmware's `breakout_bme69x`:
+
+- Constants: `BME690_ADDRESS`, `BME690_ALTERNATE_ADDRESS`, `OVERSAMPLING_1X` to `OVERSAMPLING_16X` with `OVERSAMPLING_SETTINGS`, `FILTER_COEFF_OFF` to `FILTER_COEFF_127` with `FILTER_COEFFICIENTS`, `STANDBY_TIME_OFF`, `STATUS_GAS_VALID`, `STATUS_HEATER_STABLE`, and the heater defaults and limits.
+- `Bme690Reading` with `temperature_celsius`, `pressure_pa`, `relative_humidity_percent`, `gas_resistance_ohms`, `gas_valid`, and `heater_stable`.
+- `Bme690(route, address=BME690_ADDRESS)`, with `configure(temperature_oversampling, pressure_oversampling, humidity_oversampling, filter_coefficient)`, `set_heater(temperature_celsius, duration_ms)`, `read_duration_ms()`, and `read()`.
+- `read()` blocks for one forced-mode cycle, about 143 ms with the defaults, and the sensor then sleeps by itself. `gas_resistance_ohms` holds a value only when the gas measurement was valid and the heater stable, and is None otherwise.
+- Pass every argument to the binding's `configure()`, whose defaults differ from the driver's start-up configuration.
+
 ## Type stubs
 
 basedpyright reads `[tool.pyright]` in `pyproject.toml` and resolves imports in this order:

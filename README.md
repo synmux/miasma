@@ -370,6 +370,34 @@ The firmware driver has a defect, in pimoroni-pico v1.29.0 and on main as of Dec
 
 That error is several times the sensor's ±1 hPa absolute accuracy and swamps the noise of every mode. The temperature is unaffected. TODO: fix the decode in the firmware driver or replace it with a Python one, then remove this paragraph.
 
+### BME690
+
+`miasma.sensors.bme690` wraps the firmware's `breakout_bme69x` driver for the Bosch BME690 at `0x76`, or `0x77` with its address jumper changed. The driver runs Bosch's BME69x API, which returns °C, pascals, % relative humidity, and the gas plate's resistance in ohms, so the wrapper converts nothing. It reads the status bits that come with each measurement and reports a gas resistance only when it can be trusted.
+
+| Name                                                                                                           | Kind     | Meaning                                                                                                                           |
+| -------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `BME690_ADDRESS`, `BME690_ALTERNATE_ADDRESS`                                                                   | constant | `0x76` and `0x77`                                                                                                                 |
+| `OVERSAMPLING_1X` to `OVERSAMPLING_16X`, `OVERSAMPLING_SETTINGS`                                               | constant | Oversampling settings, as the driver's values. Skipping a measurement is not offered.                                             |
+| `FILTER_COEFF_OFF` to `FILTER_COEFF_127`, `FILTER_COEFFICIENTS`                                                | constant | Coefficients of the infinite impulse response (IIR) filter, as the driver's values                                                |
+| `STANDBY_TIME_OFF`                                                                                             | constant | `8`, the setting for the output data rate that forced mode uses                                                                   |
+| `STATUS_GAS_VALID`, `STATUS_HEATER_STABLE`                                                                     | constant | `0x20` and `0x10`, the status bits that the wrapper checks                                                                        |
+| `DEFAULT_HEATER_TEMPERATURE_C`, `DEFAULT_HEATER_DURATION_MS`                                                   | constant | `300` and `100`                                                                                                                   |
+| `MAX_HEATER_TEMPERATURE_C`, `MAX_HEATER_DURATION_MS`                                                           | constant | `400` and `4032`                                                                                                                  |
+| `Bme690Reading`                                                                                                | class    | `temperature_celsius`, `pressure_pa`, `relative_humidity_percent`, `gas_resistance_ohms`, `gas_valid`, and `heater_stable`        |
+| `Bme690(route, address=BME690_ADDRESS)`                                                                        | class    | Builds the driver. Raises `ValueError` for an address other than `0x76` or `0x77`.                                                |
+| `Bme690.configure(temperature_oversampling, pressure_oversampling, humidity_oversampling, filter_coefficient)` | method   | Sets oversampling and the IIR filter. Every argument has a default, and the defaults restore the driver's start-up configuration. |
+| `Bme690.set_heater(temperature_celsius, duration_ms)`                                                          | method   | Sets the gas heater for every later `read()`, from 1 °C to 400 °C and from 1 ms to 4032 ms                                        |
+| `Bme690.read_duration_ms()`                                                                                    | method   | How long `read()` blocks with the current settings, by Bosch's timing model                                                       |
+| `Bme690.read()`                                                                                                | method   | Runs one forced-mode cycle and returns a `Bme690Reading`. Raises `SensorReadError` if the cycle fails.                            |
+
+Each `read()` is one forced-mode cycle. The sensor measures temperature, pressure, and humidity, heats its gas plate and measures the gas, then sleeps again at about 0.11 µA by itself, so the wrapper has no `sleep()` or `wake()`. The heater draws about 12 mA while it runs. With the defaults, `read()` blocks for about 143 ms, and heating takes 100 ms of that.
+
+`gas_resistance_ohms` is `None` unless both `gas_valid` and `heater_stable` are True. A heater that never reaches its target needs a longer duration. Bosch says the plate needs about 20 ms to 30 ms to heat, and gives 200 °C to 400 °C as typical targets.
+
+The driver starts with the configuration from Bosch's forced-mode example, which oversamples temperature 2×, pressure 1×, and humidity 16×, with the IIR filter off. The binding's `configure()` has different defaults for the arguments you leave out, so the wrapper always passes every setting. The driver ignores errors from `configure()`, so a missing sensor shows up only at the next `read()`.
+
+The driver sets the ambient temperature in Bosch's API to a fixed 20 °C, which the API uses when it converts the heater's target temperature into a resistance, and the binding cannot change that. The plate's real temperature therefore drifts a little from its target as the room warms or cools.
+
 ## Project layout
 
 ```plaintext
