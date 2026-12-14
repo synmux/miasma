@@ -8,7 +8,7 @@ Miasma is an ambient conditions monitor for Mog. It runs on a Pimoroni Presto, a
 
 The UI uses PicoGraphics and PicoVector. The stock Presto firmware has no LVGL, so ignore any LVGL references in older notes.
 
-The design in README.md sets a hard requirement. The code must work when any or all sensors, and the PCA9548 I2C multiplexer, are missing. The development Presto has none of them attached, so a missing sensor must never crash the application.
+The design in README.md sets a hard requirement. The code must work when any or all sensors, and the PCA9548 I2C multiplexer, are missing, so a missing sensor must never crash the application. The development Presto has had every I2C board attached since 2026-12-14, so test the missing cases with the fakes in `tests/`, not on the device.
 
 ## Hardware
 

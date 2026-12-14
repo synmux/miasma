@@ -14,7 +14,7 @@ The barometer shows too little, too. Its pressure reading is correct but impreci
 
 Miasma replaces the barometer with a [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161) and a set of sensors. The Presto is built around the [Raspberry Pi RP2350 microcontroller](https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf) and has a square 4-inch touchscreen of 480×480 pixels. A [Qw/ST Pad](https://thepihut.com/products/qw-st-pad-i2c-game-controller) adds physical controls. The design also calls for an 8 Ω mono speaker. The bill of materials does not list one yet, and "Microphone and speaker" explains why connecting it needs more hardware.
 
-The software must keep working when any or all of the sensors, and the PCA9548 I2C multiplexer, are missing. The development Presto has none of them attached, so the code must treat every part as optional.
+The software must keep working when any or all of the sensors, and the PCA9548 I2C multiplexer, are missing, so the code must treat every part as optional. The development Presto has had every I2C board attached since 2026-12-14, so the fakes in `tests/` are what exercise the missing cases.
 
 ### Bill of materials
 
