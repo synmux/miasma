@@ -27,14 +27,14 @@ The design in README.md sets a hard requirement. The code must work when any or 
 
 Run every command through `just`. Recipes run under bash, so they work from fish.
 
-| Command | Use |
-| --- | --- |
-| `just setup` | Install `.venv` and `typings/`. Run it first in a fresh checkout. |
-| `just check` | Runs the quality gate of ruff, basedpyright, and an `mpy-cross` compile. It must pass before every commit. |
-| `just fix` | Apply ruff autofixes and formatting. |
-| `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash. |
-| `just backup` | Copy the device file system into an age-encrypted archive in `backups/`. |
-| `just deploy` | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation. |
+| Command             | Use                                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `just setup`        | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                          |
+| `just check`        | Runs the quality gate of ruff, basedpyright, and an `mpy-cross` compile. It must pass before every commit. |
+| `just fix`          | Apply ruff autofixes and formatting.                                                                       |
+| `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash.                                    |
+| `just backup`       | Copy the device file system into an age-encrypted archive in `backups/`.                                   |
+| `just deploy`       | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                |
 
 ## Device safety rules
 

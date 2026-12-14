@@ -18,24 +18,24 @@ The software must keep working when any or all of the sensors, and the PCA9548 I
 
 ### Bill of materials
 
-| Part | Role |
-| --- | --- |
-| [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161) | RP2350 board with the touchscreen, Wi-Fi, and a microSD slot |
-| [Qw/ST Pad (I2C Game Controller)](https://thepihut.com/products/qw-st-pad-i2c-game-controller) | physical controls |
-| [Adafruit Qwiic / Stemma QT 5 Port Hub](https://thepihut.com/products/adafruit-qwiic-stemma-qt-5-port-hub) | passive hub on the Presto's Qw/ST port |
-| [Adafruit PCA9548 8-Channel STEMMA QT/Qwiic I2C Multiplexer - TCA9548A Compatible](https://thepihut.com/products/adafruit-pca9548-8-channel-stemma-qt-qwiic-i2c-multiplexer-tca9548a-compatible?variant=42201042354371) | I2C multiplexer |
-| [BME690 4-in-1 Air Quality Breakout (Gas, Temperature, Pressure, Humidity)](https://thepihut.com/products/bme690-4-in-1-air-quality-breakout-gas-temperature-pressure-humidity?variant=54382484128129) | gas, temperature, pressure, and humidity |
-| [ICP-10125 Air Pressure Sensor Breakout - High Accuracy](https://thepihut.com/products/icp-10125-air-pressure-sensor-breakout-high-accuracy-pressure-altitude?variant=41359034056899) | pressure |
-| [Adafruit SCD-41 - True CO2 Temperature and Humidity Sensor - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-scd-41-ndir-co2-temperature-and-humidity-sensor-stemma-qt-qwiic?variant=40602800586947) | CO2, temperature, and humidity |
-| [Adafruit PMSA003I Air Quality Breakout - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-pmsa003i-air-quality-breakout-stemma-qt-qwiic?variant=42951823458499) | particulate matter |
-| [Adafruit AS7343 14-Channel Light / Colour Sensor Breakout](https://thepihut.com/products/adafruit-as7343-14-channel-light-colour-sensor-breakout?variant=55437755875713) | spectral light |
-| [Gravity: Lightning Distance Sensor](https://thepihut.com/products/gravity-lightning-distance-sensor?variant=42071740973251) | lightning distance and energy |
-| [Adafruit I2S MEMS Microphone Breakout - SPH0645LM4H](https://thepihut.com/products/adafruit-i2s-mems-microphone-breakout-sph0645lm4h?variant=31955951377) | sound; not connected, see "Microphone and speaker" |
-| [Adafruit LSM6DSOX + LIS3MDL - Precision 9 DoF IMU (STEMMA QT / Qwiic)](https://thepihut.com/products/adafruit-lsm6dsox-lis3mdl-precision-9-dof-imu?variant=31618642182206) | acceleration, rotation, and magnetic field |
-| [Adafruit DS3231 Precision RTC - STEMMA QT](https://thepihut.com/products/adafruit-ds3231-precision-rtc-stemma-qt?variant=40339115114691) | real-time clock |
-| [CR1220 3V Lithium Coin Cell Battery](https://thepihut.com/products/cr1220-12mm-diameter-3v-lithium-coin-cell-battery?variant=27740417809) | backup battery for the DS3231 |
-| [Qwiic to Gravity Cable - JST-SH to JST-PH (200mm, 28 AWG)](https://thepihut.com/products/qwiic-to-gravity-cable-jst-sh-to-jst-ph-200mm-28-awg?variant=54814425383297) | connects the lightning sensor to the multiplexer |
-| [STEMMA QT/Qwiic JST-SH 4-Pin Cable (200mm)](https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable-200mm-long?variant=31257708855358) | I2C cables |
+| Part                                                                                                                                                                                                                    | Role                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161)                                                                                                                                 | RP2350 board with the touchscreen, Wi-Fi, and a microSD slot |
+| [Qw/ST Pad (I2C Game Controller)](https://thepihut.com/products/qw-st-pad-i2c-game-controller)                                                                                                                          | physical controls                                            |
+| [Adafruit Qwiic / Stemma QT 5 Port Hub](https://thepihut.com/products/adafruit-qwiic-stemma-qt-5-port-hub)                                                                                                              | passive hub on the Presto's Qw/ST port                       |
+| [Adafruit PCA9548 8-Channel STEMMA QT/Qwiic I2C Multiplexer - TCA9548A Compatible](https://thepihut.com/products/adafruit-pca9548-8-channel-stemma-qt-qwiic-i2c-multiplexer-tca9548a-compatible?variant=42201042354371) | I2C multiplexer                                              |
+| [BME690 4-in-1 Air Quality Breakout (Gas, Temperature, Pressure, Humidity)](https://thepihut.com/products/bme690-4-in-1-air-quality-breakout-gas-temperature-pressure-humidity?variant=54382484128129)                  | gas, temperature, pressure, and humidity                     |
+| [ICP-10125 Air Pressure Sensor Breakout - High Accuracy](https://thepihut.com/products/icp-10125-air-pressure-sensor-breakout-high-accuracy-pressure-altitude?variant=41359034056899)                                   | pressure                                                     |
+| [Adafruit SCD-41 - True CO2 Temperature and Humidity Sensor - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-scd-41-ndir-co2-temperature-and-humidity-sensor-stemma-qt-qwiic?variant=40602800586947)         | CO2, temperature, and humidity                               |
+| [Adafruit PMSA003I Air Quality Breakout - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-pmsa003i-air-quality-breakout-stemma-qt-qwiic?variant=42951823458499)                                               | particulate matter                                           |
+| [Adafruit AS7343 14-Channel Light / Colour Sensor Breakout](https://thepihut.com/products/adafruit-as7343-14-channel-light-colour-sensor-breakout?variant=55437755875713)                                               | spectral light                                               |
+| [Gravity: Lightning Distance Sensor](https://thepihut.com/products/gravity-lightning-distance-sensor?variant=42071740973251)                                                                                            | lightning distance and energy                                |
+| [Adafruit I2S MEMS Microphone Breakout - SPH0645LM4H](https://thepihut.com/products/adafruit-i2s-mems-microphone-breakout-sph0645lm4h?variant=31955951377)                                                              | sound; not connected, see "Microphone and speaker"           |
+| [Adafruit LSM6DSOX + LIS3MDL - Precision 9 DoF IMU (STEMMA QT / Qwiic)](https://thepihut.com/products/adafruit-lsm6dsox-lis3mdl-precision-9-dof-imu?variant=31618642182206)                                             | acceleration, rotation, and magnetic field                   |
+| [Adafruit DS3231 Precision RTC - STEMMA QT](https://thepihut.com/products/adafruit-ds3231-precision-rtc-stemma-qt?variant=40339115114691)                                                                               | real-time clock                                              |
+| [CR1220 3V Lithium Coin Cell Battery](https://thepihut.com/products/cr1220-12mm-diameter-3v-lithium-coin-cell-battery?variant=27740417809)                                                                              | backup battery for the DS3231                                |
+| [Qwiic to Gravity Cable - JST-SH to JST-PH (200mm, 28 AWG)](https://thepihut.com/products/qwiic-to-gravity-cable-jst-sh-to-jst-ph-200mm-28-awg?variant=54814425383297)                                                  | connects the lightning sensor to the multiplexer             |
+| [STEMMA QT/Qwiic JST-SH 4-Pin Cable (200mm)](https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable-200mm-long?variant=31257708855358)                                                                        | I2C cables                                                   |
 
 Every part comes from The Pi Hut.
 
@@ -90,11 +90,11 @@ Adafruit's [breakout schematic](https://github.com/adafruit/Adafruit-PMSA003I-PC
 
 Every Presto pin already has a job, so an I2C GPIO expander on a free hub port has to drive SET. STEMMA QT carries only the I2C bus and power. Solder a header pin onto the expander's GPIO pad and another onto the PMSA003I's SET pad, then join the two with a jumper wire. Choose an expander that leaves the pin high or floating at power-up, so the sensor still runs if the app never starts.
 
-| Board | Address | Pins at power-up | MicroPython driver |
-| --- | --- | --- | --- |
-| [Adafruit PCF8574](https://thepihut.com/products/adafruit-pcf8574-i2c-gpio-expander-breakout-stemma-qt-qwiic) | `0x20` | weakly high | a one-byte write, or mcauser's MIT-licensed [micropython-pcf8574](https://github.com/mcauser/micropython-pcf8574) |
-| [Adafruit MCP23017](https://thepihut.com/products/adafruit-mcp23017-i2c-gpio-expander-breakout-stemma-qt-qwiic) | `0x20` | high-impedance inputs, per [Microchip's datasheet](https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP23017-MCP23S17-16-Bit-IO-Expander-with-Serial-Interface-DS20001952.pdf) | two register writes, or mcauser's MIT-licensed [micropython-mcp23017](https://github.com/mcauser/micropython-mcp23017) |
-| [Adafruit ATtiny816 Breakout with seesaw](https://thepihut.com/products/adafruit-attiny816-breakout-with-seesaw-stemma-qt-qwiic) | `0x49` | not checked | mchobby's [micropython-seesaw](https://github.com/mchobby/micropython-seesaw), whose README lists only its keypad and NeoPixel code as ported |
+| Board                                                                                                                            | Address | Pins at power-up                                                                                                                                                                                                          | MicroPython driver                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Adafruit PCF8574](https://thepihut.com/products/adafruit-pcf8574-i2c-gpio-expander-breakout-stemma-qt-qwiic)                    | `0x20`  | weakly high                                                                                                                                                                                                               | a one-byte write, or mcauser's MIT-licensed [micropython-pcf8574](https://github.com/mcauser/micropython-pcf8574)                             |
+| [Adafruit MCP23017](https://thepihut.com/products/adafruit-mcp23017-i2c-gpio-expander-breakout-stemma-qt-qwiic)                  | `0x20`  | high-impedance inputs, per [Microchip's datasheet](https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP23017-MCP23S17-16-Bit-IO-Expander-with-Serial-Interface-DS20001952.pdf) | two register writes, or mcauser's MIT-licensed [micropython-mcp23017](https://github.com/mcauser/micropython-mcp23017)                        |
+| [Adafruit ATtiny816 Breakout with seesaw](https://thepihut.com/products/adafruit-attiny816-breakout-with-seesaw-stemma-qt-qwiic) | `0x49`  | not checked                                                                                                                                                                                                               | mchobby's [micropython-seesaw](https://github.com/mchobby/micropython-seesaw), whose README lists only its keypad and NeoPixel code as ported |
 
 We recommend the PCF8574. Its pins can only sink current or pull up weakly, which matches a SET pin that only goes low, and every pin starts high, so the sensor runs until the app says otherwise. A single byte sets all eight pins, so `i2c.writeto(0x20, bytes([0xFE]))` pulls P0 low. A small helper in `src/miasma/` covers that, as it does for the PCA9548.
 
@@ -108,19 +108,19 @@ Given Plantower's standby figure, sleeping the PMSA003I between readings lowers 
 
 The Qw/ST Pad sits on the 5-port passive hub ahead of the PCA9548, and two hub ports are free. The multiplexer's eight channels take the other eight boards, one each. A board ahead of the multiplexer answers whichever channel is selected, so its address must differ from every board behind it. This table shows that every part on the bill of materials has its own default address, so nothing clashes, and any two boards could also share a channel.
 
-| Address | Part |
-| --- | --- |
-| `0x01`, `0x02`, or `0x03` | AS3935 lightning sensor; DFRobot's example uses `0x03` |
-| `0x12` | PMSA003I |
-| `0x1C` | LIS3MDL on the 9-DoF board; `0x1E` with its address pin pulled high |
-| `0x21` | Qw/ST Pad; `0x23`, `0x25`, and `0x27` are the alternatives |
-| `0x39` | AS7343 |
-| `0x62` | SCD-41 |
-| `0x63` | ICP-10125 |
-| `0x68` | DS3231 |
-| `0x6A` | LSM6DSOX on the 9-DoF board; `0x6B` with its address pin pulled high |
-| `0x70` | PCA9548 |
-| `0x76` | BME690; `0x77` is the alternative |
+| Address                   | Part                                                                 |
+| ------------------------- | -------------------------------------------------------------------- |
+| `0x01`, `0x02`, or `0x03` | AS3935 lightning sensor; DFRobot's example uses `0x03`               |
+| `0x12`                    | PMSA003I                                                             |
+| `0x1C`                    | LIS3MDL on the 9-DoF board; `0x1E` with its address pin pulled high  |
+| `0x21`                    | Qw/ST Pad; `0x23`, `0x25`, and `0x27` are the alternatives           |
+| `0x39`                    | AS7343                                                               |
+| `0x62`                    | SCD-41                                                               |
+| `0x63`                    | ICP-10125                                                            |
+| `0x68`                    | DS3231                                                               |
+| `0x6A`                    | LSM6DSOX on the 9-DoF board; `0x6B` with its address pin pulled high |
+| `0x70`                    | PCA9548                                                              |
+| `0x76`                    | BME690; `0x77` is the alternative                                    |
 
 `I2C.scan()` checks only addresses `0x08` to `0x77`, so it never finds the lightning sensor. To tell whether the AS3935 is present, read one of its registers.
 
@@ -156,13 +156,13 @@ The project has two Python environments, so it uses two package managers. Host t
 
 Two MicroPython-specific project managers exist, and neither beats `uv` here. [micropy-cli](https://github.com/BradenM/micropy-cli) has had no release since August 2023. [mpstubs](https://micropython-stubs.readthedocs.io/en/main/12_mpstubs.html), from the maintainer of the MicroPython stubs, first reached PyPI in December 2026. That falls inside the 7-day `exclude-newer` cooldown in the global `uv` config, so `uvx mpstubs` refuses to resolve it. The Pyright configuration in `pyproject.toml` follows the mpstubs template, so the project loses nothing.
 
-| Tool | Version | Purpose |
-| --- | --- | --- |
-| [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html) | 1.29 | Opens the Presto's interactive prompt (the REPL), copies files, mounts folders, and runs `mip` |
-| [mpy-cross](https://pypi.org/project/mpy-cross/) | 1.29 | Compiles sources with MicroPython's own compiler, to catch syntax it rejects |
-| [basedpyright](https://docs.basedpyright.com/) | 1.40 | Type checker and language server |
-| [ruff](https://docs.astral.sh/ruff/) | 0.17 | Linter and formatter |
-| [micropython-rp2-rpi_pico2_w-stubs](https://pypi.org/project/micropython-rp2-rpi_pico2_w-stubs/) | 1.29 | Type stubs for MicroPython 1.29 on an RP2350 with a CYW43 radio |
+| Tool                                                                                             | Version | Purpose                                                                                        |
+| ------------------------------------------------------------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
+| [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html)                       | 1.29    | Opens the Presto's interactive prompt (the REPL), copies files, mounts folders, and runs `mip` |
+| [mpy-cross](https://pypi.org/project/mpy-cross/)                                                 | 1.29    | Compiles sources with MicroPython's own compiler, to catch syntax it rejects                   |
+| [basedpyright](https://docs.basedpyright.com/)                                                   | 1.40    | Type checker and language server                                                               |
+| [ruff](https://docs.astral.sh/ruff/)                                                             | 0.17    | Linter and formatter                                                                           |
+| [micropython-rp2-rpi_pico2_w-stubs](https://pypi.org/project/micropython-rp2-rpi_pico2_w-stubs/) | 1.29    | Type stubs for MicroPython 1.29 on an RP2350 with a CYW43 radio                                |
 
 `mpremote` and `mpy-cross` stay on the firmware's minor version, MicroPython 1.29. The Pico 2 W board stubs are the closest published match for the Presto, which uses the same RP2350 microcontroller and the same CYW43 wireless chip.
 
@@ -172,11 +172,11 @@ The development Presto runs Pimoroni's [Presto firmware v2.0.0](https://github.c
 
 On the device, `version.PIMORONI_PICO_SHA` reports `b96a8cbe`, which is the Presto repository's v2.0.0 commit. pimoroni-pico's `genversion.sh` fills that constant from `$GITHUB_SHA`, and the build runs in the Presto repository, so the name misleads. Use the pimoroni-pico tag above when you need the C++ source. Frozen modules are Python modules compiled into the firmware image, so they import without any file on the device.
 
-| Kind | Modules |
-| --- | --- |
-| Pimoroni C modules | `picographics`, `picovector`, `pimoroni_i2c`, `ulab`, and drivers for 25 breakouts |
-| Frozen Pimoroni Python modules | `presto`, `touch`, `ezwifi`, `qwstpad`, `psram`, `lsm6ds3` |
-| Frozen micropython-lib packages | `umqtt.simple`, `urllib.urequest`, `sdcard`, `datetime`, `aioble`, `requests` |
+| Kind                            | Modules                                                                            |
+| ------------------------------- | ---------------------------------------------------------------------------------- |
+| Pimoroni C modules              | `picographics`, `picovector`, `pimoroni_i2c`, `ulab`, and drivers for 25 breakouts |
+| Frozen Pimoroni Python modules  | `presto`, `touch`, `ezwifi`, `qwstpad`, `psram`, `lsm6ds3`                         |
+| Frozen micropython-lib packages | `umqtt.simple`, `urllib.urequest`, `sdcard`, `datetime`, `aioble`, `requests`      |
 
 The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector.
 
@@ -184,27 +184,27 @@ The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector.
 
 Six parts from the bill of materials already have drivers in the firmware, so they need nothing installed on the device. Pimoroni's sensor drivers talk to the sensor chip, so they are likely to work with the Adafruit SCD-41 and AS7343 boards too. Nobody has tested that yet, because the development Presto has no sensors attached.
 
-| Part | Measures | Firmware module | Documentation | Stub quality |
-| --- | --- | --- | --- | --- |
-| Adafruit SCD-41 | CO2, temperature, humidity | `breakout_scd41` | [Pimoroni module README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/modules/breakout_scd41) | names only |
-| Pimoroni ICP-10125 | pressure | `breakout_icp10125` | [Pimoroni module README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/modules/breakout_icp10125) | full signatures |
-| Pimoroni BME690 | gas, temperature, pressure, humidity | `breakout_bme69x` | [Pimoroni example README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/examples/breakout_bme690) | names only |
-| Adafruit AS7343 | spectral light | `breakout_as7343` | [Pimoroni examples](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/examples/breakout_as7343), which have no README | names only |
-| Adafruit SPH0645LM4H | sound | `machine.I2S` | [MicroPython's `machine.I2S` reference](https://docs.micropython.org/en/latest/library/machine.I2S.html) and [Mike Teachman's I2S examples](https://github.com/miketeachman/micropython-i2s-examples) | full signatures |
-| Qw/ST Pad | button presses | `qwstpad` | [pimoroni/qwstpad-micropython](https://github.com/pimoroni/qwstpad-micropython) | real source |
+| Part                 | Measures                             | Firmware module     | Documentation                                                                                                                                                                                         | Stub quality    |
+| -------------------- | ------------------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Adafruit SCD-41      | CO2, temperature, humidity           | `breakout_scd41`    | [Pimoroni module README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/modules/breakout_scd41)                                                                                      | names only      |
+| Pimoroni ICP-10125   | pressure                             | `breakout_icp10125` | [Pimoroni module README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/modules/breakout_icp10125)                                                                                   | full signatures |
+| Pimoroni BME690      | gas, temperature, pressure, humidity | `breakout_bme69x`   | [Pimoroni example README](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/examples/breakout_bme690)                                                                                   | names only      |
+| Adafruit AS7343      | spectral light                       | `breakout_as7343`   | [Pimoroni examples](https://github.com/pimoroni/pimoroni-pico/tree/main/micropython/examples/breakout_as7343), which have no README                                                                   | names only      |
+| Adafruit SPH0645LM4H | sound                                | `machine.I2S`       | [MicroPython's `machine.I2S` reference](https://docs.micropython.org/en/latest/library/machine.I2S.html) and [Mike Teachman's I2S examples](https://github.com/miketeachman/micropython-i2s-examples) | full signatures |
+| Qw/ST Pad            | button presses                       | `qwstpad`           | [pimoroni/qwstpad-micropython](https://github.com/pimoroni/qwstpad-micropython)                                                                                                                       | real source     |
 
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
 The other five parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
 
-| Part | Measures | Driver | Install | Licence |
-| --- | --- | --- | --- | --- |
-| DFRobot Gravity Lightning Distance Sensor, SEN0290 | lightning distance and energy | DFRobot's [MicroPython driver](https://github.com/DFRobot/DFRobot_AS3935/tree/master/MicroPython) | `just mip github:DFRobot/DFRobot_AS3935/MicroPython/DFRobot_AS3935_Lib.py` | MIT |
-| Adafruit DS3231 | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231) | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py` | MIT |
-| Adafruit PCA9548 | I2C multiplexer | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py) | `just mip github:sparkfun/qwiic_tca9548a_py` | MIT |
-| Adafruit PMSA003I | particulate matter | None for MicroPython. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py) into `src/miasma/`. | not applicable | MIT |
-| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox) | `just mip lsm6dsox` | MIT |
-| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip | magnetic field | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived | `just mip github:jposada202020/MicroPython_LIS3MDL` | MIT |
+| Part                                                 | Measures                       | Driver                                                                                                                                                                   | Install                                                                    | Licence |
+| ---------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------- |
+| DFRobot Gravity Lightning Distance Sensor, SEN0290   | lightning distance and energy  | DFRobot's [MicroPython driver](https://github.com/DFRobot/DFRobot_AS3935/tree/master/MicroPython)                                                                        | `just mip github:DFRobot/DFRobot_AS3935/MicroPython/DFRobot_AS3935_Lib.py` | MIT     |
+| Adafruit DS3231                                      | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231)                                                                    | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py`      | MIT     |
+| Adafruit PCA9548                                     | I2C multiplexer                | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py)                                                                                             | `just mip github:sparkfun/qwiic_tca9548a_py`                               | MIT     |
+| Adafruit PMSA003I                                    | particulate matter             | None for MicroPython. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py) into `src/miasma/`. | not applicable                                                             | MIT     |
+| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation      | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox)                                              | `just mip lsm6dsox`                                                        | MIT     |
+| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip  | magnetic field                 | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived                                                           | `just mip github:jposada202020/MicroPython_LIS3MDL`                        | MIT     |
 
 The lightning sensor is built around the AS3935 chip, which the block diagram names. DFRobot makes the sensor, and its repository keeps the MicroPython driver beside the Arduino library.
 
@@ -249,16 +249,16 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 
 ## Device workflow
 
-| Recipe | Effect | Writes to flash? |
-| --- | --- | --- |
-| `just devices` | Lists the serial ports mpremote can see | no |
-| `just repl` | Opens a REPL; leave it with Ctrl-] or Ctrl-x | no |
-| `just ls [path]` | Shows the device file system as a tree | no |
-| `just run [script]` | Mounts `src/` at `/remote` and runs `src/main.py`, or another script | no |
-| `just backup` | Copies the whole device file system, then compresses it with zstd and encrypts it with age into `backups/` | no |
-| `just deploy` | Copies `src/` to the device root, then resets the device, without asking first | **yes** |
-| `just reset` | Hard-resets the device, which runs `boot.py` then `main.py` | no |
-| `just mip <package>` | Installs a micropython-lib or GitHub package into `/lib` | **yes** |
+| Recipe               | Effect                                                                                                     | Writes to flash? |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------- |
+| `just devices`       | Lists the serial ports mpremote can see                                                                    | no               |
+| `just repl`          | Opens a REPL; leave it with Ctrl-] or Ctrl-x                                                               | no               |
+| `just ls [path]`     | Shows the device file system as a tree                                                                     | no               |
+| `just run [script]`  | Mounts `src/` at `/remote` and runs `src/main.py`, or another script                                       | no               |
+| `just backup`        | Copies the whole device file system, then compresses it with zstd and encrypts it with age into `backups/` | no               |
+| `just deploy`        | Copies `src/` to the device root, then resets the device, without asking first                             | **yes**          |
+| `just reset`         | Hard-resets the device, which runs `boot.py` then `main.py`                                                | no               |
+| `just mip <package>` | Installs a micropython-lib or GitHub package into `/lib`                                                   | **yes**          |
 
 `just run` is the normal edit-and-test loop. The Presto reads files from your computer over USB, so it always runs the code in your editor, and the flash never wears.
 
@@ -278,11 +278,11 @@ The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `sec
 
 `just check` runs every check, and it must pass before each commit. `just fix` applies ruff's autofixes and formatting.
 
-| Recipe | What it checks |
-| --- | --- |
-| `just lint` | `ruff check` and `ruff format --check`. ruff also bans module-level imports of `typing`, `abc`, `enum`, `types`, `typing_extensions`, and `__future__`, which the stubs include and the firmware lacks. |
-| `just typecheck` | basedpyright, against the MicroPython and Presto stubs |
-| `just compile` | Every device-side file compiles with `mpy-cross` 1.29, the compiler the firmware uses |
+| Recipe           | What it checks                                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just lint`      | `ruff check` and `ruff format --check`. ruff also bans module-level imports of `typing`, `abc`, `enum`, `types`, `typing_extensions`, and `__future__`, which the stubs include and the firmware lacks. |
+| `just typecheck` | basedpyright, against the MicroPython and Presto stubs                                                                                                                                                  |
+| `just compile`   | Every device-side file compiles with `mpy-cross` 1.29, the compiler the firmware uses                                                                                                                   |
 
 `just compile` exists because Pyright parses the code as Python 3.9. Syntax that Python 3.9 allows and MicroPython lacks passes the type check and fails the compile. Positional-only parameters, as in `def split(first, /, second)`, are one example.
 
@@ -355,13 +355,13 @@ Pimoroni publishes firmware on the [Presto releases page](https://github.com/pim
 
 ## Troubleshooting
 
-| Symptom | Fix |
-| --- | --- |
+| Symptom                                                                               | Fix                                                                                                               |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | mpremote reports `failed to access` the port, `(it may be in use by another program)` | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry. |
-| mpremote reports `could not enter raw repl` | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry. |
-| More than one serial device is connected | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow). |
-| The editor accepts `import subprocess` | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright. |
-| The editor cannot resolve `machine` or `presto` | `typings/` is missing. Run `just stubs`. |
+| mpremote reports `could not enter raw repl`                                           | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.         |
+| More than one serial device is connected                                              | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                           |
+| The editor accepts `import subprocess`                                                | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright.                      |
+| The editor cannot resolve `machine` or `presto`                                       | `typings/` is missing. Run `just stubs`.                                                                          |
 
 ## Licence
 
