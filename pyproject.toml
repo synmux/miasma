@@ -47,7 +47,8 @@ typeshedPath = "typings"
 #   stubs/frozen   - real source of the firmware's frozen Python modules (presto, touch, ezwifi, umqtt, ...)
 #   stubs/pimoroni - Pimoroni's hand-written stubs, for the modules that still match the firmware
 #   stubs/device   - names-only stubs for every Pimoroni C module, generated from the device
-extraPaths = ["stubs/frozen", "stubs/pimoroni", "stubs/device"]
+# src comes first so the logic tests in tests/ resolve `miasma`, as tests/run_tests.py does on the Unix port.
+extraPaths = ["src", "stubs/frozen", "stubs/pimoroni", "stubs/device"]
 
 # Point the checker at an empty environment. Otherwise it asks the host interpreter for its
 # search paths, and CPython-only modules (subprocess, pathlib, ...) and host packages
@@ -89,6 +90,9 @@ ignore = [
   # flake8-future-annotations suggests `from __future__ import annotations`, which raises
   # ImportError on the Presto. MicroPython never evaluates annotations, so it is not needed.
   "FA",
+  # flake8-pyi wants PEP 570's `/` for positional-only parameters, which MicroPython's compiler rejects.
+  # Type-only protocols mark positional-only parameters with a leading double underscore instead.
+  "PYI063",
 ]
 
 [tool.ruff.lint.flake8-tidy-imports]

@@ -40,8 +40,8 @@ stubs:
 
 # ─── Quality gate ────────────────────────────────────────────────────────────
 
-# Run every check: lint, format, type check and MicroPython compile
-check: lint typecheck compile
+# Run every check: lint, format, type check, MicroPython compile and logic tests
+check: lint typecheck compile test
 
 # Lint and check formatting with ruff
 lint:
@@ -69,6 +69,17 @@ compile:
         compiled_count=$((compiled_count + 1))
     done < <(find src tools tests -name '*.py' -print0)
     echo "mpy-cross compiled $compiled_count files"
+
+# Run the logic tests in tests/ on the MicroPython 1.29 Unix port (brew install micropython)
+test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! command -v micropython > /dev/null; then
+        echo "The tests need the MicroPython 1.29 Unix port. Install it with: brew install micropython" >&2
+        exit 1
+    fi
+    micropython -c "import sys; found = sys.implementation.version[:2]; assert found == (1, 29), 'MicroPython 1.29 expected, found %d.%d' % found"
+    micropython tests/run_tests.py
 
 # ─── Device ──────────────────────────────────────────────────────────────────
 

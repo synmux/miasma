@@ -40,6 +40,15 @@ time.sleep_ms(1)
 machine.Pin(0)
 SAMPLE_INTERVAL_MS = const(1000)
 
+# A real machine.I2C satisfies miasma.bus.I2CBus, the protocol that the sensor routes accept.
+from miasma.bus import open_qwst_bus
+from miasma.multiplexer import Route
+
+Route(open_qwst_bus())
+
+# Anything without the machine.I2C methods does not.
+Route(SAMPLE_INTERVAL_MS)  # pyright: ignore[reportArgumentType]
+
 # CPython-only stdlib modules do not exist on the Presto.
 import pathlib  # pyright: ignore[reportMissingImports]
 import subprocess  # pyright: ignore[reportMissingImports]

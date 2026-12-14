@@ -96,7 +96,7 @@ Every Presto pin already has a job, so an I2C GPIO expander on a free hub port h
 | [Adafruit MCP23017](https://thepihut.com/products/adafruit-mcp23017-i2c-gpio-expander-breakout-stemma-qt-qwiic)                  | `0x20`  | high-impedance inputs, per [Microchip's datasheet](https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP23017-MCP23S17-16-Bit-IO-Expander-with-Serial-Interface-DS20001952.pdf) | two register writes, or mcauser's MIT-licensed [micropython-mcp23017](https://github.com/mcauser/micropython-mcp23017)                        |
 | [Adafruit ATtiny816 Breakout with seesaw](https://thepihut.com/products/adafruit-attiny816-breakout-with-seesaw-stemma-qt-qwiic) | `0x49`  | not checked                                                                                                                                                                                                               | mchobby's [micropython-seesaw](https://github.com/mchobby/micropython-seesaw), whose README lists only its keypad and NeoPixel code as ported |
 
-We recommend the PCF8574. Its pins can only sink current or pull up weakly, which matches a SET pin that only goes low, and every pin starts high, so the sensor runs until the app says otherwise. A single byte sets all eight pins, so `i2c.writeto(0x20, bytes([0xFE]))` pulls P0 low. A small helper in `src/miasma/` covers that, as it does for the PCA9548.
+We recommend the PCF8574. Its pins can only sink current or pull up weakly, which matches a SET pin that only goes low, and every pin starts high, so the sensor runs until the app says otherwise. A single byte sets all eight pins, so `i2c.writeto(0x20, bytes([0xFE]))` pulls P0 low. A small helper in `src/miasma/` could cover that, as `miasma.multiplexer` does for the PCA9548.
 
 Leave the PCF8574's A0 jumper open. Closing it alone moves the board to `0x21`, the Qw/ST Pad's address. A MicroPython soft reset does not cut the expander's power, so the expander keeps its outputs, the way the PCA9548 keeps its channel mask. When the app starts, set the pin.
 
@@ -140,11 +140,11 @@ The microSD slot holds the only Presto pins that could be freed, GPIO 34 to 39, 
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), and a Presto connected over USB-C.
+You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), the MicroPython 1.29 Unix port for the logic tests (`brew install micropython`), and a Presto connected over USB-C.
 
 ```fish
 just setup          # install host tools into .venv, and MicroPython stubs into ./typings
-just check          # lint, format check, type check, MicroPython compile check
+just check          # lint, format check, type check, MicroPython compile check, logic tests
 just run            # run src/main.py on the Presto without writing to its flash
 ```
 
@@ -210,13 +210,80 @@ The lightning sensor is built around the AS3935 chip, which the block diagram na
 
 Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the general-purpose one, and it supports alarms.
 
-Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so a small helper in `src/miasma/` avoids that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it. Open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set the mask when the application starts.
+Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so `miasma.multiplexer` does it without that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it. Open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set the mask when the application starts.
 
 Adafruit's PMSA003I driver reads a 32-byte frame from I2C address `0x12` and checks the checksum in its last two bytes. It depends on CircuitPython's `adafruit_bus_device` and `digitalio`, so the port reads the frame with `machine.I2C.readfrom_into` instead.
 
 The 9-DoF board puts both chips on one bus, the LSM6DSOX at `0x6A` and the LIS3MDL at `0x1C`. The firmware's frozen `lsm6ds3` module is for the older LSM6DS3. It never reads the chip's identity register, so it raises no error when an LSM6DSOX answers instead. micropython-lib's `lsm6dsox` checks for the LSM6DSOX's identity value, `0x6C`, so use it for this board.
 
 jposada202020 has archived the LIS3MDL repository, and its README marks the driver deprecated, so the driver gets no fixes. mip still installs it from GitHub. Its three files are small enough to copy into `src/miasma/` if the repository disappears.
+
+## Sensor modules
+
+The `miasma.sensors` package wraps each sensor that has a driver, one module per board. Every wrapper reaches its board through a `Route` and selects the board's multiplexer channel before each access. It converts the driver's raw output into physical units, and it turns every bus or driver failure into a `SensorError`, so the application keeps running when a sensor is missing.
+
+The PMSA003I has no MicroPython driver yet, so it has no module. The Qw/ST Pad is a controller, and the firmware's `qwstpad` module already covers it. The SPH0645LM4H microphone is not connected.
+
+Nothing in this section has run against real sensors. The development Presto has none attached, so the logic tests in `tests/` run each wrapper against a fake bus.
+
+Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import.
+
+```python
+from miasma.bus import open_qwst_bus
+from miasma.multiplexer import SCD41_CHANNEL, Multiplexer, Route
+from miasma.sensors.common import SensorError
+
+i2c = open_qwst_bus()
+multiplexer = Multiplexer(i2c)
+scd41_route = Route(i2c, multiplexer, SCD41_CHANNEL)
+```
+
+### Bus
+
+`miasma.bus` opens the Presto's Qw/ST bus.
+
+| Name               | Kind     | Meaning                                                                                |
+| ------------------ | -------- | -------------------------------------------------------------------------------------- |
+| `QWST_I2C_ID`      | constant | `0`, the RP2350's I2C0                                                                 |
+| `QWST_SDA_PIN`     | constant | `40`                                                                                   |
+| `QWST_SCL_PIN`     | constant | `41`                                                                                   |
+| `BUS_FREQUENCY_HZ` | constant | `100_000`. The AS3935 allows 400 kHz only when it is alone on the bus.                 |
+| `open_qwst_bus()`  | function | Returns a hardware `machine.I2C` on those pins. Open it once and share it.             |
+| `I2CBus`           | protocol | The `machine.I2C` methods that the wrappers call. It exists only for the type checker. |
+
+Pimoroni's breakout drivers accept a hardware `machine.I2C` and reject a `SoftI2C`.
+
+### Multiplexer
+
+`miasma.multiplexer` drives the PCA9548 and holds the channel map.
+
+| Name                                         | Kind      | Meaning                                                                                                                                     |
+| -------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PCA9548_ADDRESS`                            | constant  | `0x70`                                                                                                                                      |
+| `CHANNEL_COUNT`                              | constant  | `8`                                                                                                                                         |
+| `BME690_CHANNEL` to `AS3935_CHANNEL`         | constant  | The provisional channel map, 0 to 7 in bill-of-materials order. Nobody has wired the boards yet, so this module is the one place to change. |
+| `Multiplexer(i2c, address=PCA9548_ADDRESS)`  | class     | Closes every channel on construction because the PCA9548 keeps its mask across a soft reset.                                                |
+| `Multiplexer.present`                        | attribute | False when nothing answered at `address`. `select()` and `close_all()` then do nothing, so a board wired straight to the hub still works.   |
+| `Multiplexer.select(channel)`                | method    | Opens one channel, closes the rest, and reads the mask back. Raises `OSError` if the mask does not stick, and `ValueError` outside 0 to 7.  |
+| `Multiplexer.close_all()`                    | method    | Closes every channel.                                                                                                                       |
+| `Route(i2c, multiplexer=None, channel=None)` | class     | How to reach one board. Pass both a multiplexer and a channel for a board behind the PCA9548, or neither for a board on the hub.            |
+| `Route.select()`                             | method    | Opens the board's channel. The wrappers call it before every access.                                                                        |
+| `Route.i2c`                                  | attribute | The shared bus.                                                                                                                             |
+
+### Errors
+
+`miasma.sensors.common` holds the errors that every wrapper raises, and the two helpers that raise them.
+
+| Name                                                  | Kind      | Meaning                                                                                                                       |
+| ----------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `SensorError`                                         | exception | The base class. Catch it to keep the application running.                                                                     |
+| `SensorNotFoundError`                                 | exception | A sensor class could not be built because nothing answered or the driver rejected the board.                                  |
+| `DriverMissingError`                                  | exception | The driver module is not on the device. It subclasses `SensorNotFoundError`.                                                  |
+| `SensorReadError`                                     | exception | An operation on a sensor failed, or its data failed a check.                                                                  |
+| `open_on_route(route, sensor_name, open_driver)`      | function  | Selects the route, then returns `open_driver()`. Converts `ImportError`, `OSError`, and `RuntimeError` into the errors above. |
+| `run_on_route(route, sensor_name, action, operation)` | function  | Selects the route, then returns `operation()`. Converts `OSError` and `RuntimeError` into `SensorReadError`.                  |
+
+Programming errors pass through. A `ValueError` for an out-of-range setting stays a `ValueError`.
 
 ## Project layout
 
@@ -225,9 +292,16 @@ jposada202020 has archived the LIS3MDL repository, and its README marks the driv
 ├── src/                       # the Presto's filesystem root: everything here is device code
 │   ├── main.py                # entry point; MicroPython runs /main.py at boot
 │   ├── miasma/                # the application package
+│   │   ├── bus.py             # opens the Qw/ST I2C bus
+│   │   ├── multiplexer.py     # the PCA9548, the channel map, and routes to each board
+│   │   └── sensors/           # one wrapper module per sensor (see Sensor modules)
 │   ├── images/                # splash screen and wallpaper PNGs that the app draws
 │   └── secrets.example.py     # template for src/secrets.py (Wi-Fi credentials, gitignored)
 ├── tests/
+│   ├── run_tests.py           # runs the logic tests on the MicroPython Unix port
+│   ├── fake_i2c.py            # a fake Qw/ST bus, multiplexer, and boards
+│   ├── fakes/                 # stand-ins for firmware modules such as machine
+│   ├── test_*.py              # logic tests
 │   └── typecheck_environment.py   # self-test for the type-checking setup (see below)
 ├── tools/
 │   └── describe_modules.py    # runs on the Presto to generate stubs/device
@@ -283,10 +357,11 @@ The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `sec
 | `just lint`      | `ruff check` and `ruff format --check`. ruff also bans module-level imports of `typing`, `abc`, `enum`, `types`, `typing_extensions`, and `__future__`, which the stubs include and the firmware lacks. |
 | `just typecheck` | basedpyright, against the MicroPython and Presto stubs                                                                                                                                                  |
 | `just compile`   | Every device-side file compiles with `mpy-cross` 1.29, the compiler the firmware uses                                                                                                                   |
+| `just test`      | The logic tests in `tests/test_*.py` pass on the MicroPython 1.29 Unix port                                                                                                                             |
 
 `just compile` exists because Pyright parses the code as Python 3.9. Syntax that Python 3.9 allows and MicroPython lacks passes the type check and fails the compile. Positional-only parameters, as in `def split(first, /, second)`, are one example.
 
-The project has no unit tests yet because it has no application logic to test. TODO: decide where logic tests run once the first sensor code lands. The MicroPython 1.29 Unix port (`brew install micropython`) runs pure logic on the host with the same interpreter as the Presto. Hardware tests need the device, through `just run`.
+The logic tests run on the MicroPython 1.29 Unix port, the Presto's interpreter built for the host. `tests/run_tests.py` puts `tests/fakes` first on `sys.path`, where stand-ins shadow firmware modules such as `machine`, and then `src`. `tests/fake_i2c.py` models the bus, the PCA9548, and each board at register level, so every wrapper runs against the bus it expects. A test proves the logic and the driver calls, not the hardware. Hardware tests need the device, through `just run`.
 
 ## Type checking and editor setup
 
@@ -298,6 +373,8 @@ Code in `src/` runs on MicroPython, so the editor must judge it against MicroPyt
 2. `stubs/frozen/` holds the real source of the frozen modules, taken from the exact commits used to build the firmware. Go to definition opens the code the Presto runs.
 3. `stubs/pimoroni/` holds 23 modules from Pimoroni's [pimoroni-pico-stubs](https://github.com/pimoroni/pimoroni-pico-stubs), with real signatures.
 4. `stubs/device/` holds names-only stubs for every Pimoroni C module, generated from the Presto by `just stubs-device`. They give completion and catch misspelt names, but every signature is `(*args, **kwargs) -> Any`.
+
+`extraPaths` also starts with `src`, so the logic tests in `tests/` resolve the `miasma` package the way the Unix port does.
 
 `stubs/no-host-packages/` closes a leak. Without it, the type checker asks the host's Python interpreter for its search paths, and then `import subprocess`, or `import serial` from the dev tools, resolves as if it existed on the Presto. The `venvPath` and `venv` settings point the checker at this empty environment instead.
 

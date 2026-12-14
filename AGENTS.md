@@ -15,7 +15,7 @@ The design in README.md sets a hard requirement. The code must work when any or 
 "Design", "Bill of materials", "Block diagram", "Power", "I2C addresses", and "Microphone and speaker" in README.md describe the hardware. These facts shape the code.
 
 - The Presto's Qw/ST port feeds a 5-port passive hub. The PCA9548 (`0x70`) and the Qw/ST Pad (`0x21`) sit on the hub, which has two free ports. A board on the hub answers whatever channel is open, so it needs no channel selection.
-- The other eight I2C boards sit behind the PCA9548, one per channel: the BME690, ICP-10125, AS7343, SCD-41, PMSA003I, DS3231, LSM6DSOX + LIS3MDL IMU, and AS3935. Nobody has fixed the channel numbers yet, so keep the mapping in one place. Select a board's channel before you construct its driver and before every access, and open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set it at start-up.
+- The other eight I2C boards sit behind the PCA9548, one per channel: the BME690, ICP-10125, AS7343, SCD-41, PMSA003I, DS3231, LSM6DSOX + LIS3MDL IMU, and AS3935. Nobody has fixed the channel numbers yet, so the provisional map lives in `src/miasma/multiplexer.py` and nowhere else. Select a board's channel before you construct its driver and before every access, and open one channel at a time. A `Route` does both. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set it at start-up.
 - Every default address on the bill of materials is unique. Keep it that way when you add a part, and update the README table.
 - `I2C.scan()` cannot see the AS3935, whose addresses are `0x01` to `0x03`. Probe it by reading a register.
 - Every RP2350 pin already has a job. GPIO 40 and 41 carry the Qw/ST bus (I2C0), GPIO 43 drives the piezo, and GPIO 34 to 39 serve the microSD slot. GPIO 0 reaches only a bare test pad. Add hardware over I2C, never on Presto pins.
@@ -27,14 +27,15 @@ The design in README.md sets a hard requirement. The code must work when any or 
 
 Run every command through `just`. Recipes run under bash, so they work from fish.
 
-| Command             | Use                                                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `just setup`        | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                          |
-| `just check`        | Runs the quality gate of ruff, basedpyright, and an `mpy-cross` compile. It must pass before every commit. |
-| `just fix`          | Apply ruff autofixes and formatting.                                                                       |
-| `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash.                                    |
-| `just backup`       | Copy the device file system into an age-encrypted archive in `backups/`.                                   |
-| `just deploy`       | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                |
+| Command             | Use                                                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `just setup`        | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                           |
+| `just check`        | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, and the logic tests. It must pass before every commit. |
+| `just fix`          | Apply ruff autofixes and formatting.                                                                                        |
+| `just test`         | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                   |
+| `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash.                                                     |
+| `just backup`       | Copy the device file system into an age-encrypted archive in `backups/`.                                                    |
+| `just deploy`       | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                 |
 
 ## Device safety rules
 
@@ -55,7 +56,27 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - f-strings work. Positional-only parameters (`/`) do not, and `just compile` catches them.
 - Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Four more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
 - Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.
-- No unit tests exist yet. TODO: add one with the first sensor logic, either on the MicroPython 1.29 Unix port or on the device. Keep logic separate from hardware access so that it can be tested.
+- Logic tests live in `tests/test_*.py` and run on the MicroPython 1.29 Unix port through `tests/run_tests.py`. Write the test first and watch it fail. `tests/fake_i2c.py` fakes the bus, the PCA9548, and boards at register level, and `tests/fakes/` holds stand-ins for firmware modules, which shadow the built-ins on the Unix port. Keep logic separate from hardware access so that it can be tested.
+- `raise ... from error` prints a warning on MicroPython, which lacks exception chaining. Use `from None` and put the original error in the new message.
+
+## Sensor modules
+
+"Sensor modules" in README.md documents every name below in full. Change both files together when a signature changes.
+
+- Open the bus once with `open_qwst_bus()`, then build one `Multiplexer(i2c)`. Give each board behind the PCA9548 a `Route(i2c, multiplexer, CHANNEL)`, and give a board on the hub a `Route(i2c)`.
+- Every sensor class takes a `Route` as its first argument. Its constructor raises `SensorNotFoundError`, or its subclass `DriverMissingError`, and its other methods raise `SensorReadError`. Both derive from `SensorError`, which the application catches.
+- Import a driver inside the function that builds it, never at module level. Wrap every driver call in `open_on_route` or `run_on_route`, which select the route first.
+- Keep conversions from raw values to units in module-level functions, so the tests can call them directly.
+
+`miasma.bus`: `QWST_I2C_ID`, `QWST_SDA_PIN`, `QWST_SCL_PIN`, `BUS_FREQUENCY_HZ`, `open_qwst_bus() -> machine.I2C`, and `I2CBus`, a protocol that exists only for the type checker.
+
+`miasma.multiplexer`:
+
+- Constants: `PCA9548_ADDRESS`, `CHANNEL_COUNT`, and the channel map `BME690_CHANNEL`, `ICP10125_CHANNEL`, `AS7343_CHANNEL`, `SCD41_CHANNEL`, `PMSA003I_CHANNEL`, `DS3231_CHANNEL`, `IMU_CHANNEL`, `AS3935_CHANNEL`.
+- `Multiplexer(i2c, address=PCA9548_ADDRESS)`, with `.present`, `.select(channel)`, and `.close_all()`.
+- `Route(i2c, multiplexer=None, channel=None)`, with `.select()` and `.i2c`.
+
+`miasma.sensors.common`: `SensorError`, `SensorNotFoundError`, `DriverMissingError`, `SensorReadError`, `open_on_route(route, sensor_name, open_driver)`, and `run_on_route(route, sensor_name, action, operation)`.
 
 ## Type stubs
 
@@ -65,6 +86,8 @@ basedpyright reads `[tool.pyright]` in `pyproject.toml` and resolves imports in 
 2. `stubs/frozen/` holds the real source of the firmware's frozen modules, vendored by `just vendor-frozen` from pinned refs in the `justfile`.
 3. `stubs/pimoroni/` holds 2024 Pimoroni stubs, vendored by `just vendor-pimoroni-stubs`, for 23 modules that passed a name-by-name audit against the firmware.
 4. `stubs/device/` holds names-only stubs that `tools/describe_modules.py` generates on the device through `just stubs-device`.
+
+`extraPaths` starts with `src`, so the tests in `tests/` resolve `miasma`.
 
 `stubs/no-host-packages/` is an empty environment. The `venvPath` and `venv` settings point basedpyright at it so the host's CPython stdlib and `.venv` packages never resolve. Do not remove it.
 
