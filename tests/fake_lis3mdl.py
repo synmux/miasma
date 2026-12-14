@@ -4,7 +4,8 @@ The model follows ST's datasheet, DS9463, and its application note, AN4602:
 
 - WHO_AM_I (0x0F) reads 0x3D, or `identity` to stand in for another chip.
 - A multibyte access steps through the registers only when bit 7 of the register address is set (DS9463, section
-  5.1.1). Without it, every byte comes from the one register.
+  5.1.1). Without it, every byte comes from the one register. The chip on the development Presto steps through them
+  either way, but the model holds to the datasheet, so a wrapper that drops bit 7 fails its tests.
 - At power-on the chip is powered down, with MD = 11 in CTRL_REG3, and the other control registers hold their
   defaults. REBOOT and SOFT_RST in CTRL_REG2 always read 0.
 - In continuous-conversion mode, MD = 00, the first sample arrives one turn-on time after the mode starts (AN4602,

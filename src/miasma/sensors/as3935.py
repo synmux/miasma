@@ -24,7 +24,7 @@ The oscillator calibration waits LCO_STARTUP_MS for the LCO to start, sends CALI
 pin for CALIBRATION_DISPLAY_MS, and then polls 0x3A and 0x3B until both DONE bits rise. It raises if a NOK bit rises
 or CALIBRATION_TIMEOUT_MS passes first. The datasheets disagree on which oscillator to show. austriamicrosystems'
 2012 revision, DFRobot, and flashbee use DISP_TRCO, while ams' v5 and ScioSense's 1-05 use DISP_SRCO, as SparkFun
-does. The wrapper follows the latest datasheet. TODO: confirm on the device that the DONE bits rise after `wake()`.
+does. The wrapper follows the latest datasheet, and on 2026-12-14 both DONE bits rose that way on the real chip.
 
 Normalisation follows the datasheet. The distance register holds kilometres, except that 0x01 means the storm is
 overhead and 0x3F means out of range. It reads 0x00 until the chip has an estimate, which the datasheet's table leaves

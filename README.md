@@ -182,7 +182,7 @@ The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector.
 
 ### Drivers for the bill of materials
 
-Six parts from the bill of materials already have drivers in the firmware, so they need nothing installed on the device. Pimoroni's sensor drivers talk to the sensor chip, so they are likely to work with the Adafruit SCD-41 and AS7343 boards too. Nobody has tested that yet, because the development Presto has no sensors attached.
+Six parts from the bill of materials already have drivers in the firmware, so they need nothing installed on the device. Pimoroni's sensor drivers talk to the sensor chip, so they work with other makers' boards too. `breakout_scd41` read Adafruit's SCD-41 board on the development Presto on 2026-12-14. Miasma reads the AS7343 through the chip's registers instead of `breakout_as7343`.
 
 | Part                 | Measures                             | Firmware module     | Documentation                                                                                                                                                                                         | Stub quality    |
 | -------------------- | ------------------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
@@ -230,7 +230,7 @@ The `miasma.sensors` package wraps each sensor that has a driver, one module per
 
 The PMSA003I has no MicroPython driver yet, so it has no module. The Qw/ST Pad is a controller, and the firmware's `qwstpad` module already covers it. The SPH0645LM4H microphone is not connected.
 
-Nothing in this section has run against real sensors. The development Presto has none attached, so the logic tests in `tests/` run each wrapper against a fake bus.
+On 2026-12-14 every wrapper in this section read its sensor on the development Presto, through the channel map in `miasma.multiplexer`, and every reading was physically plausible. The logic tests in `tests/` run each wrapper against a fake bus, which covers the failure paths that real sensors rarely show.
 
 Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import. The AS7343 wrapper uses no driver, because it talks to the chip's registers itself.
 
@@ -514,12 +514,10 @@ The datasheet revisions name different oscillators for the calibration to show. 
 
 The calibration depends on the antenna's tuning, which only an oscilloscope on the IRQ pin can measure. The wrapper uses 96 pF, as four of DFRobot's five examples do. DFRobot's MicroPython example uses 120 pF.
 
-These questions need a device test:
+The development Presto settled two questions on 2026-12-14. The rp2 port reaches the board at `0x03`, an address that I2C reserves, and both DONE bits rise when the calibration shows the SRCO. Two need a lightning or disturber event to test:
 
 - whether reading the interrupt register clears the event, as muman.ch and BiffoBear's CircuitPython driver report;
-- how long an unread event stays in the register;
-- whether the rp2 port can address `0x03`, which I2C reserves;
-- whether the DONE bits rise when the calibration shows the SRCO.
+- how long an unread event stays in the register.
 
 ### DS3231
 
@@ -653,7 +651,7 @@ magnetometer.sleep()
 
 The wrapper uses the driver for its identity check. It writes the configuration and reads the data through the chip's registers because the driver gets these wrong:
 
-- The driver reads the six output bytes from register `0x28`. The LIS3MDL steps through its registers in one transfer only when bit 7 of the register address is set (DS9463, section 5.1.1), so the wrapper reads from `0xA8`.
+- The driver reads the six output bytes from register `0x28`. The datasheet promises that the LIS3MDL steps through its registers in one transfer only when bit 7 of the register address is set (DS9463, section 5.1.1). The chip on the development Presto steps through them without it as well, so the driver's read works there, but the wrapper reads from `0xA8`, as the datasheet asks.
 - The driver's data rate setter writes one 6-bit field that spans the operating mode, the rate, and the fast-rate bit, so every rate up to 80 Hz also puts the X and Y axes in low-power mode. Its names for the fast rates are mirrored: `RATE_1000_HZ` selects 155 Hz, `RATE_155_HZ` selects 1000 Hz, and `RATE_300_HZ` and `RATE_560_HZ` swap places. Its data rate getter calls the power-on 10 Hz `RATE_155_HZ` and raises `IndexError` in any mode but low-power.
 - The driver's operation mode getter raises `IndexError` while the chip is powered down, which is its state at power-on.
 - The driver's `reset()` keeps the scale factor from before the reset, so after a reset from any range but ±4 gauss, its `magnetic` scales by the wrong sensitivity.

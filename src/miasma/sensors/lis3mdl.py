@@ -3,8 +3,9 @@
 The wrapper uses the driver for its identity check, then writes the configuration and reads the data through the
 registers, because the driver gets these wrong:
 
-- The driver reads the six output bytes from 0x28 without setting bit 7 of the register address, which the LIS3MDL
-  needs before it steps through registers in one transfer (DS9463, section 5.1.1). The wrapper reads from 0xA8.
+- The driver reads the six output bytes from 0x28 without setting bit 7 of the register address, which the datasheet
+  asks for before the chip steps through registers in one transfer (DS9463, section 5.1.1). The chip on the
+  development Presto steps through them without it too, but the wrapper reads from 0xA8, as the datasheet asks.
 - The driver's data rate setter writes one 6-bit field across the operating mode, the rate, and FAST_ODR, so every
   rate up to 80 Hz also puts the X and Y axes in low-power mode. Its names for the faster rates are mirrored:
   RATE_1000_HZ selects 155 Hz, RATE_155_HZ selects 1000 Hz, and RATE_300_HZ and RATE_560_HZ are swapped. Its data
@@ -73,7 +74,7 @@ _CTRL_REG4 = const(0x23)
 _CTRL_REG5 = const(0x24)
 _STATUS_REG = const(0x27)
 _OUT_X_L = const(0x28)
-# Bit 7 of the register address makes the chip step through the registers in a multibyte transfer.
+# Bit 7 of the register address makes the chip step through the registers in a multibyte transfer, as DS9463 asks.
 _AUTO_INCREMENT = const(0x80)
 # STATUS_REG's flag for a new sample on all three axes. Reading OUT_X_H clears it (AN4602, section 3.2.1).
 _ZYXDA = const(0x08)
