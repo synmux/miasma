@@ -158,6 +158,19 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Construction and `wake()` block for about 14 ms. `read()` returns at once when a sample has arrived since the last read, and otherwise blocks for the next one, for at most `SAMPLE_PERIOD_MS`. It raises `SensorReadError` while the chip sleeps, when no sample arrives within `SAMPLE_TIMEOUT_MS`, and once the chip has lost its settings, until `wake()` writes them again.
 - Call only the driver's constructor, which also starts the chip converting. Its `magnetic` reads from `0x28` without the auto-increment bit that the datasheet asks for, which the real chip tolerates, its rate names above 80 Hz are mirrored, and its `data_rate` and `operation_mode` getters raise `IndexError` on settings the chip uses. Set bit 7 of the register address for every multibyte transfer.
 
+## Application
+
+"The application" in README.md documents every name below in full. Change both files together when a signature changes.
+
+- `miasma.app.run()` shows the splash screen, then the sensor check screen, then the placeholder status screen. The sensor check screen holds for 10 seconds after its last check, or until a touch.
+- `miasma.screen` holds what every screen shares: `draw_centred_png()`, `wait_for_timeout_or_touch()`, `wait_for_touch_release()`, `TOUCH_POLL_INTERVAL_MS`, `WALLPAPER_IMAGE_PATH`, `FONT`, `FONT_HEIGHT`, `BACKGROUND_RGB`, and `TEXT_RGB`. It must not import `presto` or `pngdec`, so that the logic tests can run the waits against a fake Presto.
+- `wait_for_timeout_or_touch()` ends only on a new press, so the touch that ended one screen cannot end the next. Call it straight after the `presto.update()` that shows the screen, because `update()` polls the panel. After a screen that a touch ended, call `wait_for_touch_release()` before the next screen handles input.
+- `miasma.sensor_check`: `sensor_checks(i2c, multiplexer)`, `ModuleCheck`, `MultiplexerCheck`, `SensorCheck`, `BoardWithoutCodeCheck`, `CheckResult`, the outcomes `PASSED`, `NOT_FOUND`, `DRIVER_MISSING`, `NOT_RESPONDING`, and `NO_CODE`, `OUTCOMES`, `MULTIPLEXER_NAME`, `PMSA003I_NAME`, and `PMSA003I_ADDRESS`. The outcomes double as the badge labels.
+- A check's `run()` never raises `SensorError`. A sensor passes when its wrapper is built and one short operation succeeds, and that operation must change nothing the sensor measures next. Never use one that measures for seconds, draws a burst of current, or consumes an event, which rules out the SCD-41's measurements and the AS3935's `poll()`.
+- When you add a sensor wrapper, add its `SensorCheck` to `sensor_checks()` in channel order, and add its row to the table in README.md. When the PMSA003I gets its wrapper, replace its `BoardWithoutCodeCheck` with a `SensorCheck` and move `PMSA003I_ADDRESS` into the new module.
+- `miasma.sensor_check_screen`: `show_sensor_check(presto, png, checks)` and `HOLD_DURATION_MS`. As UI code it has no tests, so check its layout on the device, as the next point describes.
+- To see a screen without looking at the Presto, print `memoryview(presto.display)` over serial in base64 under `just run`, and decode it on the computer as 480×480 pixels of big-endian RGB565. Each pixel takes 16 bits, 5 for red, 6 for green, and 5 for blue.
+
 ## Host scripts
 
 - `host/` holds Python that runs on the computer, under the CPython in `.venv`, never on the Presto. `just typecheck` checks it against CPython through `host/pyrightconfig.json`, and `just test-host` runs its `unittest` tests. The root configuration in `pyproject.toml` ignores `host/`, so editors show no type errors there.

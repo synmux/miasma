@@ -688,6 +688,59 @@ Each `read()` first compares the five control registers with the configuration. 
 
 The field is along the chip's axes, and it includes the offsets that the board and its surroundings add. A compass heading needs calibration for those offsets, and the LSM6DSOX's accelerometer to correct for a board that is not level. The wrapper leaves both to the application. It also leaves the chip's temperature sensor off because the LSM6DSOX reports its own temperature with every sample.
 
+## The application
+
+`src/main.py` calls `miasma.app.run()`, which first shows the splash screen, `images/splash.png`, for 10 seconds or until someone touches the screen. The sensor check screen follows and shows whether each module answers. It holds for 10 seconds after its last check finishes, or until someone touches the screen. Last comes a status screen over the wallpaper, `images/bg.png`, which shows the versions of Miasma and the firmware's MicroPython and stands in for the real monitor.
+
+A touch ends a screen only when it is a new press. A finger still on the glass from the screen before must lift first, so one touch skips one screen, and a finger left on the glass only lets the wait run out.
+
+### Sensor check
+
+The sensor check screen lists the PCA9548 and the nine sensors behind it, one row each, in channel order. Each row has a badge, which reads "checking" in grey until that module's check finishes. The badge then turns green for a module that answered and responded, and red for anything else, and its text says which.
+
+| Badge         | Colour | Meaning                                                                                                        |
+| ------------- | ------ | -------------------------------------------------------------------------------------------------------------- |
+| `OK`          | green  | The module answered and responded.                                                                             |
+| `not found`   | red    | Nothing answered, or another chip did. The wrapper raised `SensorNotFoundError`.                               |
+| `no driver`   | red    | The driver module is not on the device, and `just mip` installs it. The wrapper raised `DriverMissingError`.   |
+| `no response` | red    | The wrapper was built, but its one operation raised `SensorError`.                                             |
+| `no code yet` | red    | The board answers, but Miasma has no wrapper for it. Only the PMSA003I shows this, until its driver is ported. |
+
+Every result also goes to the serial console, with the error message behind a red badge, so `just run` shows why a check failed. On 2026-12-14 the development Presto passed every check except the PMSA003I's, which read `no code yet`. The checks took about 2 s in all, 566 ms of it for the SCD-41.
+
+A sensor passes when its wrapper is built and then completes one short operation. That operation changes nothing that the sensor measures next. Building a wrapper resets the chip to the wrapper's settings, as the application does at every start.
+
+| Row       | Passes when                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| PCA9548   | `Multiplexer.present` is True                                                                                |
+| ICP-10125 | `Icp10125.read()` returns one measurement, which takes about 6 ms                                            |
+| BME690    | `Bme690.read()` returns one forced-mode cycle, which takes about 143 ms                                      |
+| SCD-41    | `Scd41.temperature_offset()` returns. A measurement would take 5 s and draw 175 mA.                          |
+| LSM6DSOX  | `Lsm6dsox.read()` returns                                                                                    |
+| LIS3MDL   | `Lis3mdl.read()` returns the sample that construction waited for                                             |
+| PMSA003I  | never. A one-byte read shows whether the board answers, which decides between `no code yet` and `not found`. |
+| AS7343    | `As7343.read()` returns one measurement, which takes about 160 ms                                            |
+| DS3231    | `Ds3231.temperature_celsius()` returns, which it does even while the clock is unset                          |
+| AS3935    | `As3935.storm_distance_km()` returns. `poll()` could swallow a real event.                                   |
+
+`miasma.sensor_check` holds the checks, and it imports nothing from the firmware's display modules, so the logic tests run every check against the fake bus. `miasma.sensor_check_screen` draws them.
+
+| Name                                                                 | Kind      | Meaning                                                                                                                                       |
+| -------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sensor_checks(i2c, multiplexer)`                                    | function  | Returns one check per row, in screen order. Nothing touches the bus until a check runs.                                                       |
+| `ModuleCheck`                                                        | class     | The base class. Each check has a `name`, and `run()` returns a `CheckResult` and never raises `SensorError`.                                  |
+| `MultiplexerCheck(multiplexer)`                                      | class     | Passes when `multiplexer.present` is True                                                                                                     |
+| `SensorCheck(name, route, open_sensor, exercise)`                    | class     | Builds the wrapper with `open_sensor(route)`, then calls `exercise(sensor)` once. Pass the wrapper class and one of its methods.              |
+| `BoardWithoutCodeCheck(name, route, address)`                        | class     | Reads one byte from `address` on `route`. Never passes.                                                                                       |
+| `CheckResult`                                                        | class     | `name`, `outcome`, and `message`, plus `passed`, which is True only for `PASSED`                                                              |
+| `PASSED`, `NOT_FOUND`, `DRIVER_MISSING`, `NOT_RESPONDING`, `NO_CODE` | constants | The outcomes, which are also the badge labels. `OUTCOMES` holds all five.                                                                     |
+| `MULTIPLEXER_NAME`, `PMSA003I_NAME`, `PMSA003I_ADDRESS`              | constants | The names of the two rows without a wrapper module, and `0x12`, the PMSA003I's address, until the PMSA003I has its own module                 |
+| `show_sensor_check(presto, png, checks)`                             | function  | In `miasma.sensor_check_screen`. Draws the screen, runs each check, holds for `HOLD_DURATION_MS`, and returns True if a touch ended the hold. |
+
+`miasma.screen` holds the parts that every screen shares, which are `draw_centred_png()`, the touch waits `wait_for_timeout_or_touch()` and `wait_for_touch_release()`, the font, the colours, and the wallpaper's path. It does not import `presto` or `pngdec`, so the logic tests run the waits against a fake Presto.
+
+`draw_centred_png()` reads the PNG into memory in binary mode and decodes it with `PNG.open_RAM()`. pngdec's `open_file()` opens files in text mode, which works on the Presto's flash but fails over the `/remote` mount that `just run` uses. There, mpremote decodes the PNG's bytes as UTF-8 on the computer and stops with a `UnicodeDecodeError`.
+
 ## Project layout
 
 ```plaintext
@@ -696,9 +749,12 @@ The field is along the chip's axes, and it includes the offsets that the board a
 │   ├── main.py                # entry point; MicroPython runs /main.py at boot
 │   ├── miasma/                # the application package
 │   │   ├── __init__.py        # VERSION
-│   │   ├── app.py             # the application, a placeholder status screen for now
+│   │   ├── app.py             # the application: splash, sensor check, and a placeholder status screen
 │   │   ├── bus.py             # opens the Qw/ST I2C bus
 │   │   ├── multiplexer.py     # the PCA9548, the channel map, and routes to each board
+│   │   ├── screen.py          # what every screen shares: PNG drawing, touch waits, font, colours
+│   │   ├── sensor_check.py    # the start-up check of each module (see The application)
+│   │   ├── sensor_check_screen.py  # draws the sensor check screen
 │   │   └── sensors/           # one wrapper module per sensor, plus common.py (see Sensor modules)
 │   ├── images/                # splash screen and wallpaper PNGs that the app draws
 │   └── secrets.example.py     # template for src/secrets.py (Wi-Fi credentials, gitignored)
