@@ -21,31 +21,33 @@ The design in README.md sets a hard requirement. The code must work when any or 
 - Every RP2350 pin already has a job. GPIO 40 and 41 carry the Qw/ST bus (I2C0), GPIO 43 drives the piezo, and GPIO 34 to 39 serve the microSD slot. GPIO 0 reaches only a bare test pad. Add hardware over I2C, never on Presto pins.
 - The SPH0645LM4H microphone and the 8 Ω speaker are not connected, so write no I2S code for them. The piezo on GPIO 43 is the only sound output. "Microphone and speaker" in README.md lists the I2C routes under consideration.
 - The Presto runs from its own USB-C port and has no battery, so a power cut stops everything. The DS3231 keeps time across it on its coin cell.
-- Every Qw/ST board shares the Presto's 3.3 V regulator with the RP2350, the wireless module, and the microSD card, and onsemi rates it for 300 mA ("Power" in README.md). The PMSA003I can take about 200 mA of that through its board's charge pump, and each SCD-41 measurement 175 mA, so the two together can pass the rating before the Presto's own load. Treat the rail as a budget, and measure it before you add a board. The SCD-41's mode (`start()` or `start_low_power()`) and Wi-Fi change its load, and the PMSA003I runs until its SET pin goes low, which nothing drives yet. "PMSA003I sleep mode" in README.md lists I2C GPIO expanders that could, but syn has not chosen one, so write no expander code. After waking, the PMSA003I needs 30 seconds before its readings are stable. The backlight (`Presto.set_backlight()`) and the ambient LEDs (off unless `Presto(ambient_light=True)`) draw from the system rail instead.
+- Every Qw/ST board shares the Presto's 3.3 V regulator with the RP2350, the wireless module, and the microSD card, and onsemi rates it for 300 mA ("Power" in README.md). The PMSA003I can take about 200 mA of that through its board's charge pump, and each SCD-41 measurement 175 mA, so the two together can pass the rating before the Presto's own load. Treat the rail as a budget, and measure it before you add a board. The SCD-41's mode (`start_periodic()`, `start_low_power_periodic()`, or single shots) and Wi-Fi change its load, and the PMSA003I runs until its SET pin goes low, which nothing drives yet. "PMSA003I sleep mode" in README.md lists I2C GPIO expanders that could, but syn has not chosen one, so write no expander code. After waking, the PMSA003I needs 30 seconds before its readings are stable. The backlight (`Presto.set_backlight()`) and the ambient LEDs (off unless `Presto(ambient_light=True)`) draw from the system rail instead.
 
 ## Commands
 
 Run every command through `just`. Recipes run under bash, so they work from fish.
 
-| Command             | Use                                                                                                                                         |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `just setup`        | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                           |
-| `just check`        | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit. |
-| `just fix`          | Apply ruff autofixes and formatting.                                                                                                        |
-| `just test`         | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                   |
-| `just test-host`    | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                    |
-| `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                     |
-| `just set-clock`    | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                   |
-| `just backup`       | Copy the device file system into an age-encrypted archive in `backups/`.                                                                    |
-| `just deploy`       | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                 |
+| Command              | Use                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just setup`         | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                           |
+| `just check`         | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit. |
+| `just fix`           | Apply ruff autofixes and formatting.                                                                                                        |
+| `just test`          | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                   |
+| `just test-host`     | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                    |
+| `just run [script]`  | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                     |
+| `just set-clock`     | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                   |
+| `just backup`        | Copy the device file system into an age-encrypted archive in `backups/`.                                                                    |
+| `just deploy`        | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                 |
+| `just reset`         | Hard-reset the Presto, which runs its `main.py`.                                                                                            |
+| `just mip <package>` | Install a micropython-lib or GitHub package into the device's `/lib`. It writes to flash.                                                   |
 
 ## Device safety rules
 
-- Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto's `main.py` is syn's customised Pimoroni launcher, which imports `word_clock` first, and the device also holds `secrets.py`. `just deploy` no longer asks for confirmation, so that approval is the only check.
+- Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto boots Miasma from an earlier deploy, and it also holds `secrets.py`. `just deploy` no longer asks for confirmation, so that approval is the only check.
 - Run `just backup` before any write to the device's flash.
 - Never print, commit, or quote `secrets.py`. The archives in `backups/` are encrypted with age, and the repository tracks them. Never try to decrypt one.
 - Never import `_boot`, `_boot_fat`, `boot`, or `main` on the device to inspect them. `_boot*` runs file system mount-or-format code at import time.
-- After a device session, run `just reset` so the device's `main.py` runs again.
+- After a device session, run `just reset` so the device's `main.py` runs again. The Presto takes a few seconds to reconnect over USB after `just reset` or `just set-clock`, so a recipe run straight afterwards can fail to reach it. Wait, then retry.
 - Run `just set-clock` only when syn asks for it in the current conversation, because it replaces the DS3231's time.
 - mpremote picks the first USB serial device. Set `PRESTO_PORT` when more than one is connected.
 - If mpremote reports `failed to access` the port, the MicroPico extension in syn's Visual Studio Code probably holds it. Ask syn to disconnect it. Never stop the editor or its processes.
@@ -58,7 +60,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - MicroPython has no built-in `contextlib`, so write `try`/`except`/`pass` where CPython code uses `contextlib.suppress`. ruff's SIM105 is off for that reason.
 - Use `micropython.const()` for integer constants. ruff treats `const` as a builtin, along with the pointer types (`ptr8`, `ptr16`, `ptr32`, `uint`) of MicroPython's Viper code emitter, which compiles a decorated function to native machine code.
 - f-strings work. Positional-only parameters (`/`) do not, and `just compile` catches them.
-- Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Four more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
+- Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Four more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. Install each third-party driver at the commit that the `justfile` pins, in the `github:<path>@<commit>` form that the README shows, so the device runs the code that the tests ran. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
 - Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.
 - Logic tests live in `tests/test_*.py` and run on the MicroPython 1.29 Unix port through `tests/run_tests.py`. Write the test first and watch it fail. `tests/fake_i2c.py` fakes the bus, the PCA9548, and boards at register level, and `tests/fakes/` holds stand-ins for firmware modules, which shadow the built-ins on the Unix port. Keep logic separate from hardware access so that it can be tested.
 - Model each chip in `tests/fake_<chip>.py` from its datasheet, and fake each firmware driver in `tests/fakes/` from its pimoroni-pico v1.29.0 binding, argument conversions included. `tests/fakes/time.py` is a clock that moves only when code sleeps or a test calls `fake_clock.advance()`. `missing_module.call_without_module()` makes a driver module, or a driver package and its submodules, unimportable. `assertions.expect_error()` checks for an exception, and `tests/fakes/c_binding.py` holds the C argument conversions that fake bindings share.
@@ -81,7 +83,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 `miasma.multiplexer`:
 
-- Constants: `PCA9548_ADDRESS`, `CHANNEL_COUNT`, and the channel map `BME690_CHANNEL`, `ICP10125_CHANNEL`, `AS7343_CHANNEL`, `SCD41_CHANNEL`, `PMSA003I_CHANNEL`, `DS3231_CHANNEL`, `IMU_CHANNEL`, `AS3935_CHANNEL`.
+- Constants: `PCA9548_ADDRESS`, `CHANNEL_COUNT`, `ALL_CHANNELS_CLOSED`, and the channel map, channels 0 to 7 in this order: `ICP10125_CHANNEL`, `BME690_CHANNEL`, `SCD41_CHANNEL`, `IMU_CHANNEL`, `PMSA003I_CHANNEL`, `AS7343_CHANNEL`, `DS3231_CHANNEL`, and `AS3935_CHANNEL`.
 - `Multiplexer(i2c, address=PCA9548_ADDRESS)`, with `.present`, `.select(channel)`, and `.close_all()`.
 - `Route(i2c, multiplexer=None, channel=None)`, with `.select()` and `.i2c`.
 
@@ -96,7 +98,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 `miasma.sensors.icp10125`, through the firmware's `breakout_icp10125`:
 
-- Constants: `ICP10125_ADDRESS`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, and `MEASUREMENT_MODES`.
+- Constants: `ICP10125_ADDRESS`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, `MEASUREMENT_MODES`, and `STATUS_OK`.
 - `Icp10125Reading` with `pressure_pa` and `temperature_celsius`, and `Icp10125(route, mode=NORMAL)` with the `mode` property, `set_mode(mode)`, and `read()`.
 - `read()` blocks for 2 ms to 95 ms. The sensor idles between measurements, so it has no `sleep()` or `wake()`.
 - The firmware driver decodes pressure from the wrong bytes and reads high by up to about 4.7 hPa. Do not trust its pressure to better than that until the driver is fixed.
@@ -123,7 +125,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Functions: `distance_km(distance_code)`, `strike_energy(low, middle, high)`, and `tuning_capacitance_code(capacitance_pf)`.
 - `As3935Event` with `kind`, `lightning`, `distance_code`, `distance_km`, `storm_overhead`, and `energy`.
 - `As3935(route, address=AS3935_ADDRESS, indoor=True, tuning_capacitance_pf=DEFAULT_TUNING_CAPACITANCE_PF)`, with `poll()`, `storm_distance_km()`, `sleep()`, `wake()`, `set_indoor(indoor)`, `set_noise_floor(level)`, `set_watchdog_threshold(threshold)`, `set_spike_rejection(rejection)`, `set_minimum_strikes(strikes)`, `set_disturber_detection(enabled)`, `set_tuning_capacitance(capacitance_pf)`, and `clear_statistics()`.
-- The chip's interrupt pin (IRQ) is not wired, so call `poll()` every `POLL_INTERVAL_MS` or sooner. An unread event clears after about 1 s. `poll()` and `storm_distance_km()` raise `SensorReadError` while the chip sleeps.
+- The chip's interrupt pin (IRQ) is not wired, so call `poll()` every `POLL_INTERVAL_MS` or sooner. SparkFun's library gives the host about 1 s to read a lightning event and 1.5 s for a disturber. Whether a read clears the event, and how long an unread one stays, still need a lightning or disturber event to test. `poll()` and `storm_distance_km()` raise `SensorReadError` while the chip sleeps.
 - The driver discards write errors. Call only its `singRegRead`, `singRegWrite`, and `writeByte`, check every write, and never call its `powerUp()`, its `getStrikeEnergyRaw()`, or its setters, which print.
 
 `miasma.sensors.ds3231`, through Peter Hinch's `ds3231_gen`:
@@ -179,7 +181,7 @@ Do not edit files under `stubs/` by hand. Regenerate them with the recipes. To g
 ## Environment notes
 
 - syn's global `uv` config sets `exclude-newer = "7 days"`, so packages published in the past week do not resolve. Respect that cooldown and do not override it.
-- The host Python is 3.15 (`.python-version`). It runs the tooling only.
+- The host Python is 3.15 (`.python-version`). It runs the tooling and the scripts in `host/`, never device code.
 - `.micropico` activates the MicroPico extension in Visual Studio Code, and `.vscode/settings.json` points MicroPico's uploads at `src/`. Keep both. Never run or suggest MicroPico's **Initialize MicroPico Project** command, which replaces the commented `.vscode` JSON files with defaults that switch the editor to Pylance.
 - Firmware details: Presto firmware v2.0.0, MicroPython 1.29.0, pimoroni/micropython branch `feature/presto-wireless-august-2026`, micropython-lib `ee4bb8ff`, pimoroni-pico `v1.29.0`. The device's `version.PIMORONI_PICO_SHA` (`b96a8cbe`) is the Presto repository's v2.0.0 commit, so ignore it. "Update the firmware" in README.md lists every pin to change when the firmware changes.
 

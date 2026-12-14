@@ -70,7 +70,7 @@ The Presto runs from a 5 V supply plugged into its own USB-C port. The build has
 
 The 3.3 V rail has the tighter budget. It feeds the RP2350, the wireless module, the flash and PSRAM chips, the display logic, the microSD slot, and the Qw/ST port, so every I2C board shares it. onsemi rates the [NCP115](https://www.onsemi.com/download/data-sheet/pdf/ncp115-d.pdf) for 300 mA.
 
-Two sensors take a large share of that rail. The [PMSA003I](https://www.adafruit.com/product/4632) draws up to 100 mA at 5 V while active. Adafruit's board makes that 5 V from the 3.3 V rail with an [AP3602A](https://www.diodes.com/datasheet/download/AP3602A.pdf) charge pump, which doubles the voltage and so draws about twice its output current, so the sensor can take about 200 mA from the rail. The [SCD-41](https://sensirion.com/media/documents/48C4B7FB/64C134E7/Sensirion_SCD4x_Datasheet.pdf) averages 15 mA in its default mode, and `BreakoutSCD41.start_low_power()` brings the average down to 3.2 mA. Each measurement draws a typical 175 mA at 3.3 V and at most 205 mA, and Sensirion counts that as a sustained current.
+Two sensors take a large share of that rail. The [PMSA003I](https://www.adafruit.com/product/4632) draws up to 100 mA at 5 V while active. Adafruit's board makes that 5 V from the 3.3 V rail with an [AP3602A](https://www.diodes.com/datasheet/download/AP3602A.pdf) charge pump, which doubles the voltage and so draws about twice its output current, so the sensor can take about 200 mA from the rail. The [SCD-41](https://sensirion.com/media/documents/48C4B7FB/64C134E7/Sensirion_SCD4x_Datasheet.pdf) averages 15 mA in its default periodic mode, and the low-power periodic mode that `Scd41.start_low_power_periodic()` starts brings the average down to 3.2 mA. Each measurement draws a typical 175 mA at 3.3 V and at most 205 mA, and Sensirion counts that as a sustained current.
 
 Together, those two sensors can pass the regulator's 300 mA rating before the RP2350 and the wireless module draw anything. The NCP115's current limit sits at a typical 600 mA, so the rail stays up past the rating. onsemi specifies its output only up to 300 mA, so the TODO below asks for a measurement.
 
@@ -102,7 +102,7 @@ Leave the PCF8574's A0 jumper open. Closing it alone moves the board to `0x21`, 
 
 The seesaw breakout also has nine 10-bit ADC inputs, so one hub port could read the DFRobot sound meter from "Microphone and speaker" and drive SET. Its MicroPython support is the weak point. Adafruit's AW9523 expander suits this job less well. According to [Adafruit's product page](https://www.adafruit.com/product/4886), at its default address it starts with every pin an output driven low, which would hold the sensor asleep until the app reconfigured it.
 
-Given Plantower's standby figure, sleeping the PMSA003I between readings lowers its average draw, but the two sensors' peaks can still meet. The SCD-41 measures on its own timer, every 5 seconds by default or every 30 in low-power mode, and the PMSA003I needs 30 seconds awake before each reading. The SCD-41's single-shot mode, in section 3.10 of Sensirion's datasheet, lets the app choose when each measurement runs, so the app could keep the two sensors apart. Pimoroni's `breakout_scd41` offers only `start()` and `start_low_power()`, so single-shot mode needs the raw I2C command.
+Given Plantower's standby figure, sleeping the PMSA003I between readings lowers its average draw, but the two sensors' peaks can still meet. The SCD-41 measures on its own timer, every 5 seconds by default or every 30 in low-power mode, and the PMSA003I needs 30 seconds awake before each reading. The SCD-41's single-shot mode, in section 3.10 of Sensirion's datasheet, lets the app choose when each measurement runs, so the app could keep the two sensors apart. Pimoroni's `breakout_scd41` offers only `start()` and `start_low_power()`, so `Scd41.start_single_shot()` sends the raw I2C command itself.
 
 ### I2C addresses
 
@@ -144,7 +144,7 @@ You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), the Mi
 
 ```fish
 just setup          # install host tools into .venv, and MicroPython stubs into ./typings
-just check          # lint, format check, type check, MicroPython compile check, logic tests
+just check          # lint, format check, type check, MicroPython compile check, device and host tests
 just run            # run src/main.py on the Presto without writing to its flash
 ```
 
@@ -152,7 +152,7 @@ Run `just` with no arguments to list every recipe. The recipes run under bash, s
 
 ## Package managers
 
-The project has two Python environments, so it uses two package managers. Host tooling runs on your computer under CPython, and `uv` manages it. `pyproject.toml` declares the tools and `uv.lock` pins them. Device libraries run on the Presto under MicroPython, and MicroPython's own installer, `mip`, puts them on the device with `just mip <package>`.
+The project has two Python environments, so it uses two package managers. Host tooling and the scripts in `host/` run on your computer under CPython, and `uv` manages them. `pyproject.toml` declares the tools and `uv.lock` pins them. Device libraries run on the Presto under MicroPython, and MicroPython's own installer, `mip`, puts them on the device with `just mip <package>`.
 
 Two MicroPython-specific project managers exist, and neither beats `uv` here. [micropy-cli](https://github.com/BradenM/micropy-cli) has had no release since August 2023. [mpstubs](https://micropython-stubs.readthedocs.io/en/main/12_mpstubs.html), from the maintainer of the MicroPython stubs, first reached PyPI in December 2026. That falls inside the 7-day `exclude-newer` cooldown in the global `uv` config, so `uvx mpstubs` refuses to resolve it. The Pyright configuration in `pyproject.toml` follows the mpstubs template, so the project loses nothing.
 
@@ -172,11 +172,11 @@ The development Presto runs Pimoroni's [Presto firmware v2.0.0](https://github.c
 
 On the device, `version.PIMORONI_PICO_SHA` reports `b96a8cbe`, which is the Presto repository's v2.0.0 commit. pimoroni-pico's `genversion.sh` fills that constant from `$GITHUB_SHA`, and the build runs in the Presto repository, so the name misleads. Use the pimoroni-pico tag above when you need the C++ source. Frozen modules are Python modules compiled into the firmware image, so they import without any file on the device.
 
-| Kind                            | Modules                                                                            |
-| ------------------------------- | ---------------------------------------------------------------------------------- |
-| Pimoroni C modules              | `picographics`, `picovector`, `pimoroni_i2c`, `ulab`, and drivers for 25 breakouts |
-| Frozen Pimoroni Python modules  | `presto`, `touch`, `ezwifi`, `qwstpad`, `psram`, `lsm6ds3`                         |
-| Frozen micropython-lib packages | `umqtt.simple`, `urllib.urequest`, `sdcard`, `datetime`, `aioble`, `requests`      |
+| Kind                            | Modules                                                                                  |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| Pimoroni C modules              | `picographics`, `picovector`, `pimoroni_i2c`, `ulab`, and drivers for 25 breakouts       |
+| Frozen Pimoroni Python modules  | `presto`, `touch`, `ezwifi`, `qwstpad`, `psram`, `lsm6ds3`                               |
+| Frozen micropython-lib packages | `umqtt.simple`, `urllib.urequest`, `sdcard`, `datetime`, `aioble`, `requests`, `ntptime` |
 
 The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector.
 
@@ -199,13 +199,13 @@ Miasma does not use the firmware's `breakout_as7343`, because it can hang the ap
 
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
-The other five parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
+The other five parts have no firmware driver. The lightning sensor, the DS3231, and the 9-DoF board's two chips each need a third-party driver on the device, four in all. `just mip` installs each one into `/lib`, which writes to flash, so run `just backup` first. The PCA9548 needs no driver because `miasma.multiplexer` writes its channel mask, and the PMSA003I has no MicroPython driver yet. The 9-DoF board carries two chips, so it takes two rows.
 
 | Part                                                 | Measures                       | Driver                                                                                                                                                                   | Install                                                                    | Licence |
 | ---------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------- |
 | DFRobot Gravity Lightning Distance Sensor, SEN0290   | lightning distance and energy  | DFRobot's [MicroPython driver](https://github.com/DFRobot/DFRobot_AS3935/tree/master/MicroPython)                                                                        | `just mip github:DFRobot/DFRobot_AS3935/MicroPython/DFRobot_AS3935_Lib.py` | MIT     |
 | Adafruit DS3231                                      | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231)                                                                    | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py`      | MIT     |
-| Adafruit PCA9548                                     | I2C multiplexer                | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py)                                                                                             | `just mip github:sparkfun/qwiic_tca9548a_py`                               | MIT     |
+| Adafruit PCA9548                                     | I2C multiplexer                | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py)                                                                                             | not needed, because `miasma.multiplexer` covers it                         | MIT     |
 | Adafruit PMSA003I                                    | particulate matter             | None for MicroPython. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py) into `src/miasma/`. | not applicable                                                             | MIT     |
 | Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation      | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox)                                              | `just mip lsm6dsox`                                                        | MIT     |
 | Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip  | magnetic field                 | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived                                                           | `just mip github:jposada202020/MicroPython_LIS3MDL`                        | MIT     |
@@ -214,7 +214,7 @@ The lightning sensor is built around the AS3935 chip, which the block diagram na
 
 Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the general-purpose one, and it supports alarms.
 
-`just vendor-drivers` copies the AS3935, DS3231, LSM6DSOX, and LIS3MDL drivers into `stubs/drivers/` for the type checker and the logic tests. The `justfile` pins the commit of each. `just mip` installs the newest copy on the device, so when a driver changes upstream, move its pin, run `just vendor-drivers`, and run `just check` before you install it.
+`just vendor-drivers` copies the AS3935, DS3231, LSM6DSOX, and LIS3MDL drivers into `stubs/drivers/` for the type checker and the logic tests. The `justfile` pins the commit of each. The install commands above take the newest copy. The development Presto has run the commits that the `justfile` pins since 2026-12-14. To install a pinned commit, add `@` and the commit to the GitHub path, as in `just mip github:micropython/micropython-lib/micropython/drivers/imu/lsm6dsox/lsm6dsox.py@ee4bb8ff139e24c42b739935fbd8ec7c4d061e02`. When a driver changes upstream, move its pin, run `just vendor-drivers`, and run `just check` before you install it.
 
 Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so `miasma.multiplexer` does it without that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it. Open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set the mask when the application starts.
 
@@ -263,18 +263,19 @@ Pimoroni's breakout drivers accept a hardware `machine.I2C` and reject a `SoftI2
 
 `miasma.multiplexer` drives the PCA9548 and holds the channel map.
 
-| Name                                         | Kind      | Meaning                                                                                                                                                                                                             |
-| -------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PCA9548_ADDRESS`                            | constant  | `0x70`                                                                                                                                                                                                              |
-| `CHANNEL_COUNT`                              | constant  | `8`                                                                                                                                                                                                                 |
-| `BME690_CHANNEL` to `AS3935_CHANNEL`         | constant  | The channel map as wired: ICP-10125 on 0, BME690 on 1, SCD-41 on 2, the 9-DoF board on 3, PMSA003I on 4, AS7343 on 5, DS3231 on 6, and AS3935 on 7. This module is the one place to change when the wiring changes. |
-| `Multiplexer(i2c, address=PCA9548_ADDRESS)`  | class     | Closes every channel on construction because the PCA9548 keeps its mask across a soft reset.                                                                                                                        |
-| `Multiplexer.present`                        | attribute | False when nothing answered at `address`. `select()` and `close_all()` then do nothing, so a board wired straight to the hub still works.                                                                           |
-| `Multiplexer.select(channel)`                | method    | Opens one channel, closes the rest, and reads the mask back. Raises `OSError` if the mask does not stick, and `ValueError` outside 0 to 7.                                                                          |
-| `Multiplexer.close_all()`                    | method    | Closes every channel.                                                                                                                                                                                               |
-| `Route(i2c, multiplexer=None, channel=None)` | class     | How to reach one board. Pass both a multiplexer and a channel for a board behind the PCA9548, or neither for a board on the hub.                                                                                    |
-| `Route.select()`                             | method    | Opens the board's channel. The wrappers call it before every access.                                                                                                                                                |
-| `Route.i2c`                                  | attribute | The shared bus.                                                                                                                                                                                                     |
+| Name                                                                                                                                           | Kind      | Meaning                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PCA9548_ADDRESS`                                                                                                                              | constant  | `0x70`                                                                                                                                                               |
+| `CHANNEL_COUNT`                                                                                                                                | constant  | `8`                                                                                                                                                                  |
+| `ALL_CHANNELS_CLOSED`                                                                                                                          | constant  | `0`, the channel mask that closes every channel                                                                                                                      |
+| `ICP10125_CHANNEL`, `BME690_CHANNEL`, `SCD41_CHANNEL`, `IMU_CHANNEL`, `PMSA003I_CHANNEL`, `AS7343_CHANNEL`, `DS3231_CHANNEL`, `AS3935_CHANNEL` | constant  | `0` to `7` in that order, the channel map as wired. The 9-DoF board's two chips share `IMU_CHANNEL`. This module is the one place to change when the wiring changes. |
+| `Multiplexer(i2c, address=PCA9548_ADDRESS)`                                                                                                    | class     | Closes every channel on construction because the PCA9548 keeps its mask across a soft reset.                                                                         |
+| `Multiplexer.present`                                                                                                                          | attribute | False when nothing answered at `address`. `select()` and `close_all()` then do nothing, so a board wired straight to the hub still works.                            |
+| `Multiplexer.select(channel)`                                                                                                                  | method    | Opens one channel, closes the rest, and reads the mask back. Raises `OSError` if the mask does not stick, and `ValueError` outside 0 to 7.                           |
+| `Multiplexer.close_all()`                                                                                                                      | method    | Closes every channel.                                                                                                                                                |
+| `Route(i2c, multiplexer=None, channel=None)`                                                                                                   | class     | How to reach one board. Pass both a multiplexer and a channel for a board behind the PCA9548, or neither for a board on the hub.                                     |
+| `Route.select()`                                                                                                                               | method    | Opens the board's channel. The wrappers call it before every access.                                                                                                 |
+| `Route.i2c`                                                                                                                                    | attribute | The shared bus.                                                                                                                                                      |
 
 ### Errors
 
@@ -356,6 +357,7 @@ Automatic self-calibration does not run while the sensor sleeps between shots. I
 | `ICP10125_ADDRESS`                                    | constant         | `0x63`                                                                                                                              |
 | `LOW_POWER`, `NORMAL`, `LOW_NOISE`, `ULTRA_LOW_NOISE` | constant         | The measurement modes, as the driver's command codes                                                                                |
 | `MEASUREMENT_MODES`                                   | constant         | All four modes, in that order                                                                                                       |
+| `STATUS_OK`                                           | constant         | `0`, the status the driver returns for a reply that passed its CRC check                                                            |
 | `Icp10125Reading`                                     | class            | `pressure_pa` and `temperature_celsius`                                                                                             |
 | `Icp10125(route, mode=NORMAL)`                        | class            | Soft-resets the sensor and reads its calibration constants. Raises `ValueError` for an unknown mode.                                |
 | `Icp10125.mode`, `Icp10125.set_mode(mode)`            | property, method | The mode that `read()` uses                                                                                                         |
@@ -453,32 +455,32 @@ The datasheet says to discard saturated results. A reading counts as saturated w
 
 `miasma.sensors.as3935` reads the ScioSense AS3935 lightning sensor on DFRobot's Gravity SEN0290 board, through DFRobot's MicroPython driver. The board's switches set its address to `0x01`, `0x02`, or `0x03`. The wrapper reports lightning with its distance and energy. It also reports disturbers, the man-made pulses that the chip rejects as not lightning, and noise, and it can power the chip down.
 
-| Name                                                                                          | Kind     | Meaning                                                                                                                                          |
-| --------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AS3935_ADDRESS`, `AS3935_ADDRESSES`                                                          | constant | `0x03`, the address in DFRobot's examples, and the three addresses the switches allow                                                            |
-| `INTERRUPT_LIGHTNING`, `INTERRUPT_DISTURBER`, `INTERRUPT_NOISE_TOO_HIGH`                      | constant | `0x08`, `0x04`, and `0x01`, the event codes the datasheet describes                                                                              |
-| `STORM_OVERHEAD_CODE`, `OUT_OF_RANGE_CODE`, `NO_ESTIMATE_CODE`                                | constant | `0x01`, `0x3F`, and `0x00`, the distance codes that are not kilometres                                                                           |
-| `POLL_INTERVAL_MS`                                                                            | constant | `500`, the longest gap between polls                                                                                                             |
-| `DEFAULT_TUNING_CAPACITANCE_PF`, `MAX_TUNING_CAPACITANCE_PF`, `TUNING_CAPACITANCE_STEP_PF`    | constant | `96`, `120`, and `8`                                                                                                                             |
-| `MAX_NOISE_FLOOR`, `MAX_WATCHDOG_THRESHOLD`, `MAX_SPIKE_REJECTION`, `MINIMUM_STRIKE_SETTINGS` | constant | `7`, `15`, `15`, and `(1, 5, 9, 16)`                                                                                                             |
-| `LCO_STARTUP_MS`, `CALIBRATION_DISPLAY_MS`, `CALIBRATION_TIMEOUT_MS`, `CALIBRATION_POLL_MS`   | constant | `2`, `2`, `20`, and `1`, the timing of the oscillator calibration                                                                                |
-| `distance_km(distance_code)`                                                                  | function | The distance register in kilometres. Returns `0` when the storm is overhead, and `None` when it is out of range or the chip has no estimate yet. |
-| `strike_energy(low, middle, high)`                                                            | function | Joins the three energy registers into one 21-bit number                                                                                          |
-| `tuning_capacitance_code(capacitance_pf)`                                                     | function | The register code for a capacitance. Raises `ValueError` unless the value is a multiple of 8 pF from 0 to 120 pF.                                |
-| `As3935Event`                                                                                 | class    | `kind` and `lightning`, and for lightning, `distance_code`, `distance_km`, `storm_overhead`, and `energy`                                        |
-| `As3935(route, address, indoor, tuning_capacitance_pf)`                                       | class    | Restores the chip's defaults, sets the tuning and the indoor or outdoor gain, and calibrates the oscillators                                     |
-| `As3935.poll()`                                                                               | method   | Returns the latest `As3935Event` and clears it, or returns `None`                                                                                |
-| `As3935.storm_distance_km()`                                                                  | method   | The current distance estimate, in the form `distance_km()` returns                                                                               |
-| `As3935.sleep()`, `As3935.wake()`                                                             | method   | `sleep()` powers the chip down to about 1 µA. `wake()` powers it up and recalibrates it.                                                         |
-| `As3935.set_indoor(indoor)`                                                                   | method   | Chooses the indoor gain, which is the default, or the outdoor gain when `indoor` is False                                                        |
-| `As3935.set_noise_floor(level)`                                                               | method   | 0 to 7, 2 by default. Raise it when `poll()` reports noise.                                                                                      |
-| `As3935.set_watchdog_threshold(threshold)`, `As3935.set_spike_rejection(rejection)`           | method   | 0 to 15, 2 by default. Higher values reject more disturbers and miss more distant lightning.                                                     |
-| `As3935.set_minimum_strikes(strikes)`                                                         | method   | Reports lightning only after 1, 5, 9, or 16 strikes within 15 minutes                                                                            |
-| `As3935.set_disturber_detection(enabled)`                                                     | method   | Masks disturber events when `enabled` is False, and discards any event that `poll()` has not taken                                               |
-| `As3935.set_tuning_capacitance(capacitance_pf)`                                               | method   | Changes the antenna's tuning, and recalibrates the oscillators when the chip is awake                                                            |
-| `As3935.clear_statistics()`                                                                   | method   | Clears the strike history behind the distance estimate and the minimum strike count                                                              |
+| Name                                                                                                      | Kind     | Meaning                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AS3935_ADDRESS`, `AS3935_ADDRESSES`                                                                      | constant | `0x03`, the address in DFRobot's examples, and the three addresses the switches allow                                                            |
+| `INTERRUPT_LIGHTNING`, `INTERRUPT_DISTURBER`, `INTERRUPT_NOISE_TOO_HIGH`                                  | constant | `0x08`, `0x04`, and `0x01`, the event codes the datasheet describes                                                                              |
+| `STORM_OVERHEAD_CODE`, `OUT_OF_RANGE_CODE`, `NO_ESTIMATE_CODE`                                            | constant | `0x01`, `0x3F`, and `0x00`, the distance codes that are not kilometres                                                                           |
+| `POLL_INTERVAL_MS`                                                                                        | constant | `500`, the longest gap between polls                                                                                                             |
+| `DEFAULT_TUNING_CAPACITANCE_PF`, `MAX_TUNING_CAPACITANCE_PF`, `TUNING_CAPACITANCE_STEP_PF`                | constant | `96`, `120`, and `8`                                                                                                                             |
+| `MAX_NOISE_FLOOR`, `MAX_WATCHDOG_THRESHOLD`, `MAX_SPIKE_REJECTION`, `MINIMUM_STRIKE_SETTINGS`             | constant | `7`, `15`, `15`, and `(1, 5, 9, 16)`                                                                                                             |
+| `LCO_STARTUP_MS`, `CALIBRATION_DISPLAY_MS`, `CALIBRATION_TIMEOUT_MS`, `CALIBRATION_POLL_MS`               | constant | `2`, `2`, `20`, and `1`, the timing of the oscillator calibration                                                                                |
+| `distance_km(distance_code)`                                                                              | function | The distance register in kilometres. Returns `0` when the storm is overhead, and `None` when it is out of range or the chip has no estimate yet. |
+| `strike_energy(low, middle, high)`                                                                        | function | Joins the three energy registers into one 21-bit number                                                                                          |
+| `tuning_capacitance_code(capacitance_pf)`                                                                 | function | The register code for a capacitance. Raises `ValueError` unless the value is a multiple of 8 pF from 0 to 120 pF.                                |
+| `As3935Event`                                                                                             | class    | `kind` and `lightning`, and for lightning, `distance_code`, `distance_km`, `storm_overhead`, and `energy`                                        |
+| `As3935(route, address=AS3935_ADDRESS, indoor=True, tuning_capacitance_pf=DEFAULT_TUNING_CAPACITANCE_PF)` | class    | Restores the chip's defaults, sets the tuning and the indoor or outdoor gain, and calibrates the oscillators                                     |
+| `As3935.poll()`                                                                                           | method   | Returns the latest `As3935Event`, or `None` if nothing happened since the last poll                                                              |
+| `As3935.storm_distance_km()`                                                                              | method   | The current distance estimate, in the form `distance_km()` returns                                                                               |
+| `As3935.sleep()`, `As3935.wake()`                                                                         | method   | `sleep()` powers the chip down to about 1 µA. `wake()` powers it up and recalibrates it.                                                         |
+| `As3935.set_indoor(indoor)`                                                                               | method   | Chooses the indoor gain, which is the default, or the outdoor gain when `indoor` is False                                                        |
+| `As3935.set_noise_floor(level)`                                                                           | method   | 0 to 7, 2 by default. Raise it when `poll()` reports noise.                                                                                      |
+| `As3935.set_watchdog_threshold(threshold)`, `As3935.set_spike_rejection(rejection)`                       | method   | 0 to 15, 2 by default. Higher values reject more disturbers and miss more distant lightning.                                                     |
+| `As3935.set_minimum_strikes(strikes)`                                                                     | method   | Reports lightning only after 1, 5, 9, or 16 strikes within 15 minutes                                                                            |
+| `As3935.set_disturber_detection(enabled)`                                                                 | method   | Masks disturber events when `enabled` is False, and discards any event that `poll()` has not taken                                               |
+| `As3935.set_tuning_capacitance(capacitance_pf)`                                                           | method   | Changes the antenna's tuning, and recalibrates the oscillators when the chip is awake                                                            |
+| `As3935.clear_statistics()`                                                                               | method   | Clears the strike history behind the distance estimate and the minimum strike count                                                              |
 
-The chip's interrupt pin (IRQ) is not on the board's Gravity connector, so the application polls. `poll()` reads the interrupt register, which clears it, and returns the event or `None`. An event does not wait to be read. SparkFun's library gives the host about 1 s to read a lightning event and 1.5 s for a disturber, so poll every `POLL_INTERVAL_MS` or sooner:
+The chip's interrupt pin (IRQ) is not on the board's Gravity connector, so the application polls. `poll()` reads the interrupt register and returns the event or `None`. The read probably clears the register as well, as the open questions at the end of this section explain. An event does not wait to be read. SparkFun's library gives the host about 1 s to read a lightning event and 1.5 s for a disturber, so poll every `POLL_INTERVAL_MS` or sooner:
 
 ```python
 from miasma.multiplexer import AS3935_CHANNEL
@@ -680,6 +682,8 @@ The field is along the chip's axes, and it includes the offsets that the board a
 ├── src/                       # the Presto's filesystem root: everything here is device code
 │   ├── main.py                # entry point; MicroPython runs /main.py at boot
 │   ├── miasma/                # the application package
+│   │   ├── __init__.py        # VERSION
+│   │   ├── app.py             # the application, a placeholder status screen for now
 │   │   ├── bus.py             # opens the Qw/ST I2C bus
 │   │   ├── multiplexer.py     # the PCA9548, the channel map, and routes to each board
 │   │   └── sensors/           # one wrapper module per sensor, plus common.py (see Sensor modules)
@@ -709,11 +713,16 @@ The field is along the chip's axes, and it includes the offsets that the board a
 │   └── no-host-packages/      # an empty environment that keeps host packages out of type checks
 ├── typings/                   # MicroPython stubs from PyPI (gitignored; `just stubs` rebuilds it)
 ├── backups/                   # age-encrypted device backups, safe to commit (see Device workflow)
+├── .vscode/                   # Visual Studio Code workspace settings and recommended extensions
+├── .zed/                      # Zed settings
 ├── .micropico                 # activates the MicroPico extension in VS Code
+├── .python-version            # the host Python that uv uses, 3.15
+├── .slopcop.toml              # turns off two slop-cop rules that enforce US conventions
 ├── AGENTS.md                  # context and rules for AI coding agents
 ├── LICENSE                    # MIT
 ├── justfile                   # every task
-└── pyproject.toml             # host tooling, stub versions, basedpyright and ruff configuration
+├── pyproject.toml             # host tooling, stub versions, basedpyright and ruff configuration
+└── uv.lock                    # pins the host tooling
 ```
 
 Application code lives in the `src/miasma/` package, not in `src/lib/`. On the Presto, `sys.path` is `['', '.frozen', '/lib']`. While `just run` mounts `src/` at `/remote`, the current directory is `/remote`, so `/remote/miasma` imports and `/remote/lib` does not. Keep `/lib` for packages that `mip` installs.
@@ -736,7 +745,7 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 
 `just set-clock` sets the DS3231 by hand, from this computer's clock, so check that the computer's clock is right first. It writes UTC to within about 10 ms, then watches the chip tick for four seconds and fails if the clock ended up more than 100 ms out. It writes the clock chip, not the flash, and resets the Presto at the end, even after a failure, so that the application runs again. `host/set_clock.py` explains how it times the write.
 
-`just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`, which on the development Presto is Pimoroni's launcher. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
+`just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`. The development Presto already boots Miasma from an earlier deploy, so a deploy there updates it. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
 
 `just backup` encrypts each archive to the single age recipient that the `justfile` names, so an archive holds no plaintext secrets, including `secrets.py`, and the repository tracks it. Only the holder of the matching age identity can decrypt it.
 
@@ -842,13 +851,14 @@ Pimoroni publishes firmware on the [Presto releases page](https://github.com/pim
 
 ## Troubleshooting
 
-| Symptom                                                                               | Fix                                                                                                               |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| mpremote reports `failed to access` the port, `(it may be in use by another program)` | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry. |
-| mpremote reports `could not enter raw repl`                                           | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.         |
-| More than one serial device is connected                                              | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                           |
-| The editor accepts `import subprocess`                                                | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright.                      |
-| The editor cannot resolve `machine` or `presto`                                       | `typings/` is missing. Run `just stubs`.                                                                          |
+| Symptom                                                                                | Fix                                                                                                               |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| mpremote reports `failed to access` the port, `(it may be in use by another program)`  | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry. |
+| mpremote reports `could not enter raw repl`                                            | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.         |
+| More than one serial device is connected                                               | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                           |
+| The editor accepts `import subprocess`                                                 | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright.                      |
+| The editor cannot resolve `machine` or `presto`                                        | `typings/` is missing. Run `just stubs`.                                                                          |
+| A recipe run straight after `just reset` or `just set-clock` fails to reach the Presto | The Presto is still reconnecting over USB after its reset. Wait a few seconds and retry.                          |
 
 ## Licence
 

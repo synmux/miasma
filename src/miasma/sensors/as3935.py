@@ -261,7 +261,9 @@ class As3935:
         return run_on_route(self.route, SENSOR_NAME, action, operation)
 
     def poll(self) -> "As3935Event | None":
-        """Return the latest event and clear it, or return None if nothing happened since the last poll.
+        """Return the latest event, or None if nothing happened since the last poll.
+
+        The read probably clears the event too, as the module docstring explains.
 
         Raises SensorReadError if the bus fails or the sensor is asleep.
         """
