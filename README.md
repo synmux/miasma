@@ -565,6 +565,8 @@ Hinch's driver reads and decodes the time well, so the wrapper uses it for the t
 - The driver decodes whatever the registers hold. The wrapper checks every field, and raises `SensorReadError` for an impossible date, or for a clock that another tool left in 12-hour mode. `set_time()` always writes 24-hour mode.
 - The chip leaves the meaning of its day-of-week register to whoever set it. The wrapper works out the weekday and the day of the year from the date, and writes 1 for Monday, as Hinch's driver does.
 
+Writing the seconds register restarts the chip's count to the next second, as the datasheet says, with one exception that the datasheet leaves out. On 2026-12-14 a write that landed on one of the chip's own ticks left that tick in place, and the clock ended up a second ahead. `just set-clock` writes twice to avoid that. `save_system_clock()` writes whole seconds at whatever point in the second it runs, so it can leave the clock up to a second behind anyway.
+
 The temperature comes from the sensor the chip uses to correct its crystal. It has 0.25 °C steps but is accurate only to ±3 °C, so it is no substitute for the BME690.
 
 The DS3231 has no sleep mode, because it has to keep counting. It draws up to 110 µA from the bus supply while idle, and about 1 µA to 3 µA from the coin cell while the Presto is off. Its only power setting is the 32 kHz output, which is on at power-up. The Presto does not use it, and turning it off saves a little current.
@@ -693,6 +695,10 @@ The field is along the chip's axes, and it includes the offsets that the board a
 │   └── typecheck_environment.py   # self-test for the type-checking setup (see below)
 ├── tools/
 │   └── describe_modules.py    # runs on the Presto to generate stubs/device
+├── host/                      # scripts that run on this computer under CPython, never on the Presto
+│   ├── set_clock.py           # sets the DS3231 to this computer's clock (`just set-clock`)
+│   ├── test_set_clock.py      # its tests, which `just test-host` runs
+│   └── pyrightconfig.json     # type-checks host/ against CPython, not the MicroPython stubs
 ├── stubs/                     # committed type information for the Presto firmware and its drivers
 │   ├── frozen/                # real source of the firmware's frozen Python modules
 │   ├── pimoroni/              # Pimoroni's hand-written stubs that still match the firmware
@@ -718,12 +724,15 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 | `just repl`          | Opens a REPL; leave it with Ctrl-] or Ctrl-x                                                               | no               |
 | `just ls [path]`     | Shows the device file system as a tree                                                                     | no               |
 | `just run [script]`  | Mounts `src/` at `/remote` and runs `src/main.py`, or another script                                       | no               |
+| `just set-clock`     | Sets the DS3231 to this computer's clock, in UTC, checks it, then resets the device                        | no               |
 | `just backup`        | Copies the whole device file system, then compresses it with zstd and encrypts it with age into `backups/` | no               |
 | `just deploy`        | Copies `src/` to the device root, then resets the device, without asking first                             | **yes**          |
 | `just reset`         | Hard-resets the device, which runs `boot.py` then `main.py`                                                | no               |
 | `just mip <package>` | Installs a micropython-lib or GitHub package into `/lib`                                                   | **yes**          |
 
 `just run` is the normal edit-and-test loop. The Presto reads files from your computer over USB, so it always runs the code in your editor, and the flash never wears.
+
+`just set-clock` sets the DS3231 by hand, from this computer's clock, so check that the computer's clock is right first. It writes UTC to within about 10 ms, then watches the chip tick for four seconds and fails if the clock ended up more than 100 ms out. It writes the clock chip, not the flash, and resets the Presto at the end so that the application runs again. `host/set_clock.py` explains how it times the write.
 
 `just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`, which on the development Presto is Pimoroni's launcher. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
 
@@ -744,9 +753,10 @@ The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `sec
 | Recipe           | What it checks                                                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `just lint`      | `ruff check` and `ruff format --check`. ruff also bans module-level imports of `typing`, `abc`, `enum`, `types`, `typing_extensions`, and `__future__`, which the stubs include and the firmware lacks. |
-| `just typecheck` | basedpyright, against the MicroPython and Presto stubs                                                                                                                                                  |
+| `just typecheck` | basedpyright, against the MicroPython and Presto stubs, then `host/` against CPython                                                                                                                    |
 | `just compile`   | Every device-side file compiles with `mpy-cross` 1.29, the compiler the firmware uses                                                                                                                   |
 | `just test`      | The logic tests in `tests/test_*.py` pass on the MicroPython 1.29 Unix port                                                                                                                             |
+| `just test-host` | The tests for `host/` pass under the CPython in `.venv`                                                                                                                                                 |
 
 `just compile` exists because Pyright parses the code as Python 3.9. Syntax that Python 3.9 allows and MicroPython lacks passes the type check and fails the compile. Positional-only parameters, as in `def split(first, /, second)`, are one example.
 
@@ -755,6 +765,8 @@ The logic tests run on the MicroPython 1.29 Unix port, the Presto's interpreter 
 `tests/fake_i2c.py` models the bus, the PCA9548, and each board at register level, so every wrapper runs against the bus it expects. `tests/fakes/time.py` replaces `time` with a clock that moves only when code sleeps or a test calls `fake_clock.advance()`, so a 5 s measurement takes no time. `tests/missing_module.py` hides a driver module or package, to test `DriverMissingError`.
 
 A test proves the logic and the driver calls, not the hardware. Hardware tests need the device, through `just run`.
+
+`host/` holds the scripts that run on this computer instead of the Presto. `host/pyrightconfig.json` checks them against the CPython and the packages in `.venv`, and their tests use the standard library's `unittest`, so they need nothing beyond `just setup`. ruff lets them import `typing`, because CPython has it.
 
 ## Type checking and editor setup
 

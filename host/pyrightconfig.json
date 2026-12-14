@@ -1,0 +1,12 @@
+// host/ runs on the computer under the CPython in .venv. It is checked against CPython and the packages in .venv,
+// not against the MicroPython stubs that the configuration in pyproject.toml uses. `just typecheck` runs both.
+{
+  "include": ["."],
+  "exclude": ["**/__pycache__"],
+  "venvPath": "..",
+  "venv": ".venv",
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard",
+  "reportMissingImports": "error",
+  "reportUnnecessaryTypeIgnoreComment": "error"
+}

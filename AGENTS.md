@@ -27,15 +27,17 @@ The design in README.md sets a hard requirement. The code must work when any or 
 
 Run every command through `just`. Recipes run under bash, so they work from fish.
 
-| Command             | Use                                                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `just setup`        | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                           |
-| `just check`        | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, and the logic tests. It must pass before every commit. |
-| `just fix`          | Apply ruff autofixes and formatting.                                                                                        |
-| `just test`         | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                   |
-| `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash.                                                     |
-| `just backup`       | Copy the device file system into an age-encrypted archive in `backups/`.                                                    |
-| `just deploy`       | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                 |
+| Command             | Use                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just setup`        | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                           |
+| `just check`        | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit. |
+| `just fix`          | Apply ruff autofixes and formatting.                                                                                                        |
+| `just test`         | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                   |
+| `just test-host`    | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                    |
+| `just run [script]` | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                     |
+| `just set-clock`    | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                   |
+| `just backup`       | Copy the device file system into an age-encrypted archive in `backups/`.                                                                    |
+| `just deploy`       | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                 |
 
 ## Device safety rules
 
@@ -130,6 +132,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `Ds3231(route)`, with `read_time()`, `set_time(datetime_tuple)`, `temperature_celsius()`, `restore_system_clock()`, `save_system_clock()`, and `set_32khz_output(enabled)`.
 - `read_time()` returns a `time.localtime()` tuple, or None while the oscillator stop flag, which the chip sets whenever its oscillator stops, is set. `set_time()` writes all seven time registers in one transfer and clears the flag. Never call the driver's `set_time()`, which writes them one at a time.
 - Call `save_system_clock()` only after `ntptime` has set the Presto's clock. Until then it holds 2021-01-01 from power-up, and saving that overwrites a good time. Keep the DS3231 on UTC.
+- A write that lands on one of the chip's own ticks leaves that tick in place, so the clock ends up a second ahead. The datasheet leaves this out, and the real chip did it on 2026-12-14. `host/set_clock.py` writes twice to avoid it. Run `just set-clock` only when syn asks, because it replaces the DS3231's time.
 
 `miasma.sensors.lsm6dsox`, through micropython-lib's `lsm6dsox`:
 
@@ -147,6 +150,11 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `Lis3mdl(route, address=LIS3MDL_ADDRESS, range_gauss=DEFAULT_FIELD_RANGE_GAUSS)`, with the attributes `address` and `range_gauss`, and the methods `read()`, `sleep()`, and `wake()`.
 - Construction and `wake()` block for about 14 ms. `read()` returns at once when a sample has arrived since the last read, and otherwise blocks for the next one, for at most `SAMPLE_PERIOD_MS`. It raises `SensorReadError` while the chip sleeps, when no sample arrives within `SAMPLE_TIMEOUT_MS`, and once the chip has lost its settings, until `wake()` writes them again.
 - Call only the driver's constructor, which also starts the chip converting. Its `magnetic` reads from `0x28` without the auto-increment bit that the datasheet asks for, which the real chip tolerates, its rate names above 80 Hz are mirrored, and its `data_rate` and `operation_mode` getters raise `IndexError` on settings the chip uses. Set bit 7 of the register address for every multibyte transfer.
+
+## Host scripts
+
+- `host/` holds Python that runs on the computer, under the CPython in `.venv`, never on the Presto. `just typecheck` checks it against CPython through `host/pyrightconfig.json`, and `just test-host` runs its `unittest` tests.
+- Keep host code out of `src/`, `tools/`, and `tests/`, which the gate type-checks and compiles as MicroPython, and keep device code out of `host/`. ruff lets `host/` import `typing` at module level.
 
 ## Type stubs
 

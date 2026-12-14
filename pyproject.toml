@@ -111,3 +111,5 @@ banned-module-level-imports = ["__future__", "abc", "enum", "types", "typing", "
 # The environment self-test imports modules only so the type checker resolves them, and groups
 # them by stub source, so import sorting would scramble its section comments.
 "tests/typecheck_environment.py" = ["E402", "F401", "I001"]
+# host/ runs on the computer under CPython, which has the typing module that the Presto lacks.
+"host/**" = ["TID253"]

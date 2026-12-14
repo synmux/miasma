@@ -47,8 +47,8 @@ stubs:
 
 # ─── Quality gate ────────────────────────────────────────────────────────────
 
-# Run every check: lint, format, type check, MicroPython compile and logic tests
-check: lint typecheck compile test
+# Run every check: lint, format, type check, MicroPython compile, and the logic tests for the device and the host
+check: lint typecheck compile test test-host
 
 # Lint and check formatting with ruff
 lint:
@@ -60,9 +60,10 @@ fix:
     uv run --frozen ruff check --fix
     uv run --frozen ruff format
 
-# Type check against the MicroPython and Presto stubs with basedpyright
+# Type check src/, tools/ and tests/ against the MicroPython and Presto stubs, and host/ against CPython
 typecheck:
     uv run --frozen basedpyright
+    uv run --frozen basedpyright --project host
 
 # Compile every device-side file with mpy-cross to catch syntax MicroPython rejects
 compile:
@@ -88,6 +89,10 @@ test:
     micropython -c "import sys; found = sys.implementation.version[:2]; assert found == (1, 29), 'MicroPython 1.29 expected, found %d.%d' % found"
     micropython tests/run_tests.py
 
+# Run the tests for host/, the scripts that run on this computer, under the CPython in .venv
+test-host:
+    uv run --frozen python -m unittest discover --start-directory host --top-level-directory host
+
 # ─── Device ──────────────────────────────────────────────────────────────────
 
 # List the serial devices mpremote can see
@@ -105,6 +110,11 @@ ls path="/":
 # Run a script with src/ mounted at /remote. Writes nothing to flash.
 run script="src/main.py":
     {{ mpremote }} mount src run {{ script }}
+
+# Set the DS3231 to this computer's clock, in UTC, then reset the Presto. Writes the clock chip, not flash.
+set-clock:
+    uv run --frozen python host/set_clock.py --port "{{ presto_port }}" --source src
+    {{ mpremote }} reset
 
 # Copy the Presto's whole filesystem, secrets.py included, into backups/, compress, and encrypt
 backup:
