@@ -1,4 +1,4 @@
-"""Tests for miasma.sensors.bme690, against a model of the BME690 behind multiplexer channel 0."""
+"""Tests for miasma.sensors.bme690, against a model of the BME690 behind the PCA9548."""
 
 from assertions import expect_error
 from fake_bme690 import FakeBme690

@@ -19,15 +19,15 @@ if TYPE_CHECKING:
 PCA9548_ADDRESS = const(0x70)
 CHANNEL_COUNT = const(8)
 
-# Provisional channel map, in bill-of-materials order. Nobody has wired the multiplexer yet.
-# TODO: confirm each channel once the boards are wired, and keep this the only place the numbers live.
-BME690_CHANNEL = const(0)
-ICP10125_CHANNEL = const(1)
-AS7343_CHANNEL = const(2)
-SCD41_CHANNEL = const(3)
+# The channel map, as wired. A scan of each channel on 2026-12-14 found each board where this says. This is the only
+# place the numbers live, so change them here when the wiring changes.
+ICP10125_CHANNEL = const(0)
+BME690_CHANNEL = const(1)
+SCD41_CHANNEL = const(2)
+IMU_CHANNEL = const(3)
 PMSA003I_CHANNEL = const(4)
-DS3231_CHANNEL = const(5)
-IMU_CHANNEL = const(6)
+AS7343_CHANNEL = const(5)
+DS3231_CHANNEL = const(6)
 AS3935_CHANNEL = const(7)
 
 ALL_CHANNELS_CLOSED = const(0)

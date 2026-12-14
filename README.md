@@ -263,18 +263,18 @@ Pimoroni's breakout drivers accept a hardware `machine.I2C` and reject a `SoftI2
 
 `miasma.multiplexer` drives the PCA9548 and holds the channel map.
 
-| Name                                         | Kind      | Meaning                                                                                                                                     |
-| -------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PCA9548_ADDRESS`                            | constant  | `0x70`                                                                                                                                      |
-| `CHANNEL_COUNT`                              | constant  | `8`                                                                                                                                         |
-| `BME690_CHANNEL` to `AS3935_CHANNEL`         | constant  | The provisional channel map, 0 to 7 in bill-of-materials order. Nobody has wired the boards yet, so this module is the one place to change. |
-| `Multiplexer(i2c, address=PCA9548_ADDRESS)`  | class     | Closes every channel on construction because the PCA9548 keeps its mask across a soft reset.                                                |
-| `Multiplexer.present`                        | attribute | False when nothing answered at `address`. `select()` and `close_all()` then do nothing, so a board wired straight to the hub still works.   |
-| `Multiplexer.select(channel)`                | method    | Opens one channel, closes the rest, and reads the mask back. Raises `OSError` if the mask does not stick, and `ValueError` outside 0 to 7.  |
-| `Multiplexer.close_all()`                    | method    | Closes every channel.                                                                                                                       |
-| `Route(i2c, multiplexer=None, channel=None)` | class     | How to reach one board. Pass both a multiplexer and a channel for a board behind the PCA9548, or neither for a board on the hub.            |
-| `Route.select()`                             | method    | Opens the board's channel. The wrappers call it before every access.                                                                        |
-| `Route.i2c`                                  | attribute | The shared bus.                                                                                                                             |
+| Name                                         | Kind      | Meaning                                                                                                                                                                                                             |
+| -------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PCA9548_ADDRESS`                            | constant  | `0x70`                                                                                                                                                                                                              |
+| `CHANNEL_COUNT`                              | constant  | `8`                                                                                                                                                                                                                 |
+| `BME690_CHANNEL` to `AS3935_CHANNEL`         | constant  | The channel map as wired: ICP-10125 on 0, BME690 on 1, SCD-41 on 2, the 9-DoF board on 3, PMSA003I on 4, AS7343 on 5, DS3231 on 6, and AS3935 on 7. This module is the one place to change when the wiring changes. |
+| `Multiplexer(i2c, address=PCA9548_ADDRESS)`  | class     | Closes every channel on construction because the PCA9548 keeps its mask across a soft reset.                                                                                                                        |
+| `Multiplexer.present`                        | attribute | False when nothing answered at `address`. `select()` and `close_all()` then do nothing, so a board wired straight to the hub still works.                                                                           |
+| `Multiplexer.select(channel)`                | method    | Opens one channel, closes the rest, and reads the mask back. Raises `OSError` if the mask does not stick, and `ValueError` outside 0 to 7.                                                                          |
+| `Multiplexer.close_all()`                    | method    | Closes every channel.                                                                                                                                                                                               |
+| `Route(i2c, multiplexer=None, channel=None)` | class     | How to reach one board. Pass both a multiplexer and a channel for a board behind the PCA9548, or neither for a board on the hub.                                                                                    |
+| `Route.select()`                             | method    | Opens the board's channel. The wrappers call it before every access.                                                                                                                                                |
+| `Route.i2c`                                  | attribute | The shared bus.                                                                                                                                                                                                     |
 
 ### Errors
 

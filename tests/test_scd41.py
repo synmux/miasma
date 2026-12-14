@@ -1,4 +1,4 @@
-"""Tests for miasma.sensors.scd41, against a model of the SCD-41 behind multiplexer channel 3."""
+"""Tests for miasma.sensors.scd41, against a model of the SCD-41 behind the PCA9548."""
 
 from assertions import expect_error
 from fake_clock import advance

@@ -1,4 +1,4 @@
-"""Tests for miasma.sensors.icp10125, against a model of the ICP-10125 behind multiplexer channel 1."""
+"""Tests for miasma.sensors.icp10125, against a model of the ICP-10125 behind the PCA9548."""
 
 from assertions import expect_error
 from fake_i2c import FakeI2C, FakeMultiplexer

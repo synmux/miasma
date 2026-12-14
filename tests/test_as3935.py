@@ -1,4 +1,4 @@
-"""Tests for miasma.sensors.as3935, running DFRobot's real driver against a model of the AS3935 on channel 7."""
+"""Tests for miasma.sensors.as3935, running DFRobot's real driver against a model of the AS3935 behind the PCA9548."""
 
 import time
 

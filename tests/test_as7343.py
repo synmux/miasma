@@ -1,4 +1,4 @@
-"""Tests for miasma.sensors.as7343, against a register-level model of the AS7343 behind multiplexer channel 2."""
+"""Tests for miasma.sensors.as7343, against a register-level model of the AS7343 behind the PCA9548."""
 
 import time
 
