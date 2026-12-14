@@ -51,6 +51,7 @@ Qw/ST Pad (I2C Game Controller) - The Pi Hut,https://thepihut.com/products/qw-st
 "Adafruit Monochrome 0.91"" 128x32 I2C OLED Display - The Pi Hut",https://thepihut.com/products/adafruit-monochrome-0-91-128x32-i2c-oled-display?variant=31257707151422
 Adafruit LSM6DSOX + LIS3MDL - Precision 9 DoF IMU (STEMMA QT / Qwiic) - The Pi Hut,https://thepihut.com/products/adafruit-lsm6dsox-lis3mdl-precision-9-dof-imu?variant=31618642182206
 Adafruit MAX17048 LiPoly / LiIon Fuel Gauge and Battery Monitor - STEMMA JST PH & QT / Qwiic - Pimoroni,https://shop.pimoroni.com/products/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor-stemma-jst-ph-qt-qwiic?variant=40263977467987
+LiPo Amigo Pro - Pimoroni,https://shop.pimoroni.com/products/lipo-amigo?variant=39779302506579
 ```
 
 ### Block Diagram
@@ -72,7 +73,10 @@ flowchart LR
     n3 --- n5["BME690"] & n6["ICP-10125"] & n7["AS7343"] & n8["SCD-41"] & n9["PMSA003I"] & n10["DS3231"] & n22["LSM6DSOX + LIS3MDL"]
     n3 -- Qw/ST to Gravity --- n11["AS3935"]
     n10 --- n14["CR1220 3V battery"]
-    n21 -- JST-PH --- n23["2000mAh LiPo battery"]
+    n23["2000mAh LiPo battery"] -- JST-PH --- n21
+    n21 -- JST-PH --- n24["LiPo Amigo Pro (charger and power button)"]
+    n25["USB-C power"] --- n24
+    n24 -- power --- n2
     n2 -- I2S --- n15["SPH0645LM4H"]
     n2 -- SD --- n17["Onboard µSD"]
     n2 -- MQTT --- n18["Remote reporting and analysis"]

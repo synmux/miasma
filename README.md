@@ -114,6 +114,10 @@ The Qw/ST Pad, the OLED, and the MAX17048 sit on a passive I2C hub ahead of the 
 
 `I2C.scan()` checks only addresses `0x08` to `0x77`, so it never finds the lightning sensor. To tell whether the AS3935 is present, read one of its registers.
 
+### Power
+
+The LiPo battery plugs into one of the MAX17048's two JST-PH ports. The other port feeds a Pimoroni LiPo Amigo Pro, which charges the battery and powers the Presto. A USB-C cable into the LiPo Amigo Pro charges the battery and runs the device, and the Amigo's button switches the power. The fuel gauge sits between the battery and the charger, so it reads the cell while the battery charges and while it runs the Presto. No software controls the charger or the power button.
+
 ## Project layout
 
 ```plaintext
