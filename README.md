@@ -36,7 +36,7 @@ The software must keep working when any or all of the sensors, and the PCA9548 I
 | [CR1220 3V Lithium Coin Cell Battery](https://thepihut.com/products/cr1220-12mm-diameter-3v-lithium-coin-cell-battery?variant=27740417809) | backup battery for the DS3231 |
 | [Monochrome 0.91" 128x32 I2C OLED Display - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-monochrome-0-91-128x32-i2c-oled-display?variant=31257707151422) | battery status display |
 | [Adafruit MAX17048 LiPoly / LiIon Fuel Gauge and Battery Monitor](https://shop.pimoroni.com/products/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor-stemma-jst-ph-qt-qwiic?variant=40263977467987) | battery fuel gauge |
-| [LiPo Amigo Pro](https://shop.pimoroni.com/products/lipo-amigo?variant=39779302506579) | battery charger and power button |
+| [LiPo Amigo Pro](https://shop.pimoroni.com/products/lipo-amigo?variant=39779302539347) | battery charger and power button |
 | [2000mAh 3.7V LiPo Battery - JST-PH Connector](https://thepihut.com/products/2000mah-3-7v-lipo-battery?variant=42143258050755) | battery |
 | [Qwiic to Gravity Cable - JST-SH to JST-PH (200mm, 28 AWG)](https://thepihut.com/products/qwiic-to-gravity-cable-jst-sh-to-jst-ph-200mm-28-awg?variant=54814425383297) | connects the lightning sensor to the multiplexer |
 | [STEMMA QT/Qwiic JST-SH 4-Pin Cable (200mm)](https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable-200mm-long?variant=31257708855358) | I2C cables |
@@ -78,6 +78,16 @@ The LiPo battery plugs into one of the MAX17048's two JST-PH ports, which Adafru
 A USB-C cable into the LiPo Amigo Pro charges the battery, at 200 mA by default or up to 500 mA with the board's FAST CHARGE pads bridged. The DEVICE connector draws its current from the battery, so it powers the Presto only while a battery is plugged in. The Amigo's button switches the DEVICE output on and off, and the battery keeps charging while the output is off. No software controls the charger or the button.
 
 The MAX17048 takes its power from the battery, and not from the STEMMA QT connector, according to [Adafruit's pinout guide](https://learn.adafruit.com/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor/pinouts). It answers on I2C whenever a charged battery is plugged in, whatever powers the Presto at the time. It goes silent only when no battery is connected or the battery is too low.
+
+#### Charge current
+
+The charger has to supply the Presto as well as the battery. The LiPo Amigo Pro schematic, linked from [Pimoroni's product page](https://shop.pimoroni.com/products/lipo-amigo?variant=39779302539347), labels the DEVICE output "3-4.2V from battery". The MCP73831 charger therefore feeds the battery and the Presto through the same pin. Microchip's application note [AN1149](https://ww1.microchip.com/downloads/en/AppNotes/01149c.pdf) warns against this arrangement for two reasons. The charger's current limit covers the load and the battery together, and the charge may never finish because the load keeps the current above the charger's cut-off.
+
+The Presto alone may need all of the default 200 mA. [Elektronik-Kompendium](https://www.elektronik-kompendium.de/sites/raspberry-pi/3005051.htm) measured one at 225 mA on average and 255 mA at peak, from USB at 5.25 V. Nobody has measured Miasma's own build yet, and the sensors draw more on top. The [PMSA003I's](https://www.adafruit.com/product/4632) fan draws up to 100 mA at 5 V, which Adafruit's board boosts from the 3.3 V bus. The [SCD-41](https://sensirion.com/media/documents/48C4B7FB/64C134E7/Sensirion_SCD4x_Datasheet.pdf) averages 15 mA in its default mode, with peaks of 175 mA. If the load outruns the charger, the battery drains even with USB-C plugged in, and the Presto shuts down when the battery's own protection cuts out at about 3 V.
+
+Bridging the FAST CHARGE pads raises the limit to 500 mA. Pimoroni allows the faster rate only with a protected battery, and the 2000 mAh battery from The Pi Hut has its own protection. The termination problem remains, and the MCP73831 [reduces its current when the chip gets hot](https://ww1.microchip.com/downloads/en/DeviceDoc/MCP73831-Family-Data-Sheet-DS20001984H.pdf), so the real figure can fall short of 500 mA. Software can also cut the load. It can dim the backlight, keep the ambient LEDs off, and run the SCD-41 in its low-power periodic mode, which averages 3.2 mA. The PMSA003I's fan stops only when its SET pin goes low, and no Presto pin is free to drive it.
+
+TODO: measure the assembled build's draw before and after bridging FAST CHARGE. A USB-C power meter goes between the supply and the LiPo Amigo Pro. The MAX17048 gives a second check. Its `CRATE` register reports the charge rate in percent per hour, and on the 2000 mAh battery each 1% per hour is roughly 20 mA. A negative rate with USB-C plugged in means the load is outrunning the charger.
 
 ### I2C addresses
 
