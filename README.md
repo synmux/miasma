@@ -12,7 +12,7 @@ The barometer shows too little, too. Its pressure reading is correct but impreci
 
 ## Design
 
-Miasma replaces the barometer with a [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161) and a set of sensors. The Presto is built around the [Raspberry Pi RP2350 microcontroller](https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf) and has a square 4-inch touchscreen of 480×480 pixels. A [Qw/ST Pad](https://thepihut.com/products/qw-st-pad-i2c-game-controller) adds physical controls. The design also calls for an 8 Ω mono speaker, which the bill of materials does not list yet.
+Miasma replaces the barometer with a [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161) and a set of sensors. The Presto is built around the [Raspberry Pi RP2350 microcontroller](https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf) and has a square 4-inch touchscreen of 480×480 pixels. A [Qw/ST Pad](https://thepihut.com/products/qw-st-pad-i2c-game-controller) adds physical controls. The design also calls for an 8 Ω mono speaker. The bill of materials does not list one yet, and "Microphone and speaker" explains why connecting it needs more hardware.
 
 The software must keep working when any or all of the sensors, and the PCA9548 I2C multiplexer, are missing. The development Presto has none of them attached, so the code must treat every part as optional.
 
@@ -30,7 +30,7 @@ The software must keep working when any or all of the sensors, and the PCA9548 I
 | [Adafruit PMSA003I Air Quality Breakout - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-pmsa003i-air-quality-breakout-stemma-qt-qwiic?variant=42951823458499) | particulate matter |
 | [Adafruit AS7343 14-Channel Light / Colour Sensor Breakout](https://thepihut.com/products/adafruit-as7343-14-channel-light-colour-sensor-breakout?variant=55437755875713) | spectral light |
 | [Gravity: Lightning Distance Sensor](https://thepihut.com/products/gravity-lightning-distance-sensor?variant=42071740973251) | lightning distance and energy |
-| [Adafruit I2S MEMS Microphone Breakout - SPH0645LM4H](https://thepihut.com/products/adafruit-i2s-mems-microphone-breakout-sph0645lm4h?variant=31955951377) | sound |
+| [Adafruit I2S MEMS Microphone Breakout - SPH0645LM4H](https://thepihut.com/products/adafruit-i2s-mems-microphone-breakout-sph0645lm4h?variant=31955951377) | sound; not connected, see "Microphone and speaker" |
 | [Adafruit LSM6DSOX + LIS3MDL - Precision 9 DoF IMU (STEMMA QT / Qwiic)](https://thepihut.com/products/adafruit-lsm6dsox-lis3mdl-precision-9-dof-imu?variant=31618642182206) | acceleration, rotation, and magnetic field |
 | [Adafruit DS3231 Precision RTC - STEMMA QT](https://thepihut.com/products/adafruit-ds3231-precision-rtc-stemma-qt?variant=40339115114691) | real-time clock |
 | [CR1220 3V Lithium Coin Cell Battery](https://thepihut.com/products/cr1220-12mm-diameter-3v-lithium-coin-cell-battery?variant=27740417809) | backup battery for the DS3231 |
@@ -66,7 +66,7 @@ flowchart LR
     n21 -- JST-PH --- n24["LiPo Amigo Pro (charger and power button)"]
     n25["USB-C power"] --- n24
     n24 -- JST-PH --- n2
-    n2 -- I2S --- n15["SPH0645LM4H"]
+    n15["SPH0645LM4H (not connected)"]
     n2 -- SD --- n17["Onboard µSD"]
     n2 -- MQTT --- n18["Remote reporting and analysis"]
 ```
@@ -110,6 +110,20 @@ The Qw/ST Pad, the OLED, and the MAX17048 sit on the 5-port passive hub ahead of
 | `0x76` | BME690; `0x77` is the alternative |
 
 `I2C.scan()` checks only addresses `0x08` to `0x77`, so it never finds the lightning sensor. To tell whether the AS3935 is present, read one of its registers.
+
+### Microphone and speaker
+
+Neither the SPH0645LM4H microphone nor the 8 Ω speaker is connected because the Presto has no free pins for them. The [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf) assigns every RP2350 pin to the display, the wireless module, the touch panel, the ambient LEDs, the microSD slot, the piezo, or the Qw/ST port. GPIO 0 is the one exception, and [forum users](https://forums.pimoroni.com/t/pimoroni-presto-feedback/26951) found that it reaches only a bare test pad. Pimoroni [confirmed](https://forums.pimoroni.com/t/pimeroni-presto-debug/26824) that the other test pads carry the SWD debug pins, the wireless module's GPIO pins, and the end of the LED chain. None of them gives the three dedicated pins that an I2S microphone needs. The piezo on GPIO 43 still plays tones, as [Pimoroni's buzzer example](https://github.com/pimoroni/presto/blob/main/examples/buzzer.py) shows.
+
+Every hub port and every multiplexer channel is in use, so a new I2C board has to chain from a board with a second STEMMA QT connector, such as the PMSA003I. The new board then shares that board's multiplexer channel, and its address must stay unique, as "I2C addresses" explains. Any of three routes can measure sound over I2C, and the choice is still open.
+
+1. An analogue sound level meter, read by an I2C analogue-to-digital converter (ADC). DFRobot's [Gravity: Analog Sound Level Meter](https://thepihut.com/products/gravity-analog-sound-level-meter) (SEN0232) measures 30 to 130 dBA to within 1.5 dB, and its output voltage multiplied by 50 gives dBA without calibration. It draws 22 mA at 3.3 V. Adafruit's [ADS1115 ADC](https://www.adafruit.com/product/1085) has STEMMA QT connectors and an address from `0x48` to `0x4B`, and [robert-hh/ads1x15](https://github.com/robert-hh/ads1x15) is an MIT-licensed MicroPython driver for it. Pimoroni's [IO Expander](https://shop.pimoroni.com/products/io-expander) at `0x18` also has an ADC, and the firmware already includes its driver, `breakout_ioexpander`. It has a 5-pin header in place of a Qw/ST connector, so it needs an adapter cable. Its spare pins could also drive the PMSA003I's SET pin, which sleeps the fan.
+2. A self-contained I2C sound level meter. PCB Artists' [I2C Decibel Sound Level Meter Module](https://pcbartists.com/product/i2c-decibel-sound-level-meter-module/) has its own MEMS microphone and reports A-weighted decibels at `0x48`, to within 2 dB for the Regular version. It has [MicroPython example code](https://pcbartists.com/product-documentation/pi-pico-sound-level-sensor/) and runs from 3.3 V. Its connector is a 0.1-inch header or a JST-XH socket, so it needs an adapter cable too.
+3. A small co-processor. A microcontroller board with a STEMMA QT port, such as Adafruit's [QT Py RP2040](https://www.adafruit.com/product/4900), reads the SPH0645LM4H over I2S, works out the sound level, and answers on I2C as a target device. MicroPython 1.29 supports `machine.I2CTarget` on its rp2 port, which covers the RP2040. The same board could drive the speaker through an I2S amplifier. In exchange, it adds a second firmware to maintain, and someone has to calibrate the sound level by hand.
+
+The first two routes report a sound level and no audio. Only the third keeps the microphone that the bill of materials lists.
+
+The microSD slot holds the only Presto pins that could be freed, GPIO 34 to 39, and a microSD breakout adapter could reach them. That route gives up the card. MicroPython 1.29's I2S driver also never sets the PIO pin window that the RP2350B needs for GPIO 32 and above, so the route may need a firmware change. That point comes from reading the source, and nobody has tested it.
 
 ## Quick start
 
@@ -166,7 +180,7 @@ Six parts from the bill of materials already have drivers in the firmware, so th
 | Adafruit SPH0645LM4H | sound | `machine.I2S` | [MicroPython's `machine.I2S` reference](https://docs.micropython.org/en/latest/library/machine.I2S.html) and [Mike Teachman's I2S examples](https://github.com/miketeachman/micropython-i2s-examples) | full signatures |
 | Qw/ST Pad | button presses | `qwstpad` | [pimoroni/qwstpad-micropython](https://github.com/pimoroni/qwstpad-micropython) | real source |
 
-The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides.
+The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
 The other seven parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
 
