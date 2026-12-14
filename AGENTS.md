@@ -58,7 +58,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Four more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
 - Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.
 - Logic tests live in `tests/test_*.py` and run on the MicroPython 1.29 Unix port through `tests/run_tests.py`. Write the test first and watch it fail. `tests/fake_i2c.py` fakes the bus, the PCA9548, and boards at register level, and `tests/fakes/` holds stand-ins for firmware modules, which shadow the built-ins on the Unix port. Keep logic separate from hardware access so that it can be tested.
-- Model each chip in `tests/fake_<chip>.py` from its datasheet, and fake each firmware driver in `tests/fakes/` from its pimoroni-pico v1.29.0 binding, argument conversions included. `tests/fakes/time.py` is a clock that moves only when code sleeps or a test calls `fake_clock.advance()`. `missing_module.call_without_module()` makes a driver unimportable.
+- Model each chip in `tests/fake_<chip>.py` from its datasheet, and fake each firmware driver in `tests/fakes/` from its pimoroni-pico v1.29.0 binding, argument conversions included. `tests/fakes/time.py` is a clock that moves only when code sleeps or a test calls `fake_clock.advance()`. `missing_module.call_without_module()` makes a driver unimportable. `assertions.expect_error()` checks for an exception, and `tests/fakes/c_binding.py` holds the C argument conversions that fake bindings share.
 - `raise ... from error` prints a warning on MicroPython, which lacks exception chaining. Use `from None` and put the original error in the new message.
 
 ## Sensor modules
@@ -89,6 +89,13 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `ambient_pressure_hpa(pressure_pa) -> int`, and `Scd41Reading` with `co2_ppm`, `temperature_celsius`, and `relative_humidity_percent`.
 - `Scd41(route)`, with `start_periodic()`, `start_low_power_periodic()`, `stop_periodic()`, `start_single_shot()`, `ready()`, `read()`, `sleep()`, `wake()`, `set_ambient_pressure(pressure_pa)`, `set_altitude(altitude_m)`, `set_temperature_offset(offset_celsius)`, `temperature_offset()`, `set_automatic_self_calibration(enabled)`, `automatic_self_calibration()`, and `force_recalibration(target_co2_ppm)`.
 - `ready()` and `read()` never block. `ready()` discards the first single shot after construction or `wake()` and starts another. The driver's constructor reloads the saved settings, so send settings again after construction and after `wake()`.
+
+`miasma.sensors.icp10125`, through the firmware's `breakout_icp10125`:
+
+- Constants: `ICP10125_ADDRESS`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, and `MEASUREMENT_MODES`.
+- `Icp10125Reading` with `pressure_pa` and `temperature_celsius`, and `Icp10125(route, mode=NORMAL)` with the `mode` property, `set_mode(mode)`, and `read()`.
+- `read()` blocks for 2 ms to 95 ms. The sensor idles between measurements, so it has no `sleep()` or `wake()`.
+- The firmware driver decodes pressure from the wrong bytes and reads high by up to about 4.7 hPa. Do not trust its pressure to better than that until the driver is fixed.
 
 ## Type stubs
 

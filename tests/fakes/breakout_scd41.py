@@ -6,16 +6,11 @@ binding, the constructor stops periodic measurement and reinitialises, and `stop
 the C conversions: `mp_obj_get_int` refuses a float, and automatic self-calibration is on only for `True` itself.
 """
 
+from c_binding import as_c_int
+
 SCD41_ADDRESS = 0x62
 FAIL_MESSAGE = "SCD41: Error."
 READ_FAIL_MESSAGE = "SCD41: Reading failed."
-
-
-def as_c_int(value) -> int:
-    """Convert `value` as `mp_obj_get_int` does, which accepts integers and booleans and refuses floats."""
-    if not isinstance(value, int):
-        raise TypeError(f"can't convert {type(value).__name__} to int")
-    return value
 
 
 class BreakoutSCD41:

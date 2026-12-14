@@ -193,6 +193,8 @@ Six parts from the bill of materials already have drivers in the firmware, so th
 | Adafruit SPH0645LM4H | sound                                | `machine.I2S`       | [MicroPython's `machine.I2S` reference](https://docs.micropython.org/en/latest/library/machine.I2S.html) and [Mike Teachman's I2S examples](https://github.com/miketeachman/micropython-i2s-examples) | full signatures |
 | Qw/ST Pad            | button presses                       | `qwstpad`           | [pimoroni/qwstpad-micropython](https://github.com/pimoroni/qwstpad-micropython)                                                                                                                       | real source     |
 
+The firmware's `breakout_icp10125` decodes pressure from the wrong bytes, so it reads high by up to about 4.7 hPa. "ICP-10125" under "Sensor modules" has the details.
+
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
 The other five parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
@@ -337,6 +339,37 @@ Settings live in the sensor's RAM. A power cycle loses them, and so does buildin
 
 Automatic self-calibration does not run while the sensor sleeps between shots. In idle single-shot use, Sensirion tunes it for one shot every 5 minutes. A sensor that sleeps between shots needs `force_recalibration()` from time to time. Run periodic measurement for at least 3 minutes in steady air with a known CO2 level, call `stop_periodic()`, and then call `force_recalibration()`.
 
+### ICP-10125
+
+`miasma.sensors.icp10125` wraps the firmware's `breakout_icp10125` driver for the TDK InvenSense ICP-10125 at `0x63`. The driver reads the sensor's factory calibration constants and returns pascals and °C, so the wrapper converts nothing. It turns the driver's CRC status into `SensorReadError` and holds the measurement mode.
+
+| Name                                                  | Kind             | Meaning                                                                                                                             |
+| ----------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `ICP10125_ADDRESS`                                    | constant         | `0x63`                                                                                                                              |
+| `LOW_POWER`, `NORMAL`, `LOW_NOISE`, `ULTRA_LOW_NOISE` | constant         | The measurement modes, as the driver's command codes                                                                                |
+| `MEASUREMENT_MODES`                                   | constant         | All four modes, in that order                                                                                                       |
+| `Icp10125Reading`                                     | class            | `pressure_pa` and `temperature_celsius`                                                                                             |
+| `Icp10125(route, mode=NORMAL)`                        | class            | Soft-resets the sensor and reads its calibration constants. Raises `ValueError` for an unknown mode.                                |
+| `Icp10125.mode`, `Icp10125.set_mode(mode)`            | property, method | The mode that `read()` uses                                                                                                         |
+| `Icp10125.read()`                                     | method           | Measures once and returns an `Icp10125Reading`, blocking for the mode's conversion time. Raises `SensorReadError` on a CRC failure. |
+
+The modes trade conversion time and current against noise. These figures come from datasheet DS-000329, at one measurement a second:
+
+| Mode              | Conversion time | Current | Pressure noise |
+| ----------------- | --------------- | ------- | -------------- |
+| `LOW_POWER`       | 1.8 ms          | 1.3 µA  | 3.2 Pa RMS     |
+| `NORMAL`          | 6.3 ms          | 2.6 µA  | 1.6 Pa RMS     |
+| `LOW_NOISE`       | 23.8 ms         | 5.2 µA  | 0.8 Pa RMS     |
+| `ULTRA_LOW_NOISE` | 94.5 ms         | 10.4 µA | 0.4 Pa RMS     |
+
+The sensor wakes for each measurement and returns to idle at about 1 µA, so the wrapper has no `sleep()` or `wake()`.
+
+The driver ignores bus errors. A sensor that stops answering leaves the driver reading stale memory, which fails the CRC check, so a missing sensor also raises `SensorReadError` from `read()`.
+
+The firmware driver has a defect, in pimoroni-pico v1.29.0 and on main as of December 2026. The datasheet builds the raw pressure as `P_MMSB << 16 | P_MLSB << 8 | P_LMSB`. The driver drops `P_LMSB` and ORs `P_LLSB`, the noisiest byte, into bits 8 to 15. The pressure therefore reads high by up to about 4.7 hPa, by an amount that changes from one reading to the next.
+
+That error is several times the sensor's ±1 hPa absolute accuracy and swamps the noise of every mode. The temperature is unaffected. TODO: fix the decode in the firmware driver or replace it with a Python one, then remove this paragraph.
+
 ## Project layout
 
 ```plaintext
@@ -354,8 +387,9 @@ Automatic self-calibration does not run while the sensor sleeps between shots. I
 │   ├── fake_i2c.py            # a fake Qw/ST bus, multiplexer, and boards
 │   ├── fake_<chip>.py         # a model of one sensor chip, such as fake_scd41.py
 │   ├── fake_clock.py          # moves the fake clock
+│   ├── assertions.py          # expect_error, shared by the tests
 │   ├── missing_module.py      # hides a driver module, to test DriverMissingError
-│   ├── fakes/                 # stand-ins for firmware modules: machine, time, and the breakout drivers
+│   ├── fakes/                 # stand-ins for firmware modules (machine, time, the breakout drivers) and C conversions
 │   ├── test_*.py              # logic tests
 │   └── typecheck_environment.py   # self-test for the type-checking setup (see below)
 ├── tools/

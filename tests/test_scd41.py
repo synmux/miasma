@@ -1,5 +1,6 @@
 """Tests for miasma.sensors.scd41, against a model of the SCD-41 behind multiplexer channel 3."""
 
+from assertions import expect_error
 from fake_clock import advance
 from fake_i2c import FakeI2C, FakeMultiplexer
 from fake_scd41 import MEASURE_SINGLE_SHOT, POWER_DOWN, WAKE_UP, FakeScd41
@@ -22,14 +23,6 @@ def make_sensor() -> "tuple[FakeScd41, FakeI2C, Multiplexer, Scd41]":
     bus = FakeI2C(FakeMultiplexer(), chip)
     multiplexer = Multiplexer(bus)
     return chip, bus, multiplexer, Scd41(Route(bus, multiplexer, SCD41_CHANNEL))
-
-
-def expect_error(error_type, operation) -> Exception:
-    try:
-        operation()
-    except error_type as error:
-        return error
-    raise AssertionError(f"expected {error_type.__name__}")
 
 
 def finish_a_kept_single_shot(chip: FakeScd41, sensor: Scd41):
