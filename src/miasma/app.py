@@ -30,11 +30,18 @@ TOUCH_POLL_INTERVAL_MS = 20
 
 
 def draw_centred_png(display: "PicoGraphics", png: PNG, image_path: str, width: int, height: int) -> bool:
-    """Clear the screen and draw a PNG centred on it. Returns False, leaving a plain fill, if it cannot be read."""
+    """Clear the screen and draw a PNG centred on it. Returns False, leaving a plain fill, if it cannot be read.
+
+    The PNG is read into memory in binary mode first. pngdec's `open_file()` opens files in text mode, which works on
+    the Presto's flash but not over the `/remote` mount that `just run` uses: mpremote then decodes the PNG's bytes as
+    UTF-8 on the computer, fails, and leaves the Presto waiting for the read to finish.
+    """
     display.set_pen(display.create_pen(16, 24, 32))
     display.clear()
     try:
-        png.open_file(image_path)
+        with open(image_path, "rb") as image_file:
+            image_data = image_file.read()
+        png.open_RAM(image_data)
         png.decode((width - png.get_width()) // 2, (height - png.get_height()) // 2)
     except OSError as error:
         print(f"Miasma: could not draw {image_path}: {error}")

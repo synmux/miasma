@@ -864,14 +864,15 @@ Pimoroni publishes firmware on the [Presto releases page](https://github.com/pim
 
 ## Troubleshooting
 
-| Symptom                                                                                | Fix                                                                                                               |
-| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| mpremote reports `failed to access` the port, `(it may be in use by another program)`  | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry. |
-| mpremote reports `could not enter raw repl`                                            | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.         |
-| More than one serial device is connected                                               | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                           |
-| The editor accepts `import subprocess`                                                 | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright.                      |
-| The editor cannot resolve `machine` or `presto`                                        | `typings/` is missing. Run `just stubs`.                                                                          |
-| A recipe run straight after `just reset` or `just set-clock` fails to reach the Presto | The Presto is still reconnecting over USB after its reset. Wait a few seconds and retry.                          |
+| Symptom                                                                                | Fix                                                                                                                               |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| mpremote reports `failed to access` the port, `(it may be in use by another program)`  | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry.                 |
+| mpremote reports `could not enter raw repl`                                            | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.                         |
+| More than one serial device is connected                                               | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                                           |
+| The editor accepts `import subprocess`                                                 | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright.                                      |
+| The editor cannot resolve `machine` or `presto`                                        | `typings/` is missing. Run `just stubs`.                                                                                          |
+| A recipe run straight after `just reset` or `just set-clock` fails to reach the Presto | The Presto is still reconnecting over USB after its reset. Wait a few seconds and retry.                                          |
+| `just run` stops with `UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89`       | Code on the Presto opened a binary file in text mode over the `/remote` mount. Open it with `"rb"`, as `draw_centred_png()` does. |
 
 ## Licence
 
