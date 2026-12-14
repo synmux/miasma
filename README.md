@@ -34,7 +34,6 @@ The software must keep working when any or all of the sensors, and the PCA9548 I
 | [Adafruit LSM6DSOX + LIS3MDL - Precision 9 DoF IMU (STEMMA QT / Qwiic)](https://thepihut.com/products/adafruit-lsm6dsox-lis3mdl-precision-9-dof-imu?variant=31618642182206) | acceleration, rotation, and magnetic field |
 | [Adafruit DS3231 Precision RTC - STEMMA QT](https://thepihut.com/products/adafruit-ds3231-precision-rtc-stemma-qt?variant=40339115114691) | real-time clock |
 | [CR1220 3V Lithium Coin Cell Battery](https://thepihut.com/products/cr1220-12mm-diameter-3v-lithium-coin-cell-battery?variant=27740417809) | backup battery for the DS3231 |
-| [Monochrome 0.91" 128x32 I2C OLED Display - STEMMA QT / Qwiic](https://thepihut.com/products/adafruit-monochrome-0-91-128x32-i2c-oled-display?variant=31257707151422) | small status display, with no job yet |
 | [Qwiic to Gravity Cable - JST-SH to JST-PH (200mm, 28 AWG)](https://thepihut.com/products/qwiic-to-gravity-cable-jst-sh-to-jst-ph-200mm-28-awg?variant=54814425383297) | connects the lightning sensor to the multiplexer |
 | [STEMMA QT/Qwiic JST-SH 4-Pin Cable (200mm)](https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable-200mm-long?variant=31257708855358) | I2C cables |
 
@@ -55,7 +54,7 @@ id: 9a4b48e3-cdee-42a2-872b-2005096e26eb
 ---
 flowchart LR
     n2["Presto (RP2350)"] -- I2C --- n19["5-port passive hub"]
-    n19 --- n3["PCA9548"] & n16["Qw/ST Pad"] & n20["SSD1306 OLED"]
+    n19 --- n3["PCA9548"] & n16["Qw/ST Pad"]
     n3 --- n5["BME690"] & n6["ICP-10125"] & n7["AS7343"] & n8["SCD-41"] & n9["PMSA003I"] & n10["DS3231"] & n22["LSM6DSOX + LIS3MDL"]
     n3 -- Qw/ST to Gravity --- n11["AS3935"]
     n10 --- n14["CR1220 3V battery"]
@@ -79,7 +78,7 @@ The Presto's 2-pin JST-PH battery connector stays empty. The schematic joins it 
 
 ### I2C addresses
 
-The Qw/ST Pad and the OLED sit on the 5-port passive hub ahead of the PCA9548, and one hub port is free. The multiplexer's eight channels take the other eight boards, one each. A board ahead of the multiplexer answers whichever channel is selected, so its address must differ from every board behind it. This table shows that every part on the bill of materials has its own default address, so nothing clashes, and any two boards could also share a channel.
+The Qw/ST Pad sits on the 5-port passive hub ahead of the PCA9548, and two hub ports are free. The multiplexer's eight channels take the other eight boards, one each. A board ahead of the multiplexer answers whichever channel is selected, so its address must differ from every board behind it. This table shows that every part on the bill of materials has its own default address, so nothing clashes, and any two boards could also share a channel.
 
 | Address | Part |
 | --- | --- |
@@ -88,7 +87,6 @@ The Qw/ST Pad and the OLED sit on the 5-port passive hub ahead of the PCA9548, a
 | `0x1C` | LIS3MDL on the 9-DoF board; `0x1E` with its address pin pulled high |
 | `0x21` | Qw/ST Pad; `0x23`, `0x25`, and `0x27` are the alternatives |
 | `0x39` | AS7343 |
-| `0x3C` | SSD1306 OLED |
 | `0x62` | SCD-41 |
 | `0x63` | ICP-10125 |
 | `0x68` | DS3231 |
@@ -102,7 +100,7 @@ The Qw/ST Pad and the OLED sit on the 5-port passive hub ahead of the PCA9548, a
 
 Neither the SPH0645LM4H microphone nor the 8 Ω speaker is connected because the Presto has no free pins for them. The [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf) assigns every RP2350 pin to the display, the wireless module, the touch panel, the ambient LEDs, the microSD slot, the piezo, or the Qw/ST port. GPIO 0 is the one exception, and [forum users](https://forums.pimoroni.com/t/pimoroni-presto-feedback/26951) found that it reaches only a bare test pad. Pimoroni [confirmed](https://forums.pimoroni.com/t/pimeroni-presto-debug/26824) that the other test pads carry the SWD debug pins, the wireless module's GPIO pins, and the end of the LED chain. None of them gives the three dedicated pins that an I2S microphone needs. The piezo on GPIO 43 still plays tones, as [Pimoroni's buzzer example](https://github.com/pimoroni/presto/blob/main/examples/buzzer.py) shows.
 
-Every multiplexer channel is in use, but the hub has one free port, and a new I2C board there needs no channel selection. Its address must differ from every other board's, as "I2C addresses" explains. Any of three routes can measure sound over I2C, and the choice is still open.
+Every multiplexer channel is in use, but the hub has two free ports, and a new I2C board there needs no channel selection. Its address must differ from every other board's, as "I2C addresses" explains. Any of three routes can measure sound over I2C, and the choice is still open.
 
 1. An analogue sound level meter, read by an I2C analogue-to-digital converter (ADC). DFRobot's [Gravity: Analog Sound Level Meter](https://thepihut.com/products/gravity-analog-sound-level-meter) (SEN0232) measures 30 to 130 dBA to within 1.5 dB, and its output voltage multiplied by 50 gives dBA without calibration. It draws 22 mA at 3.3 V, and its three-wire analogue lead needs jumper wires to an ADC's header pins. Adafruit's [ADS1115 ADC](https://www.adafruit.com/product/1085) has STEMMA QT connectors and an address from `0x48` to `0x4B`, and [robert-hh/ads1x15](https://github.com/robert-hh/ads1x15) is an MIT-licensed MicroPython driver for it. Pimoroni's [IO Expander](https://shop.pimoroni.com/products/io-expander) at `0x18` also has an ADC, and the firmware already includes its driver, `breakout_ioexpander`. It has a 5-pin header in place of a Qw/ST connector, so it needs an adapter cable. Its spare pins could also drive the PMSA003I's SET pin, which puts the sensor to sleep.
 2. A self-contained I2C sound level meter. PCB Artists' [I2C Decibel Sound Level Meter Module](https://pcbartists.com/product/i2c-decibel-sound-level-meter-module/) has its own MEMS microphone and reports A-weighted decibels at `0x48`, to within 2 dB for the Regular version. It has [MicroPython example code](https://pcbartists.com/product-documentation/pi-pico-sound-level-sensor/) and runs from 3.3 V. Its connector is a 0.1-inch header or a JST-XH socket, so it needs an adapter cable too.
@@ -169,7 +167,7 @@ Six parts from the bill of materials already have drivers in the firmware, so th
 
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
-The other six parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
+The other five parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
 
 | Part | Measures | Driver | Install | Licence |
 | --- | --- | --- | --- | --- |
@@ -177,7 +175,6 @@ The other six parts need a driver on the device. `just mip` installs one into `/
 | Adafruit DS3231 | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231) | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py` | MIT |
 | Adafruit PCA9548 | I2C multiplexer | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py) | `just mip github:sparkfun/qwiic_tca9548a_py` | MIT |
 | Adafruit PMSA003I | particulate matter | None for MicroPython. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py) into `src/miasma/`. | not applicable | MIT |
-| Adafruit 0.91" 128x32 OLED, SSD1306 | nothing; it is a small display | micropython-lib's [`ssd1306`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/display/ssd1306) | `just mip ssd1306` | MIT |
 | Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox) | `just mip lsm6dsox` | MIT |
 | Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip | magnetic field | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived | `just mip github:jposada202020/MicroPython_LIS3MDL` | MIT |
 
@@ -188,8 +185,6 @@ Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the genera
 Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so a small helper in `src/miasma/` avoids that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it. Open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set the mask when the application starts.
 
 Adafruit's PMSA003I driver reads a 32-byte frame from I2C address `0x12` and checks the checksum in its last two bytes. It depends on CircuitPython's `adafruit_bus_device` and `digitalio`, so the port reads the frame with `machine.I2C.readfrom_into` instead.
-
-micropython-lib's `ssd1306` driver draws with MicroPython's `framebuf` module. Nobody has imported `framebuf` on the Presto yet, but the firmware source includes it. The rp2 port turns it on at its default feature level, and the Presto build leaves that level alone. Create the display with `SSD1306_I2C(128, 32, i2c)`, whose default address of `0x3C` matches this board.
 
 The 9-DoF board puts both chips on one bus, the LSM6DSOX at `0x6A` and the LIS3MDL at `0x1C`. The firmware's frozen `lsm6ds3` module is for the older LSM6DS3. It never reads the chip's identity register, so it raises no error when an LSM6DSOX answers instead. micropython-lib's `lsm6dsox` checks for the LSM6DSOX's identity value, `0x6C`, so use it for this board.
 

@@ -14,13 +14,12 @@ The design in README.md sets a hard requirement. The code must work when any or 
 
 "Design", "Bill of materials", "Block diagram", "Power", "I2C addresses", and "Microphone and speaker" in README.md describe the hardware. These facts shape the code.
 
-- The Presto's Qw/ST port feeds a 5-port passive hub. The PCA9548 (`0x70`), the Qw/ST Pad (`0x21`), and the OLED (`0x3C`) sit on the hub, which has one free port. They answer whatever channel is open, so they need no channel selection.
+- The Presto's Qw/ST port feeds a 5-port passive hub. The PCA9548 (`0x70`) and the Qw/ST Pad (`0x21`) sit on the hub, which has two free ports. A board on the hub answers whatever channel is open, so it needs no channel selection.
 - The other eight I2C boards sit behind the PCA9548, one per channel: the BME690, ICP-10125, AS7343, SCD-41, PMSA003I, DS3231, LSM6DSOX + LIS3MDL IMU, and AS3935. Nobody has fixed the channel numbers yet, so keep the mapping in one place. Select a board's channel before you construct its driver and before every access, and open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set it at start-up.
 - Every default address on the bill of materials is unique. Keep it that way when you add a part, and update the README table.
 - `I2C.scan()` cannot see the AS3935, whose addresses are `0x01` to `0x03`. Probe it by reading a register.
 - Every RP2350 pin already has a job. GPIO 40 and 41 carry the Qw/ST bus (I2C0), GPIO 43 drives the piezo, and GPIO 34 to 39 serve the microSD slot. GPIO 0 reaches only a bare test pad. Add hardware over I2C, never on Presto pins.
 - The SPH0645LM4H microphone and the 8 Ω speaker are not connected, so write no I2S code for them. The piezo on GPIO 43 is the only sound output. "Microphone and speaker" in README.md lists the I2C routes under consideration.
-- The OLED has had no job since the battery went. Ask syn before giving it one.
 - The Presto runs from its own USB-C port and has no battery, so a power cut stops everything. The DS3231 keeps time across it on its coin cell.
 - Every Qw/ST board shares the Presto's 3.3 V regulator, rated for 300 mA, with the RP2350, the wireless module, and the microSD card ("Power" in README.md). Treat that rail as a budget. The SCD-41's mode (`start()` or `start_low_power()`) and Wi-Fi change its load, and the PMSA003I runs until its SET pin goes low, which nothing drives yet. The backlight (`Presto.set_backlight()`) and the ambient LEDs (off unless `Presto(ambient_light=True)`) draw from the system rail instead.
 
@@ -54,7 +53,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - For type-only imports, define `TYPE_CHECKING = False` and import inside `if TYPE_CHECKING:`. Quote every annotation that names such an import, as in `value: "Optional[int]"`. MicroPython ignores annotations at run time, yet ruff's TC004 rule follows CPython, which evaluates them, and rejects the unquoted form. Never add `from __future__ import annotations`, which raises ImportError on the Presto.
 - Use `micropython.const()` for integer constants. ruff treats `const` as a builtin, along with the pointer types (`ptr8`, `ptr16`, `ptr32`, `uint`) of MicroPython's Viper code emitter, which compiles a decorated function to native machine code.
 - f-strings work. Positional-only parameters (`/`) do not, and `just compile` catches them.
-- Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Five more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
+- Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Four more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
 - Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.
 - No unit tests exist yet. TODO: add one with the first sensor logic, either on the MicroPython 1.29 Unix port or on the device. Keep logic separate from hardware access so that it can be tested.
 
