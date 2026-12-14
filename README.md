@@ -122,7 +122,7 @@ The Qw/ST Pad sits on the 5-port passive hub ahead of the PCA9548, and two hub p
 | `0x70`                    | PCA9548                                                              |
 | `0x76`                    | BME690; `0x77` is the alternative                                    |
 
-`I2C.scan()` checks only addresses `0x08` to `0x77`, so it never finds the lightning sensor. To tell whether the AS3935 is present, read one of its registers.
+`I2C.scan()` checks only addresses `0x08` to `0x77`, so it never finds the lightning sensor. To tell whether the AS3935 is present, write to it or read one of its registers, as the `As3935` wrapper does.
 
 ### Microphone and speaker
 
@@ -444,6 +444,78 @@ The chip has six analogue-to-digital converters, so its sensor multiplexer (SMUX
 Basic counts come from ams, and they do not change with the gain or the integration time. The irradiance estimate scales them by the datasheet's typical responsivity. ams measured that figure at 1024× gain and 27.8 ms, with 155 mW/m² of light near each channel's peak. Parts differ from it by about −25% to +35%. The real gain also differs from its nominal value by up to about 8%, so treat the estimate as rough. Calibrate each sensor against a reference if you need accurate figures.
 
 The datasheet says to discard saturated results. A reading counts as saturated when ASTATUS flags it or when a channel reaches `full_scale_count()`. Its `basic_counts` and `irradiance_mw_per_m2` are then `None`, and its raw counts remain. Lower the gain or the integration time and read again.
+
+### AS3935
+
+`miasma.sensors.as3935` reads the ScioSense AS3935 lightning sensor on DFRobot's Gravity SEN0290 board, through DFRobot's MicroPython driver. The board's switches set its address to `0x01`, `0x02`, or `0x03`. The wrapper reports lightning with its distance and energy. It also reports disturbers, the man-made pulses that the chip rejects as not lightning, and noise, and it can power the chip down.
+
+| Name                                                                                          | Kind     | Meaning                                                                                                                                          |
+| --------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AS3935_ADDRESS`, `AS3935_ADDRESSES`                                                          | constant | `0x03`, the address in DFRobot's examples, and the three addresses the switches allow                                                            |
+| `INTERRUPT_LIGHTNING`, `INTERRUPT_DISTURBER`, `INTERRUPT_NOISE_TOO_HIGH`                      | constant | `0x08`, `0x04`, and `0x01`, the event codes the datasheet describes                                                                              |
+| `STORM_OVERHEAD_CODE`, `OUT_OF_RANGE_CODE`, `NO_ESTIMATE_CODE`                                | constant | `0x01`, `0x3F`, and `0x00`, the distance codes that are not kilometres                                                                           |
+| `POLL_INTERVAL_MS`                                                                            | constant | `500`, the longest gap between polls                                                                                                             |
+| `DEFAULT_TUNING_CAPACITANCE_PF`, `MAX_TUNING_CAPACITANCE_PF`, `TUNING_CAPACITANCE_STEP_PF`    | constant | `96`, `120`, and `8`                                                                                                                             |
+| `MAX_NOISE_FLOOR`, `MAX_WATCHDOG_THRESHOLD`, `MAX_SPIKE_REJECTION`, `MINIMUM_STRIKE_SETTINGS` | constant | `7`, `15`, `15`, and `(1, 5, 9, 16)`                                                                                                             |
+| `LCO_STARTUP_MS`, `CALIBRATION_DISPLAY_MS`, `CALIBRATION_TIMEOUT_MS`, `CALIBRATION_POLL_MS`   | constant | `2`, `2`, `20`, and `1`, the timing of the oscillator calibration                                                                                |
+| `distance_km(distance_code)`                                                                  | function | The distance register in kilometres. Returns `0` when the storm is overhead, and `None` when it is out of range or the chip has no estimate yet. |
+| `strike_energy(low, middle, high)`                                                            | function | Joins the three energy registers into one 21-bit number                                                                                          |
+| `tuning_capacitance_code(capacitance_pf)`                                                     | function | The register code for a capacitance. Raises `ValueError` unless the value is a multiple of 8 pF from 0 to 120 pF.                                |
+| `As3935Event`                                                                                 | class    | `kind` and `lightning`, and for lightning, `distance_code`, `distance_km`, `storm_overhead`, and `energy`                                        |
+| `As3935(route, address, indoor, tuning_capacitance_pf)`                                       | class    | Restores the chip's defaults, sets the tuning and the indoor or outdoor gain, and calibrates the oscillators                                     |
+| `As3935.poll()`                                                                               | method   | Returns the latest `As3935Event` and clears it, or returns `None`                                                                                |
+| `As3935.storm_distance_km()`                                                                  | method   | The current distance estimate, in the form `distance_km()` returns                                                                               |
+| `As3935.sleep()`, `As3935.wake()`                                                             | method   | `sleep()` powers the chip down to about 1 µA. `wake()` powers it up and recalibrates it.                                                         |
+| `As3935.set_indoor(indoor)`                                                                   | method   | Chooses the indoor gain, which is the default, or the outdoor gain when `indoor` is False                                                        |
+| `As3935.set_noise_floor(level)`                                                               | method   | 0 to 7, 2 by default. Raise it when `poll()` reports noise.                                                                                      |
+| `As3935.set_watchdog_threshold(threshold)`, `As3935.set_spike_rejection(rejection)`           | method   | 0 to 15, 2 by default. Higher values reject more disturbers and miss more distant lightning.                                                     |
+| `As3935.set_minimum_strikes(strikes)`                                                         | method   | Reports lightning only after 1, 5, 9, or 16 strikes within 15 minutes                                                                            |
+| `As3935.set_disturber_detection(enabled)`                                                     | method   | Masks disturber events when `enabled` is False, and discards any event that `poll()` has not taken                                               |
+| `As3935.set_tuning_capacitance(capacitance_pf)`                                               | method   | Changes the antenna's tuning, and recalibrates the oscillators when the chip is awake                                                            |
+| `As3935.clear_statistics()`                                                                   | method   | Clears the strike history behind the distance estimate and the minimum strike count                                                              |
+
+The chip's interrupt pin (IRQ) is not on the board's Gravity connector, so the application polls. `poll()` reads the interrupt register, which clears it, and returns the event or `None`. An event does not wait to be read. SparkFun's library gives the host about 1 s to read a lightning event and 1.5 s for a disturber, so poll every `POLL_INTERVAL_MS` or sooner:
+
+```python
+from miasma.multiplexer import AS3935_CHANNEL
+from miasma.sensors.as3935 import As3935
+
+as3935 = As3935(Route(i2c, multiplexer, AS3935_CHANNEL), indoor=True)
+
+# Every 500 ms or sooner, on a pass of the main loop:
+event = as3935.poll()
+if event is not None and event.lightning:
+    record_strike(event.distance_km, event.energy)
+```
+
+The datasheet asks the host to wait 2 ms after IRQ rises before it reads the register. A poll cannot see IRQ, so it can land inside those 2 ms, and the datasheet does not say what the register holds then.
+
+The distance is to the head of the storm, not to the strike. The chip estimates it from its recent strikes, and the estimate changes as old strikes expire. The chip marks that change with an IRQ pulse and code 0, which a poll reads the same as a quiet period, so `storm_distance_km()` reads the current estimate on demand. The register holds kilometres, from 5 km to 40 km. Three codes mean something else:
+
+| Code   | Meaning                                             | `distance_km`                  |
+| ------ | --------------------------------------------------- | ------------------------------ |
+| `0x01` | The storm is overhead                               | `0`, with `storm_overhead` set |
+| `0x3F` | Out of range                                        | `None`                         |
+| `0x00` | No estimate yet, the power-on value the table omits | `None`                         |
+
+The datasheet calls the strike energy a pure number with no physical meaning, so the wrapper reports the 21-bit value as it is. DFRobot's driver divides it by 16777, which the wrapper does not.
+
+`kind` carries the register's code as it is, and improwis's notes on this chip report the undocumented code `0x2` now and then. An event with a code outside the three constants carries no lightning data. `lightning` tests the lightning bit, so a lightning event flagged alongside noise keeps its distance and energy.
+
+DFRobot's driver catches and discards every write error, so a write to a missing chip looks like success. The wrapper reads back every register it writes and raises when the value did not stick. A direct command, such as PRESET_DEFAULT or CALIB_RCO, has no read-back, so the wrapper checks the driver's return value instead. `I2C.scan()` never finds the board, so the PRESET_DEFAULT that construction sends is also the presence check. The wrapper never calls the driver's setters, which print, or its `getStrikeEnergyRaw()` or `powerUp()`.
+
+The datasheet requires a calibration of the chip's two internal oscillators after power-up and after every power-down. `wake()` waits 2 ms for the antenna's oscillator (LCO) to start, sends CALIB_RCO, and shows an oscillator on the IRQ pin for 2 ms. It then polls registers `0x3A` and `0x3B` until both DONE bits rise. It raises if either failure bit, NOK, rises or 20 ms pass first, so `wake()` blocks for 4 ms to about 24 ms, and construction for 3 ms more. DFRobot's `powerUp()` skips the 2 ms wait for the LCO.
+
+The datasheet revisions name different oscillators for the calibration to show. The 2012 austriamicrosystems revision, DFRobot, and flashbee show the timer oscillator (TRCO). ams's v5, ScioSense's 1-05, and SparkFun show the system oscillator (SRCO), and so does the wrapper.
+
+The calibration depends on the antenna's tuning, which only an oscilloscope on the IRQ pin can measure. The wrapper uses 96 pF, as four of DFRobot's five examples do. DFRobot's MicroPython example uses 120 pF.
+
+These questions need a device test:
+
+- whether reading the interrupt register clears the event, as muman.ch and BiffoBear's CircuitPython driver report;
+- how long an unread event stays in the register;
+- whether the rp2 port can address `0x03`, which I2C reserves;
+- whether the DONE bits rise when the calibration shows the SRCO.
 
 ## Project layout
 

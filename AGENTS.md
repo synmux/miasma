@@ -113,6 +113,15 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `As7343(route)`, with `configure(gain, atime, astep, channel_count)` and `read()`. `configure()` only stores the settings, and every `read()` writes them to the chip.
 - `read()` blocks for one integration time, plus a few milliseconds, per six channels, and powers the chip off afterwards. Never call the firmware driver: its `read()` has no timeout and its `set_integration_time()` swaps the ASTEP bytes.
 
+`miasma.sensors.as3935`, through DFRobot's `DFRobot_AS3935_Lib`:
+
+- Constants: `AS3935_ADDRESS`, `AS3935_ADDRESSES`, the event codes `INTERRUPT_LIGHTNING`, `INTERRUPT_DISTURBER`, and `INTERRUPT_NOISE_TOO_HIGH`, the distance codes `STORM_OVERHEAD_CODE`, `OUT_OF_RANGE_CODE`, and `NO_ESTIMATE_CODE`, `POLL_INTERVAL_MS`, the tuning, threshold, and strike-count limits, and the calibration timings.
+- Functions: `distance_km(distance_code)`, `strike_energy(low, middle, high)`, and `tuning_capacitance_code(capacitance_pf)`.
+- `As3935Event` with `kind`, `lightning`, `distance_code`, `distance_km`, `storm_overhead`, and `energy`.
+- `As3935(route, address=AS3935_ADDRESS, indoor=True, tuning_capacitance_pf=DEFAULT_TUNING_CAPACITANCE_PF)`, with `poll()`, `storm_distance_km()`, `sleep()`, `wake()`, `set_indoor(indoor)`, `set_noise_floor(level)`, `set_watchdog_threshold(threshold)`, `set_spike_rejection(rejection)`, `set_minimum_strikes(strikes)`, `set_disturber_detection(enabled)`, `set_tuning_capacitance(capacitance_pf)`, and `clear_statistics()`.
+- The chip's interrupt pin (IRQ) is not wired, so call `poll()` every `POLL_INTERVAL_MS` or sooner. An unread event clears after about 1 s. `poll()` and `storm_distance_km()` raise `SensorReadError` while the chip sleeps.
+- The driver discards write errors. Call only its `singRegRead`, `singRegWrite`, and `writeByte`, check every write, and never call its `powerUp()`, its `getStrikeEnergyRaw()`, or its setters, which print.
+
 ## Type stubs
 
 basedpyright reads `[tool.pyright]` in `pyproject.toml` and resolves imports in this order:
