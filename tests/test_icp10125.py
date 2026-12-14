@@ -28,7 +28,7 @@ from missing_module import call_without_module
 from miasma.multiplexer import ICP10125_CHANNEL, Multiplexer, Route
 from miasma.sensors.common import SensorNotFoundError, SensorReadError
 from miasma.sensors.icp10125 import (
-    CONVERSION_TIME_MS,
+    CONVERSION_TIME_US,
     ICP10125_PRODUCT_CODE,
     LOW_NOISE,
     LOW_POWER,
@@ -164,15 +164,15 @@ def test_each_corrupt_word_of_a_reading_raises_sensor_read_error():
 
 def test_each_mode_sends_its_own_command_and_waits_its_conversion_time():
     assert MEASUREMENT_MODES == (LOW_POWER, NORMAL, LOW_NOISE, ULTRA_LOW_NOISE)
-    assert CONVERSION_TIME_MS == {LOW_POWER: 2, NORMAL: 7, LOW_NOISE: 24, ULTRA_LOW_NOISE: 95}
+    assert CONVERSION_TIME_US == {LOW_POWER: 1800, NORMAL: 6300, LOW_NOISE: 23800, ULTRA_LOW_NOISE: 94500}
     for mode in MEASUREMENT_MODES:
         chip, _, _, sensor = make_sensor(mode)
         chip.commands.clear()
-        started_ms = time.ticks_ms()
+        started_us = time.ticks_us()
         sensor.read()
         assert chip.commands == [mode]
         # The fake NACKs until the datasheet's maximum conversion time has passed, so a shorter wait fails the read.
-        assert time.ticks_diff(time.ticks_ms(), started_ms) == CONVERSION_TIME_MS[mode]
+        assert time.ticks_diff(time.ticks_us(), started_us) == CONVERSION_TIME_US[mode]
 
 
 def test_read_uses_normal_mode_by_default():
@@ -204,14 +204,38 @@ def test_an_unknown_mode_raises_value_error():
 
 def test_construction_waits_out_a_measurement_already_running():
     chip = FakeIcp10125(channel=ICP10125_CHANNEL)
-    chip.keep_busy_for(94.5)
+    chip.keep_busy_for(94_500)
     sensor = Icp10125(make_route(chip))
     assert close_to(sensor.read().pressure_pa, REAL_PRESSURE_PA, TIGHT_TOLERANCE)
 
 
+def test_construction_survives_sleep_ms_returning_early():
+    chip = FakeIcp10125(channel=ICP10125_CHANNEL)
+    sensor = fake_clock.with_sleep_ms_returning_early(lambda: Icp10125(make_route(chip)))
+    assert sensor.calibration_constants == (191, 314, 448, 3825)
+
+
+def test_construction_waits_out_a_running_measurement_even_when_sleep_ms_returns_early():
+    chip = FakeIcp10125(channel=ICP10125_CHANNEL)
+
+    def construct_while_measuring() -> Icp10125:
+        chip.keep_busy_for(94_500)
+        return Icp10125(make_route(chip))
+
+    sensor = fake_clock.with_sleep_ms_returning_early(construct_while_measuring)
+    assert sensor.calibration_constants == (191, 314, 448, 3825)
+
+
+def test_every_mode_reads_even_when_sleep_ms_returns_early():
+    for mode in MEASUREMENT_MODES:
+        _, _, _, sensor = make_sensor(mode)
+        reading = fake_clock.with_sleep_ms_returning_early(sensor.read)
+        assert close_to(reading.pressure_pa, REAL_PRESSURE_PA, TIGHT_TOLERANCE), mode
+
+
 def test_construction_gives_up_on_a_chip_that_stays_busy():
     chip = FakeIcp10125(channel=ICP10125_CHANNEL)
-    chip.keep_busy_for(1000)
+    chip.keep_busy_for(1_000_000)
     expect_not_found(chip)
 
 
@@ -224,7 +248,7 @@ def test_a_sensor_that_stops_answering_raises_sensor_read_error():
 
 def test_a_read_that_the_chip_refuses_raises_sensor_read_error():
     chip, _, _, sensor = make_sensor()
-    chip.keep_busy_for(1000)
+    chip.keep_busy_for(1_000_000)
     expect_error(SensorReadError, sensor.read)
     fake_clock.advance(1000)
     assert close_to(sensor.read().pressure_pa, REAL_PRESSURE_PA, TIGHT_TOLERANCE)

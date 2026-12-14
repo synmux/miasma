@@ -234,6 +234,10 @@ On 2026-12-14 every wrapper in this section read its sensor on the development P
 
 Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import. The ICP-10125 and AS7343 wrappers use no driver, because they talk to their chips directly.
 
+A wait that must last a minimum time, such as a conversion time, belongs in `time.sleep_us()`. MicroPython's documentation says that `time.sleep_ms(n)` waits at least n ms, but on the Presto it can return just over n − 1 ms after the call. The rp2 port's `mp_hal_delay_ms()` counts whole millisecond ticks from the tick in progress when it starts, and an interrupt can wake it before its deadline. `sleep_us()` busy-waits to a microsecond deadline, so it never returns early. On 2026-12-14 the development Presto's `sleep_ms(2)` was short in 2 calls of 400, the shortest 1.014 ms. Each call in a loop starts in the tick where the last one ended, so a loop of `sleep_ms()` calls loses under 1 ms in total. The early return matters only for a wait with less than 1 ms to spare, as the ICP-10125's `LOW_POWER` wait had. `fake_clock.with_sleep_ms_returning_early()` runs a test with the same behaviour, starting 1 µs before a tick.
+
+TODO: only the ICP-10125 wrapper uses `sleep_us()` so far. Check the other wrappers' single waits against their datasheets, and move to `sleep_us()` any with less than 1 ms to spare. The short waits are the SCD-41's 1 ms power-down wait, the AS3935's 2 ms and 3 ms waits, and the LIS3MDL's 7 ms conversion wait.
+
 ```python
 from miasma.bus import open_qwst_bus
 from miasma.multiplexer import SCD41_CHANNEL, Multiplexer, Route
@@ -358,7 +362,7 @@ Automatic self-calibration does not run while the sensor sleeps between shots. I
 | `ICP10125_PRODUCT_CODE`                                             | constant         | `0x08`, bits 5 to 0 of the chip's ID word                                                                                                                                                                                        |
 | `LOW_POWER`, `NORMAL`, `LOW_NOISE`, `ULTRA_LOW_NOISE`               | constant         | The measurement modes, as the chip's commands that send temperature first                                                                                                                                                        |
 | `MEASUREMENT_MODES`                                                 | constant         | All four modes, in that order                                                                                                                                                                                                    |
-| `CONVERSION_TIME_MS`                                                | constant         | `2`, `7`, `24`, and `95`, the milliseconds that `read()` waits in each mode, which are the datasheet's maximum conversion times rounded up                                                                                       |
+| `CONVERSION_TIME_US`                                                | constant         | `1800`, `6300`, `23800`, and `94500`, the datasheet's maximum conversion times in microseconds, which `read()` waits for                                                                                                         |
 | `crc8(data)`                                                        | function         | The CRC-8 that the chip sends after each 16-bit word                                                                                                                                                                             |
 | `temperature_celsius(raw_temperature)`                              | function         | Converts the chip's 16-bit temperature to °C                                                                                                                                                                                     |
 | `pressure_pa(raw_pressure, raw_temperature, calibration_constants)` | function         | Converts the chip's 24-bit pressure to pascals, compensated for temperature                                                                                                                                                      |
@@ -379,13 +383,15 @@ The modes trade conversion time and current against noise. These figures come fr
 
 The sensor wakes for each measurement and returns to idle at about 1 µA, so the wrapper has no `sleep()` or `wake()`. The chip ignores every transfer while it measures, so a read that comes too early fails instead of returning old data. If construction finds the chip busy, as after a restart in the middle of a measurement, it waits out the longest conversion time and tries once more.
 
+The wrapper waits with `time.sleep_us()`, because `time.sleep_ms()` can return a millisecond early on the Presto, as the start of "Sensor modules" explains. The development Presto's sensor finishes a `LOW_POWER` conversion in 1.4 to 1.6 ms. On 2026-12-14 a `sleep_ms(2)` wait made the chip refuse 6 reads in 500, where `sleep_us(1800)` made it refuse none.
+
 Pimoroni's driver gets three things wrong, in pimoroni-pico v1.29.0 and on main as of December 2026:
 
 - The datasheet builds the raw pressure as `P_MMSB << 16 | P_MLSB << 8 | P_LMSB` and discards `P_LLSB`. The driver drops `P_LMSB` instead and ORs `P_LLSB` into bits 8 to 15. The development Presto's sensor sent `0x00` in `P_LLSB` in all 41 frames of a test on 2026-12-14. There the driver's pressure read up to 255 counts, about 1.4 Pa, low, in steps of that size. The datasheet does not promise that `P_LLSB` stays zero, and a sensor that sent anything else would read high by up to 65,280 counts, several hPa.
 - It reads the calibration words as unsigned, where section 5.10 of the datasheet says they are signed. A sensor with a negative word would read far out. The development Presto's sensor has four positive words, 191, 314, 448, and 3825.
 - It ignores bus errors, so a sensor that stops answering leaves it decoding stale memory.
 
-On the development Presto on 2026-12-14, the wrapper's pressure averaged 0.67 Pa and 0.72 Pa above the driver's in two runs, close to the 0.69 Pa that a dropped `P_LMSB` costs on average. It read 0.87 hPa below the BME690, within the ICP-10125's ±1 hPa absolute accuracy.
+On the development Presto on 2026-12-14, the wrapper's pressure averaged 0.67 Pa and 0.72 Pa above the driver's in two runs, close to the 0.69 Pa that a dropped `P_LMSB` costs on average. It read 0.87 hPa below the BME690, within the ICP-10125's ±1 hPa absolute accuracy. Back-to-back readings through the wrapper scattered by 2.75 Pa in `LOW_POWER` mode, 1.20 Pa in `NORMAL`, 0.66 Pa in `LOW_NOISE`, and 0.38 Pa in `ULTRA_LOW_NOISE`, standard deviations of 500 readings in `LOW_POWER` and 50 in each other mode. Those are close to the datasheet's noise figures, and shorter runs that day gave 0.30 to 0.50 Pa in `ULTRA_LOW_NOISE`.
 
 ### BME690
 
@@ -780,7 +786,7 @@ The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `sec
 
 The logic tests run on the MicroPython 1.29 Unix port, the Presto's interpreter built for the host. `tests/run_tests.py` puts `tests/fakes` first on `sys.path`, where stand-ins shadow firmware modules such as `machine`, and then `src`.
 
-`tests/fake_i2c.py` models the bus, the PCA9548, and each board at register level, so every wrapper runs against the bus it expects. `tests/fakes/time.py` replaces `time` with a clock that moves only when code sleeps or a test calls `fake_clock.advance()`, so a 5 s measurement takes no time. `tests/missing_module.py` hides a driver module or package, to test `DriverMissingError`.
+`tests/fake_i2c.py` models the bus, the PCA9548, and each board at register level, so every wrapper runs against the bus it expects. `tests/fakes/time.py` replaces `time` with a clock that moves only when code sleeps or a test calls `fake_clock.advance()`, so a 5 s measurement takes no time. It counts microseconds, and `fake_clock.with_sleep_ms_returning_early()` runs a test while `sleep_ms()` returns as early as it can on the Presto. `tests/missing_module.py` hides a driver module or package, to test `DriverMissingError`.
 
 A test proves the logic and the driver calls, not the hardware. Hardware tests need the device, through `just run`.
 

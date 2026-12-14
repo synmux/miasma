@@ -26,7 +26,11 @@ four modes trade time and current for noise (datasheet DS-000329, at 1 Hz):
 | `LOW_NOISE`       | 23.8 ms         | 5.2 µA  | 0.8 Pa RMS     |
 | `ULTRA_LOW_NOISE` | 94.5 ms         | 10.4 µA | 0.4 Pa RMS     |
 
-`read()` blocks for the mode's conversion time, from 2 ms to 95 ms.
+`read()` blocks for the mode's conversion time, from 1.8 ms to 94.5 ms.
+
+Every wait uses `time.sleep_us()`, because the Presto's `time.sleep_ms(n)` can return just over n − 1 ms after the
+call. On 2026-12-14 a `sleep_ms(2)` wait made the development Presto's sensor, which needs 1.4 to 1.6 ms in
+`LOW_POWER` mode, refuse 6 reads in 500. tests/fakes/time.py explains why `sleep_ms()` returns early.
 """
 
 import time
@@ -51,8 +55,8 @@ NORMAL = const(0x6825)
 LOW_NOISE = const(0x70DF)
 ULTRA_LOW_NOISE = const(0x7866)
 MEASUREMENT_MODES = (LOW_POWER, NORMAL, LOW_NOISE, ULTRA_LOW_NOISE)
-# The datasheet's maximum conversion time for each mode, rounded up to whole milliseconds.
-CONVERSION_TIME_MS = {LOW_POWER: 2, NORMAL: 7, LOW_NOISE: 24, ULTRA_LOW_NOISE: 95}
+# The datasheet's maximum conversion time for each mode, in microseconds.
+CONVERSION_TIME_US = {LOW_POWER: 1800, NORMAL: 6300, LOW_NOISE: 23800, ULTRA_LOW_NOISE: 94500}
 
 _SOFT_RESET = const(0x805D)
 _READ_ID = const(0xEFC8)
@@ -61,9 +65,8 @@ _READ_NEXT_CALIBRATION_WORD = const(0xC7F7)
 _CALIBRATION_ADDRESS = b"\x00\x66"
 _CALIBRATION_WORD_COUNT = const(4)
 _PRODUCT_CODE_MASK = const(0x3F)
-# The datasheet gives 170 µs.
-_SOFT_RESET_MS = const(1)
-_LONGEST_CONVERSION_MS = const(95)
+_SOFT_RESET_US = const(170)
+_LONGEST_CONVERSION_US = const(94500)
 _MEASUREMENT_REPLY_LENGTH = const(9)
 _WORD_REPLY_LENGTH = const(3)
 
@@ -176,9 +179,9 @@ class Icp10125:
             _send_command(i2c, _SOFT_RESET)
         except OSError:
             # The sensor ignores every command while it measures, as after a restart in the middle of a measurement.
-            time.sleep_ms(_LONGEST_CONVERSION_MS)
+            time.sleep_us(_LONGEST_CONVERSION_US)
             _send_command(i2c, _SOFT_RESET)
-        time.sleep_ms(_SOFT_RESET_MS)
+        time.sleep_us(_SOFT_RESET_US)
 
         _send_command(i2c, _READ_ID)
         product_code = _read_words(i2c, _WORD_REPLY_LENGTH)[0] & _PRODUCT_CODE_MASK
@@ -216,7 +219,7 @@ class Icp10125:
         i2c = self.route.i2c
         mode = self._mode
         _send_command(i2c, mode)
-        time.sleep_ms(CONVERSION_TIME_MS[mode])
+        time.sleep_us(CONVERSION_TIME_US[mode])
         raw_temperature, pressure_high_word, pressure_low_word = _read_words(i2c, _MEASUREMENT_REPLY_LENGTH)
         # The low word holds P_LMSB then P_LLSB, and the datasheet says to discard P_LLSB.
         raw_pressure = pressure_high_word << 8 | pressure_low_word >> 8

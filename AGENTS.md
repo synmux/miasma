@@ -60,10 +60,11 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - MicroPython has no built-in `contextlib`, so write `try`/`except`/`pass` where CPython code uses `contextlib.suppress`. ruff's SIM105 is off for that reason.
 - Use `micropython.const()` for integer constants. ruff treats `const` as a builtin, along with the pointer types (`ptr8`, `ptr16`, `ptr32`, `uint`) of MicroPython's Viper code emitter, which compiles a decorated function to native machine code.
 - f-strings work. Positional-only parameters (`/`) do not, and `just compile` catches them.
+- Wait with `time.sleep_us()` when a wait must last a minimum time, such as a conversion time. On the Presto, `time.sleep_ms(n)` can return just over n − 1 ms after the call, despite MicroPython's documentation, because the rp2 port counts whole millisecond ticks and an interrupt can wake it early. `sleep_us()` busy-waits to its deadline. A loop of `sleep_ms()` calls loses under 1 ms in total, so only a wait with less than 1 ms to spare is at risk. Test such a wait under `fake_clock.with_sleep_ms_returning_early()`. TODO: only the ICP-10125 wrapper uses `sleep_us()` so far, and "Sensor modules" in README.md lists the other waits to check.
 - Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Four more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. Install each third-party driver at the commit that the `justfile` pins, in the `github:<path>@<commit>` form that the README shows, so the device runs the code that the tests ran. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
 - Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.
 - Logic tests live in `tests/test_*.py` and run on the MicroPython 1.29 Unix port through `tests/run_tests.py`. Write the test first and watch it fail. `tests/fake_i2c.py` fakes the bus, the PCA9548, and boards at register level, and `tests/fakes/` holds stand-ins for firmware modules, which shadow the built-ins on the Unix port. Keep logic separate from hardware access so that it can be tested.
-- Model each chip in `tests/fake_<chip>.py` from its datasheet, and fake each firmware driver in `tests/fakes/` from its pimoroni-pico v1.29.0 binding, argument conversions included. `tests/fakes/time.py` is a clock that moves only when code sleeps or a test calls `fake_clock.advance()`. `missing_module.call_without_module()` makes a driver module, or a driver package and its submodules, unimportable. `assertions.expect_error()` checks for an exception, and `tests/fakes/c_binding.py` holds the C argument conversions that fake bindings share.
+- Model each chip in `tests/fake_<chip>.py` from its datasheet, and fake each firmware driver in `tests/fakes/` from its pimoroni-pico v1.29.0 binding, argument conversions included. `tests/fakes/time.py` is a clock that counts microseconds and moves only when code sleeps or a test calls `fake_clock.advance()`. `missing_module.call_without_module()` makes a driver module, or a driver package and its submodules, unimportable. `assertions.expect_error()` checks for an exception, and `tests/fakes/c_binding.py` holds the C argument conversions that fake bindings share.
 - `raise ... from error` prints a warning on MicroPython, which lacks exception chaining. Use `from None` and put the original error in the new message.
 
 ## Sensor modules
@@ -98,10 +99,10 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 `miasma.sensors.icp10125`, through the chip's own commands, without the firmware's `breakout_icp10125`:
 
-- Constants: `ICP10125_ADDRESS`, `ICP10125_PRODUCT_CODE`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, `MEASUREMENT_MODES`, and `CONVERSION_TIME_MS`.
+- Constants: `ICP10125_ADDRESS`, `ICP10125_PRODUCT_CODE`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, `MEASUREMENT_MODES`, and `CONVERSION_TIME_US`.
 - `crc8(data)`, `temperature_celsius(raw_temperature)`, and `pressure_pa(raw_pressure, raw_temperature, calibration_constants)`.
 - `Icp10125Reading` with `pressure_pa` and `temperature_celsius`, and `Icp10125(route, mode=NORMAL)` with `calibration_constants`, the `mode` property, `set_mode(mode)`, and `read()`.
-- `read()` blocks for 2 ms to 95 ms. The sensor idles between measurements, so it has no `sleep()` or `wake()`.
+- `read()` blocks for 1.8 ms to 94.5 ms. The sensor idles between measurements, so it has no `sleep()` or `wake()`.
 - Do not go back to `breakout_icp10125`. It drops `P_LMSB` from the pressure, reads the calibration words as unsigned, and ignores bus errors. "ICP-10125" in README.md has the measurements.
 
 `miasma.sensors.bme690`, through the firmware's `breakout_bme69x`:

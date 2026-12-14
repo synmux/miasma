@@ -12,7 +12,6 @@ As on the real chip, the model NACKs every transfer, raising OSError(EIO), while
 soft reset. A command or read that the real chip would never see from a correct driver fails the test outright.
 """
 
-import math
 import time
 
 from fake_i2c import EIO, FakeDevice
@@ -30,9 +29,9 @@ LOW_POWER = 0x609C
 NORMAL = 0x6825
 LOW_NOISE = 0x70DF
 ULTRA_LOW_NOISE = 0x7866
-# The datasheet's maximum conversion times, in ms, for the commands that send temperature first.
-MAXIMUM_CONVERSION_MS = {LOW_POWER: 1.8, NORMAL: 6.3, LOW_NOISE: 23.8, ULTRA_LOW_NOISE: 94.5}
-SOFT_RESET_MS = 0.17
+# The datasheet's maximum conversion times, in µs, for the commands that send temperature first.
+MAXIMUM_CONVERSION_US = {LOW_POWER: 1800, NORMAL: 6300, LOW_NOISE: 23800, ULTRA_LOW_NOISE: 94500}
+SOFT_RESET_US = 170
 
 # Captured from the development Presto's sensor. Calibration words 191, 314, 448, and 3825.
 REAL_ID_REPLY = b"\x01\x48\xf1"
@@ -69,19 +68,16 @@ class FakeIcp10125(FakeDevice):
         self.calibration_replies = calibration_replies
         self.measurement_reply = measurement_reply
         self.commands = []
-        self.busy_until_ms = time.ticks_ms()
+        self.busy_until_us = time.ticks_us()
         self.pending_reply = b""
         self.calibration_index = None
 
-    def keep_busy_for(self, duration_ms: float):
-        """Act as if a measurement started earlier is still running, so the chip NACKs for `duration_ms`.
-
-        The fake clock counts whole milliseconds, so the chip answers from the first one at or after the deadline.
-        """
-        self.busy_until_ms = time.ticks_add(time.ticks_ms(), math.ceil(duration_ms))
+    def keep_busy_for(self, duration_us: int):
+        """Act as if a measurement started earlier is still running, so the chip NACKs for `duration_us`."""
+        self.busy_until_us = time.ticks_add(time.ticks_us(), duration_us)
 
     def _nack_while_busy(self):
-        if time.ticks_diff(self.busy_until_ms, time.ticks_ms()) > 0:
+        if time.ticks_diff(self.busy_until_us, time.ticks_us()) > 0:
             raise OSError(EIO)
 
     def handle_write(self, data: bytes):
@@ -96,7 +92,7 @@ class FakeIcp10125(FakeDevice):
         self.pending_reply = b""
         if command == SOFT_RESET:
             self.calibration_index = None
-            self.keep_busy_for(SOFT_RESET_MS)
+            self.keep_busy_for(SOFT_RESET_US)
         elif command == READ_ID:
             self.pending_reply = self.id_reply
         elif command == SET_CALIBRATION_POINTER:
@@ -110,9 +106,9 @@ class FakeIcp10125(FakeDevice):
                 raise AssertionError("calibration read without the pointer set, or past the fourth word")
             self.pending_reply = self.calibration_replies[self.calibration_index]
             self.calibration_index += 1
-        elif command in MAXIMUM_CONVERSION_MS:
+        elif command in MAXIMUM_CONVERSION_US:
             self.pending_reply = self.measurement_reply
-            self.keep_busy_for(MAXIMUM_CONVERSION_MS[command])
+            self.keep_busy_for(MAXIMUM_CONVERSION_US[command])
         else:
             raise AssertionError(f"0x{command:04x} is not an ICP-10125 command that Miasma should send")
 
