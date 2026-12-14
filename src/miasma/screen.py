@@ -57,6 +57,12 @@ FONT_HEIGHT = const(6)
 BACKGROUND_RGB = (16, 24, 32)
 TEXT_RGB = (220, 230, 240)
 
+# The status colours that the sensor check and the live readout share: green for a module that works, red for one
+# that does not, and grey while a check or a sensor has not finished starting.
+PASSED_RGB = (64, 192, 96)
+FAILED_RGB = (224, 72, 64)
+PENDING_RGB = (112, 120, 128)
+
 
 def draw_centred_png(display: "PicoGraphics", png: "PNG", image_path: str, width: int, height: int) -> bool:
     """Clear the screen and draw a PNG centred on it. Returns False, leaving a plain fill, if it cannot be read.

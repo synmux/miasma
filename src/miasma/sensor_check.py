@@ -60,6 +60,19 @@ NO_CODE = "no code yet"
 OUTCOMES = (PASSED, NOT_FOUND, DRIVER_MISSING, NOT_RESPONDING, NO_CODE)
 
 
+def outcome_for_error(error: SensorError) -> str:
+    """Return the outcome that a SensorError from a wrapper means: DRIVER_MISSING, NOT_FOUND, or NOT_RESPONDING.
+
+    No wrapper's constructor raises anything but SensorNotFoundError or DriverMissingError yet, but any other
+    SensorError counts as NOT_RESPONDING, so that it cannot escape and stop the application.
+    """
+    if isinstance(error, DriverMissingError):
+        return DRIVER_MISSING
+    if isinstance(error, SensorNotFoundError):
+        return NOT_FOUND
+    return NOT_RESPONDING
+
+
 class CheckResult:
     """What the check of the module called `name` found. `outcome` is one of OUTCOMES, and `message` explains it for
     the serial console."""
@@ -118,14 +131,8 @@ class SensorCheck(ModuleCheck):
     def run(self) -> CheckResult:
         try:
             sensor = self.open_sensor(self.route)
-        except DriverMissingError as error:
-            return CheckResult(self.name, DRIVER_MISSING, str(error))
-        except SensorNotFoundError as error:
-            return CheckResult(self.name, NOT_FOUND, str(error))
         except SensorError as error:
-            # No wrapper raises anything else from its constructor yet, but a SensorError escaping here would stop the
-            # application at start-up.
-            return CheckResult(self.name, NOT_RESPONDING, str(error))
+            return CheckResult(self.name, outcome_for_error(error), str(error))
         try:
             self.exercise(sensor)
         except SensorError as error:

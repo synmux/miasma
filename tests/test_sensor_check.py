@@ -1,33 +1,15 @@
 """Tests for miasma.sensor_check, running every check against models of the boards on a fake bus.
 
-The full bus matches the wiring: the PCA9548 on the hub, and one board per multiplexer channel, with the 9-DoF board's
-two chips sharing IMU_CHANNEL. Each test builds it, takes boards away or breaks one, and runs the checks in screen
-order, as the sensor check screen does.
+tests/fake_boards.py builds the full bus as wired. Each test builds it, takes boards away or breaks one, and runs the
+checks in screen order, as the sensor check screen does.
 """
 
-from fake_as3935 import FakeAs3935
 from fake_as7343 import FakeAs7343
-from fake_bme690 import FakeBme690
-from fake_ds3231 import FakeDs3231
+from fake_boards import DRIVER_MODULES, NAMES_WITH_CODE, SCREEN_ORDER, SENSOR_NAMES, make_boards, without
 from fake_i2c import FakeDevice, FakeI2C, FakeMultiplexer
-from fake_icp10125 import FakeIcp10125
-from fake_lis3mdl import FakeLis3mdl
-from fake_lsm6dsox import FakeLsm6dsox
-from fake_scd41 import FakeScd41
 from missing_module import call_without_module
 
-from miasma.multiplexer import (
-    AS3935_CHANNEL,
-    AS7343_CHANNEL,
-    BME690_CHANNEL,
-    DS3231_CHANNEL,
-    ICP10125_CHANNEL,
-    IMU_CHANNEL,
-    PMSA003I_CHANNEL,
-    SCD41_CHANNEL,
-    Multiplexer,
-    Route,
-)
+from miasma.multiplexer import BME690_CHANNEL, Multiplexer, Route
 from miasma.sensor_check import (
     DRIVER_MISSING,
     NO_CODE,
@@ -35,54 +17,12 @@ from miasma.sensor_check import (
     NOT_RESPONDING,
     OUTCOMES,
     PASSED,
-    PMSA003I_ADDRESS,
     CheckResult,
     SensorCheck,
+    outcome_for_error,
     sensor_checks,
 )
-from miasma.sensors.common import SensorReadError
-
-SCREEN_ORDER = (
-    "PCA9548",
-    "ICP-10125",
-    "BME690",
-    "SCD-41",
-    "LSM6DSOX",
-    "LIS3MDL",
-    "PMSA003I",
-    "AS7343",
-    "DS3231",
-    "AS3935",
-)
-SENSOR_NAMES = SCREEN_ORDER[1:]
-NAMES_WITH_CODE = tuple(name for name in SENSOR_NAMES if name != "PMSA003I")
-
-# The driver module each wrapper imports when it builds its sensor. The ICP-10125 and AS7343 wrappers need none.
-DRIVER_MODULES = {
-    "BME690": "breakout_bme69x",
-    "SCD-41": "breakout_scd41",
-    "LSM6DSOX": "lsm6dsox",
-    "LIS3MDL": "micropython_lis3mdl",
-    "DS3231": "ds3231_gen",
-    "AS3935": "DFRobot_AS3935_Lib",
-}
-
-
-def make_boards() -> "dict[str, FakeDevice]":
-    """Every board on the bill of materials that sits on the Qw/ST bus, keyed by the name its row shows. The
-    PMSA003I needs no model yet, because its check only looks for an answer at its address."""
-    return {
-        "PCA9548": FakeMultiplexer(),
-        "ICP-10125": FakeIcp10125(channel=ICP10125_CHANNEL),
-        "BME690": FakeBme690(channel=BME690_CHANNEL),
-        "SCD-41": FakeScd41(channel=SCD41_CHANNEL),
-        "LSM6DSOX": FakeLsm6dsox(channel=IMU_CHANNEL),
-        "LIS3MDL": FakeLis3mdl(channel=IMU_CHANNEL),
-        "PMSA003I": FakeDevice(PMSA003I_ADDRESS, channel=PMSA003I_CHANNEL),
-        "AS7343": FakeAs7343(channel=AS7343_CHANNEL),
-        "DS3231": FakeDs3231(channel=DS3231_CHANNEL),
-        "AS3935": FakeAs3935(channel=AS3935_CHANNEL),
-    }
+from miasma.sensors.common import DriverMissingError, SensorError, SensorNotFoundError, SensorReadError
 
 
 def run_checks(boards: "dict[str, FakeDevice]") -> "dict[str, CheckResult]":
@@ -94,10 +34,6 @@ def run_checks(boards: "dict[str, FakeDevice]") -> "dict[str, CheckResult]":
         assert result.name == check.name
         results[check.name] = result
     return results
-
-
-def without(boards: "dict[str, FakeDevice]", *names: str) -> "dict[str, FakeDevice]":
-    return {name: board for name, board in boards.items() if name not in names}
 
 
 def test_the_checks_cover_the_multiplexer_and_every_sensor_in_channel_order():
@@ -201,3 +137,10 @@ def test_a_sensor_whose_construction_fails_part_way_does_not_respond():
     result = SensorCheck("BME690", Route(bus, Multiplexer(bus), BME690_CHANNEL), open_failing_sensor, exercise).run()
     assert result.outcome == NOT_RESPONDING
     assert "stopped answering" in result.message
+
+
+def test_each_sensor_error_maps_to_the_outcome_its_row_shows():
+    assert outcome_for_error(DriverMissingError("no module named 'breakout_scd41'")) == DRIVER_MISSING
+    assert outcome_for_error(SensorNotFoundError("nothing answered")) == NOT_FOUND
+    assert outcome_for_error(SensorReadError("the read failed")) == NOT_RESPONDING
+    assert outcome_for_error(SensorError("something else failed")) == NOT_RESPONDING

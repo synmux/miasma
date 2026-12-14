@@ -16,8 +16,11 @@ from micropython import const
 
 from miasma.screen import (
     BACKGROUND_RGB,
+    FAILED_RGB,
     FONT,
     FONT_HEIGHT,
+    PASSED_RGB,
+    PENDING_RGB,
     TEXT_RGB,
     WALLPAPER_IMAGE_PATH,
     draw_centred_png,
@@ -38,10 +41,6 @@ HOLD_DURATION_MS = const(10_000)
 TITLE = "Sensor check"
 FOOTER = "Touch the screen to continue"
 PENDING_LABEL = "checking"
-
-PASSED_RGB = (64, 192, 96)
-FAILED_RGB = (224, 72, 64)
-PENDING_RGB = (112, 120, 128)
 
 # Sized for the full-resolution 480x480 framebuffer and ten rows.
 MARGIN = const(24)
