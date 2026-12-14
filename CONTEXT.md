@@ -34,7 +34,7 @@ It should function if any or all of the sensors are missing so that I can develo
 ```csv
 2000mAh 3.7V LiPo Battery - JST-PH Connector - The Pi Hut,https://thepihut.com/products/2000mah-3-7v-lipo-battery?variant=42143258050755
 Gravity: Lightning Distance Sensor - The Pi Hut,https://thepihut.com/products/gravity-lightning-distance-sensor?variant=42071740973251
-Adafruit DS3231 Precision RTC - STEMMA QT - The Pi Hut,https://thepihut.com/products/adafruit-ds3231-precision-rtc-stemma-qt
+Adafruit DS3231 Precision RTC - STEMMA QT - The Pi Hut,https://thepihut.com/products/adafruit-ds3231-precision-rtc-stemma-qt?variant=40339115114691
 "Qwiic to Gravity Cable - JST-SH to JST-PH (200mm, 28 AWG)",https://thepihut.com/products/qwiic-to-gravity-cable-jst-sh-to-jst-ph-200mm-28-awg?variant=54814425383297
 Grove to Gravity Cable - The Pi Hut,https://thepihut.com/products/grove-to-gravity-cable?variant=55636039238017
 CR1220 3V Lithium Coin Cell Battery - The Pi Hut,https://thepihut.com/products/cr1220-12mm-diameter-3v-lithium-coin-cell-battery?variant=27740417809
@@ -48,6 +48,9 @@ ICP-10125 Air Pressure Sensor Breakout - High Accuracy,https://thepihut.com/prod
 "BME690 4-in-1 Air Quality Breakout (Gas, Temperature, Pressure, Humidity)",https://thepihut.com/products/bme690-4-in-1-air-quality-breakout-gas-temperature-pressure-humidity?variant=54382484128129
 STEMMA QT/Qwiic JST-SH 4-Pin Cable (200mm) - The Pi Hut,https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable-200mm-long?variant=31257708855358
 Qw/ST Pad (I2C Game Controller) - The Pi Hut,https://thepihut.com/products/qw-st-pad-i2c-game-controller
+"Adafruit Monochrome 0.91"" 128x32 I2C OLED Display - The Pi Hut",https://thepihut.com/products/adafruit-monochrome-0-91-128x32-i2c-oled-display?variant=31257707151422
+Adafruit LSM6DSOX + LIS3MDL - Precision 9 DoF IMU (STEMMA QT / Qwiic) - The Pi Hut,https://thepihut.com/products/adafruit-lsm6dsox-lis3mdl-precision-9-dof-imu?variant=31618642182206
+Adafruit MAX17048 LiPoly / LiIon Fuel Gauge and Battery Monitor - STEMMA JST PH & QT / Qwiic - Pimoroni,https://shop.pimoroni.com/products/adafruit-max17048-lipoly-liion-fuel-gauge-and-battery-monitor-stemma-jst-ph-qt-qwiic?variant=40263977467987
 ```
 
 ### Block Diagram
@@ -64,10 +67,12 @@ config:
 id: 9a4b48e3-cdee-42a2-872b-2005096e26eb
 ---
 flowchart LR
-    n2["Presto (RP2350)"] -- I2C --- n3["PCA9548"]
-    n3 --- n5["BME690"] & n6["ICP-10125"] & n7["AS7343"] & n8["SCD-41"] & n9["PMSA003I"] & n10["DS3231"] & n16["Qw/ST Pad"]
+    n2["Presto (RP2350)"] -- I2C --- n19["Passive I2C hub"]
+    n19 --- n3["PCA9548"] & n16["Qw/ST Pad"] & n20["SSD1306 OLED"] & n21["MAX17048"]
+    n3 --- n5["BME690"] & n6["ICP-10125"] & n7["AS7343"] & n8["SCD-41"] & n9["PMSA003I"] & n10["DS3231"] & n22["LSM6DSOX + LIS3MDL"]
     n3 -- Qw/ST to Gravity --- n11["AS3935"]
     n10 --- n14["CR1220 3V battery"]
+    n21 -- JST-PH --- n23["2000mAh LiPo battery"]
     n2 -- I2S --- n15["SPH0645LM4H"]
     n2 -- SD --- n17["Onboard µSD"]
     n2 -- MQTT --- n18["Remote reporting and analysis"]

@@ -61,7 +61,7 @@ Six parts from the bill of materials already have drivers in the firmware, so th
 
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides.
 
-The other four parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first.
+The other seven parts need a driver on the device. `just mip` installs one into `/lib`, which writes to flash, so run `just backup` first. The 9-DoF board carries two chips, so it takes two rows.
 
 | Part | Measures | Driver | Install | Licence |
 | --- | --- | --- | --- | --- |
@@ -69,6 +69,10 @@ The other four parts need a driver on the device. `just mip` installs one into `
 | Adafruit DS3231 | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231) | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py` | MIT |
 | Adafruit PCA9548 | I2C multiplexer | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py) | `just mip github:sparkfun/qwiic_tca9548a_py` | MIT |
 | Adafruit PMSA003I | particulate matter | None for MicroPython. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py) into `src/miasma/`. | not applicable | MIT |
+| Adafruit 0.91" 128x32 OLED, SSD1306 | nothing; it shows the battery status | micropython-lib's [`ssd1306`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/display/ssd1306) | `just mip ssd1306` | MIT |
+| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox) | `just mip lsm6dsox` | MIT |
+| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip | magnetic field | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived | `just mip github:jposada202020/MicroPython_LIS3MDL` | MIT |
+| Adafruit MAX17048 | battery voltage, charge, and charge rate | None that works in full. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_MAX1704x/blob/main/adafruit_max1704x.py) into `src/miasma/`. | not applicable | MIT |
 
 The lightning sensor is built around the AS3935 chip, which the block diagram in CONTEXT.md names. DFRobot makes the sensor, and its repository keeps the MicroPython driver beside the Arduino library.
 
@@ -77,6 +81,38 @@ Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the genera
 Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so a small helper in `src/miasma/` avoids that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it.
 
 Adafruit's PMSA003I driver reads a 32-byte frame from I2C address `0x12` and checks the checksum in its last two bytes. It depends on CircuitPython's `adafruit_bus_device` and `digitalio`, so the port reads the frame with `machine.I2C.readfrom_into` instead.
+
+micropython-lib's `ssd1306` driver draws with MicroPython's `framebuf` module. Nobody has imported `framebuf` on the Presto yet, but the firmware source includes it. The rp2 port turns it on at its default feature level, and the Presto build leaves that level alone. Create the display with `SSD1306_I2C(128, 32, i2c)`, whose default address of `0x3C` matches this board.
+
+The 9-DoF board puts both chips on one bus, the LSM6DSOX at `0x6A` and the LIS3MDL at `0x1C`. The firmware's frozen `lsm6ds3` module is for the older LSM6DS3. It never reads the chip's identity register, so it raises no error when an LSM6DSOX answers instead. micropython-lib's `lsm6dsox` checks for the LSM6DSOX's identity value, `0x6C`, so use it for this board.
+
+jposada202020 has archived the LIS3MDL repository, and its README marks the driver deprecated, so the driver gets no fixes. mip still installs it from GitHub. Its three files are small enough to copy into `src/miasma/` if the repository disappears.
+
+The MicroPython repository holds a MAX17048 driver, [`max17048.py`](https://github.com/micropython/micropython/blob/master/ports/esp32/boards/UM_OMGS3/modules/max17048.py), which the firmware for Unexpected Maker's OMGS3 board freezes in. Its voltage and charge readings are right. Read against Adafruit's driver, though nobody has tested it on hardware, three other parts look wrong. `reset()` lets an `OSError` escape, because the chip resets before it acknowledges the reset command. The `hibernate` getter reads the `HIBRT` threshold register, though the hibernation status bit lives in `MODE`. In `CONFIG`, the setter flips the top bit of `RCOMP` when it should flip the `SLEEP` bit.
+
+Adafruit's CircuitPython driver catches the reset error, handles hibernation correctly, and reads the charge rate, so port that one with `machine.I2C.readfrom_mem`. Its constructor sends a reset command, which restarts the chip as if it had lost power, so leave that call out of the port. Adafruit's own example asks you to plug in a battery when it cannot find the MAX17048. Expect no reply on I2C while the battery is unplugged, and handle that like any other missing part.
+
+### I2C addresses
+
+The Qw/ST Pad, the OLED, and the MAX17048 sit on a passive I2C hub ahead of the PCA9548, which leaves the multiplexer's eight channels for the other eight boards. A board ahead of the multiplexer answers whichever channel is selected, so its address must differ from every board behind it. This table shows that every part on the bill of materials has its own default address, so nothing clashes, and any two boards could also share a channel.
+
+| Address | Part |
+| --- | --- |
+| `0x01`, `0x02`, or `0x03` | AS3935 lightning sensor; DFRobot's example uses `0x03` |
+| `0x12` | PMSA003I |
+| `0x1C` | LIS3MDL on the 9-DoF board; `0x1E` with its address pin pulled high |
+| `0x21` | Qw/ST Pad; `0x23`, `0x25`, and `0x27` are the alternatives |
+| `0x36` | MAX17048 |
+| `0x39` | AS7343 |
+| `0x3C` | SSD1306 OLED |
+| `0x62` | SCD-41 |
+| `0x63` | ICP-10125 |
+| `0x68` | DS3231 |
+| `0x6A` | LSM6DSOX on the 9-DoF board; `0x6B` with its address pin pulled high |
+| `0x70` | PCA9548 |
+| `0x76` | BME690; `0x77` is the alternative |
+
+`I2C.scan()` checks only addresses `0x08` to `0x77`, so it never finds the lightning sensor. To tell whether the AS3935 is present, read one of its registers.
 
 ## Project layout
 
