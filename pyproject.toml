@@ -93,6 +93,11 @@ ignore = [
   # flake8-pyi wants PEP 570's `/` for positional-only parameters, which MicroPython's compiler rejects.
   # Type-only protocols mark positional-only parameters with a leading double underscore instead.
   "PYI063",
+  # flake8-simplify wants contextlib.suppress, but contextlib is not built into MicroPython. try/except/pass it is.
+  "SIM105",
+  # pyupgrade unquotes annotations that Python never evaluates, but pyright targets Python 3.9 and rejects an unquoted
+  # `X | None` even there. Keep annotations quoted.
+  "UP037",
 ]
 
 [tool.ruff.lint.flake8-tidy-imports]

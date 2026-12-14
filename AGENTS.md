@@ -51,12 +51,14 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 - Put application code in the `src/miasma/` package. `src/main.py` stays a thin entry point. Do not use `src/lib/` because `/remote/lib` is not on `sys.path` during `just run`.
 - Import only modules that exist on the Presto. Two checks share the job. basedpyright rejects modules missing from MicroPython's stdlib stubs, such as `pathlib` and `subprocess`. The stubs do ship `typing`, `abc`, `enum`, `types`, and `typing_extensions` for annotations, yet the firmware lacks all five, so ruff's TID253 rule bans them at module level.
-- For type-only imports, define `TYPE_CHECKING = False` and import inside `if TYPE_CHECKING:`. Quote every annotation that names such an import, as in `value: "Optional[int]"`. MicroPython ignores annotations at run time, yet ruff's TC004 rule follows CPython, which evaluates them, and rejects the unquoted form. Never add `from __future__ import annotations`, which raises ImportError on the Presto.
+- For type-only imports, define `TYPE_CHECKING = False` and import inside `if TYPE_CHECKING:`. Quote every annotation that names such an import, as in `value: "Optional[int]"`. MicroPython ignores annotations at run time, yet ruff's TC004 rule follows CPython, which evaluates them, and rejects the unquoted form. Never add `from __future__ import annotations`, which raises ImportError on the Presto. Quote unions such as `"int | None"` too, because basedpyright targets Python 3.9. ruff's UP037 unquotes them, so it is off.
+- MicroPython has no built-in `contextlib`, so write `try`/`except`/`pass` where CPython code uses `contextlib.suppress`. ruff's SIM105 is off for that reason.
 - Use `micropython.const()` for integer constants. ruff treats `const` as a builtin, along with the pointer types (`ptr8`, `ptr16`, `ptr32`, `uint`) of MicroPython's Viper code emitter, which compiles a decorated function to native machine code.
 - f-strings work. Positional-only parameters (`/`) do not, and `just compile` catches them.
 - Before you write a sensor driver, check "Drivers for the bill of materials" in README.md. Six parts have firmware drivers, though one of them, the SPH0645LM4H microphone, is not connected. Four more have third-party drivers that `just mip` installs, and the PMSA003I needs a port of Adafruit's CircuitPython driver. A new third-party driver needs an MIT-compatible licence, because this project is MIT licensed.
 - Wi-Fi credentials come from `secrets.py` (see `src/secrets.example.py`). The firmware's `ezwifi` reads `WIFI_SSID` and `WIFI_PASSWORD`.
 - Logic tests live in `tests/test_*.py` and run on the MicroPython 1.29 Unix port through `tests/run_tests.py`. Write the test first and watch it fail. `tests/fake_i2c.py` fakes the bus, the PCA9548, and boards at register level, and `tests/fakes/` holds stand-ins for firmware modules, which shadow the built-ins on the Unix port. Keep logic separate from hardware access so that it can be tested.
+- Model each chip in `tests/fake_<chip>.py` from its datasheet, and fake each firmware driver in `tests/fakes/` from its pimoroni-pico v1.29.0 binding, argument conversions included. `tests/fakes/time.py` is a clock that moves only when code sleeps or a test calls `fake_clock.advance()`. `missing_module.call_without_module()` makes a driver unimportable.
 - `raise ... from error` prints a warning on MicroPython, which lacks exception chaining. Use `from None` and put the original error in the new message.
 
 ## Sensor modules
@@ -67,6 +69,9 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Every sensor class takes a `Route` as its first argument. Its constructor raises `SensorNotFoundError`, or its subclass `DriverMissingError`, and its other methods raise `SensorReadError`. Both derive from `SensorError`, which the application catches.
 - Import a driver inside the function that builds it, never at module level. Wrap every driver call in `open_on_route` or `run_on_route`, which select the route first.
 - Keep conversions from raw values to units in module-level functions, so the tests can call them directly.
+- Keep the chip's mode rules in the wrapper, and raise `SensorReadError` before sending a command the chip forbids. Test the rules against a fake chip that accepts every command.
+- Convert arguments to what the C binding expects before the call, such as `int()` where it uses `mp_obj_get_int` and `bool()` where it compares with `True`. A wrong type raises TypeError, which no wrapper catches.
+- An out-of-range value that comes from configuration raises ValueError. One that comes from another sensor, such as the SCD-41's ambient pressure, is bad data and raises `SensorReadError`.
 
 `miasma.bus`: `QWST_I2C_ID`, `QWST_SDA_PIN`, `QWST_SCL_PIN`, `BUS_FREQUENCY_HZ`, `open_qwst_bus() -> machine.I2C`, and `I2CBus`, a protocol that exists only for the type checker.
 
@@ -77,6 +82,13 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - `Route(i2c, multiplexer=None, channel=None)`, with `.select()` and `.i2c`.
 
 `miasma.sensors.common`: `SensorError`, `SensorNotFoundError`, `DriverMissingError`, `SensorReadError`, `open_on_route(route, sensor_name, open_driver)`, and `run_on_route(route, sensor_name, action, operation)`.
+
+`miasma.sensors.scd41`, through the firmware's `breakout_scd41`:
+
+- Constants: `SCD41_ADDRESS`, `SINGLE_SHOT_DURATION_MS`, `WAKE_UP_DURATION_MS`, `POWER_DOWN_DURATION_MS`, `MIN_AMBIENT_PRESSURE_HPA`, `MAX_AMBIENT_PRESSURE_HPA`, `MAX_ALTITUDE_M`, and `MAX_CO2_PPM`.
+- `ambient_pressure_hpa(pressure_pa) -> int`, and `Scd41Reading` with `co2_ppm`, `temperature_celsius`, and `relative_humidity_percent`.
+- `Scd41(route)`, with `start_periodic()`, `start_low_power_periodic()`, `stop_periodic()`, `start_single_shot()`, `ready()`, `read()`, `sleep()`, `wake()`, `set_ambient_pressure(pressure_pa)`, `set_altitude(altitude_m)`, `set_temperature_offset(offset_celsius)`, `temperature_offset()`, `set_automatic_self_calibration(enabled)`, `automatic_self_calibration()`, and `force_recalibration(target_co2_ppm)`.
+- `ready()` and `read()` never block. `ready()` discards the first single shot after construction or `wake()` and starts another. The driver's constructor reloads the saved settings, so send settings again after construction and after `wake()`.
 
 ## Type stubs
 
