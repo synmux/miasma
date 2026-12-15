@@ -49,6 +49,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 | `just reset`              | Hard-reset the Presto, which runs its `main.py`.                                                                                                              |
 | `just restarts`           | Print the boot count in the device's `/RESTARTS.txt`, then reset the Presto so Miasma runs again. That reset counts one more boot.                            |
 | `just zero-restarts`      | Set the boot count in the device's `/RESTARTS.txt` to 0, then reset the Presto. The boot that follows writes 0 and does not count itself. It writes to flash. |
+| `just soak`               | Back up, deploy the current `src/`, reset the boot count, then run the serial logger until Ctrl-C. It writes to flash.                                        |
 | `just logger [--hours N]` | Copy the Presto's serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours. It only reads, so Miasma keeps running.            |
 | `just mip <package>`      | Install a micropython-lib or GitHub package into the device's `/lib`. It writes to flash.                                                                     |
 
@@ -63,6 +64,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - After a device session, run `just reset` so the device's `main.py` runs again. The Presto takes a few seconds to reconnect over USB after `just reset` or `just set-clock`, so a recipe run straight afterwards can fail to reach it. Wait, then retry.
 - Run `just set-clock` only when syn asks for it in the current conversation, because it replaces the DS3231's time.
 - Run `just zero-restarts` only when syn asks for it in the current conversation, because it erases the boot count, which is the evidence of a brownout during a soak test. Make it the last device action before a soak, since any later reset counts a boot.
+- Run `just soak` only when syn asks for a fresh soak test in the current conversation. It runs `backup`, `deploy`, `zero-restarts`, and then `logger` in that order, so it writes to flash, erases the previous boot-count evidence, and holds the serial port until Ctrl-C. Do not run another device recipe after the reset count reaches 0 and the logger starts.
 - mpremote picks the first USB serial device. Set `PRESTO_PORT` when more than one is connected.
 - If mpremote reports `failed to access` the port, the MicroPico extension in syn's Visual Studio Code probably holds it. Ask syn to disconnect it. Never stop the editor or its processes.
 

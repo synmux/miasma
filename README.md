@@ -1325,6 +1325,7 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 | `just reset`              | Hard-resets the device, which runs `boot.py` then `main.py`                                                | no               |
 | `just restarts`           | Prints the boot count in `/RESTARTS.txt`, then resets the device, which counts one more boot               | no               |
 | `just zero-restarts`      | Sets the boot count in `/RESTARTS.txt` to 0, then resets the device, which leaves the count at 0           | **yes**          |
+| `just soak`               | Backs up, deploys, clears the boot count, then logs a soak test until Ctrl-C                               | **yes**          |
 | `just logger [--hours N]` | Copies the serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours         | no               |
 | `just mip <package>`      | Installs a micropython-lib or GitHub package into `/lib`                                                   | **yes**          |
 
@@ -1335,6 +1336,8 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 `just logger` copies the Presto's serial console to `logs/<start time>.log`, such as `logs/20261215T002921.log`, and puts the date and time, to the millisecond, at the start of each line. It shows each line in the terminal too. It runs until Ctrl-C, or for a set time with `just logger --hours 10`. It reads the port and never sends a byte, so Miasma keeps running. `.gitignore` keeps `logs/` out of the repository.
 
 Use it to watch a soak test, a long unattended run that looks for crashes and resets. A crash does not reboot the Presto. Miasma prints a traceback and stops, so the screen freezes, and only the console shows why. The boot stage in "Over-the-air updates" turns a crash into a reboot, once it is built.
+
+`just soak` prepares that test in one command. It runs `just backup`, `just deploy`, and `just zero-restarts` in that order, then starts `just logger`. The backup runs before either flash write, the deploy leaves the current `src/` running from flash, and the boot-count reset makes the first unattended run start at 0. The logger then holds the serial port until Ctrl-C. Because the recipe deploys code and erases the previous boot-count evidence, run it only when ready to start a fresh soak test.
 
 A reboot, such as one after a brownout, a dip in the supply voltage, makes the Presto's USB port disappear for a moment. The log shows `PORT LOST`, then `PORT OPEN` when the port returns, then the new boot's count and its sensor check. Miasma's own stamp starts again from zero there, as "Serial console" above describes. On 2026-12-15 a reset during a trial run showed that sequence, with the port back within a second. The log has gaps while this computer sleeps, and the boot count in `/RESTARTS.txt` still counts any reboot during them.
 
