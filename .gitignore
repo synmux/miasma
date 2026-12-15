@@ -21,3 +21,7 @@ src/secrets.py
 
 # Serial console logs from `just logger`.
 /logs/
+
+# Anything unencrypted in the backups
+/backups/*
+!/backups/*.tar.zst.age
