@@ -2,5 +2,6 @@
 
 Note: this file is maintained by **humans only**. AI models should never write to it. They are welcome to read it, if they want an idea of what's coming next.
 
-1. Replace the main screen with an (ugly is fine) live readout for all sensors, including ones which are not responding (mark them in red). Choose refresh rate carefully - it doesn't need to refresh every 2ms. If the driver wants a wait between data reads, that's a good reason to wait that long between updates. Keep the splash followed by sensor test, just replace the main screen.
-2. PMSA003I: it's the only board without a module, because it has no driver. Porting Adafruit's driver is the natural next job. Remember that it wants 30 seconds before any readings can be trusted. 30 seconds after *what*, I'm not certain. Power on presumably. Do we also need to wait between reads?
+1. PMSA003I: it's the only board without a module, because it has no driver. Porting Adafruit's driver is the natural next job. Remember that it wants 30 seconds before any readings can be trusted. 30 seconds after *what*, I'm not certain. Power on presumably. Do we also need to wait between reads?
+2. Gas sensor on the BME690 is quoted in ohms. I'm aware that it only provides a relative value which doesn't directly map to a VOC value, but is there any way we can make it more useful? Perhaps by building a baseline and detecting excursions? I have an isopropyl alcohol spray bottle which should piss it off.
+3. The constant stream of disturbers from the AS3935. Admittedly my homelab is not a RF-quiet place, but nothing which should be too bad. Is there automatic gain control on-chip? Can we do AGC externally?
