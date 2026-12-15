@@ -2,6 +2,10 @@
 
 Context for AI coding agents working on Miasma. Read [README.md](README.md) for the design, the hardware, and the development workflow. README.md is for humans. This file is for agents, so keep the two in step when either changes.
 
+## Environment
+
+If you are running inside the VS Code extension, the MicroPico extension may be connected to the Presto. syn will try to remember to disconnect it so that `just` recipes can fire, but if syn forgets, you may need to invoke `MicroPico: Disconnect` from the command palette or ask syn to.
+
 ## What this is
 
 Miasma is an ambient conditions monitor for Mog. It runs on a Pimoroni Presto, an RP2350 board with a 480×480 touchscreen, and it is written in MicroPython. Every file in `src/` runs on the device under MicroPython 1.29, never under CPython.
