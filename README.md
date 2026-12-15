@@ -1407,7 +1407,7 @@ The logger locks the port, as mpremote does, so while the logger runs, every rec
 
 `just cycle` runs that backup before the deploy. Use it for the normal deploy workflow so the backup cannot be forgotten.
 
-`just backup` encrypts each archive to the single age recipient that the `justfile` names, so an archive holds no plaintext secrets, including `secrets.py`, and the repository tracks it. Only the holder of the matching age identity can decrypt it. A `just backup` that fails can leave `backups/presto-<time>/`, a `.tar`, or a `.tar.zst` behind, unencrypted and with `secrets.py` inside. `.gitignore` ignores everything in `backups/` except `.tar.zst.age` files, so `git add` leaves them out, but they stay on disk in plain text, so delete them.
+`just backup` encrypts each archive to the single age recipient that the `justfile` names, so an archive holds no plaintext secrets, including `secrets.py`, and the repository tracks it. Only the holder of the matching age identity can decrypt it. A `just backup` that fails can leave `backups/miasma-<time>/`, a `.tar`, or a `.tar.zst` behind, unencrypted and with `secrets.py` inside. `.gitignore` ignores everything in `backups/` except `.tar.zst.age` files, so `git add` leaves them out, but they stay on disk in plain text, so delete them.
 
 mpremote picks the first USB serial device that it can open. To choose another, set `PRESTO_PORT`, for example `PRESTO_PORT=/dev/cu.usbmodem211201 just repl`.
 
