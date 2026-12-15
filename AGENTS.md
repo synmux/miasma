@@ -174,7 +174,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 `miasma.sensors.lsm6dsox`, through micropython-lib's `lsm6dsox`:
 
-- Constants: `LSM6DSOX_ADDRESS`, `LSM6DSOX_ADDRESSES`, `ACCELERATION_RANGES_G`, `ROTATION_RANGES_DPS`, `DATA_RATES_HZ`, the `DEFAULT_` settings, `ACCELERATION_SENSITIVITY_MG`, `ROTATION_SENSITIVITY_MDPS`, `STANDARD_GRAVITY_M_PER_S2`, the `TEMPERATURE_` constants, `GYROSCOPE_TURN_ON_MS`, and `SETTLING_SAMPLES`.
+- Constants: `SENSOR_NAME`, `LSM6DSOX_ADDRESS`, `LSM6DSOX_ADDRESSES`, `ACCELERATION_RANGES_G`, `ROTATION_RANGES_DPS`, `DATA_RATES_HZ`, the `DEFAULT_` settings, `ACCELERATION_SENSITIVITY_MG`, `ROTATION_SENSITIVITY_MDPS`, `STANDARD_GRAVITY_M_PER_S2`, the `TEMPERATURE_` constants, `GYROSCOPE_TURN_ON_MS`, and `SETTLING_SAMPLES`.
 - Functions: `acceleration_m_per_s2(counts, range_g)`, `rotation_dps(counts, range_dps)`, `temperature_celsius(counts)`, and `settling_time_ms(data_rate_hz)`.
 - `Lsm6dsoxReading` with `acceleration_m_per_s2`, `rotation_dps`, and `temperature_celsius`.
 - `Lsm6dsox(route, address=LSM6DSOX_ADDRESS, acceleration_range_g=DEFAULT_ACCELERATION_RANGE_G, rotation_range_dps=DEFAULT_ROTATION_RANGE_DPS, data_rate_hz=DEFAULT_DATA_RATE_HZ)`, with the attributes `address`, `acceleration_range_g`, `rotation_range_dps`, and `data_rate_hz`, and the methods `read()`, `sleep()`, and `wake()`.
@@ -183,22 +183,22 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 `miasma.sensors.lis3mdl`, through jposada202020's `micropython_lis3mdl`:
 
-- Constants: `LIS3MDL_ADDRESS`, `LIS3MDL_ADDRESSES`, `FIELD_RANGES_GAUSS`, `DEFAULT_FIELD_RANGE_GAUSS`, `COUNTS_PER_GAUSS`, `MICROTESLA_PER_GAUSS`, `DATA_RATE_HZ`, `SAMPLE_PERIOD_MS`, `TURN_ON_MS`, `CONVERSION_MS`, and `SAMPLE_TIMEOUT_MS`.
+- Constants: `SENSOR_NAME`, `LIS3MDL_ADDRESS`, `LIS3MDL_ADDRESSES`, `FIELD_RANGES_GAUSS`, `DEFAULT_FIELD_RANGE_GAUSS`, `COUNTS_PER_GAUSS`, `MICROTESLA_PER_GAUSS`, `DATA_RATE_HZ`, `SAMPLE_PERIOD_MS`, `TURN_ON_MS`, `CONVERSION_MS`, and `SAMPLE_TIMEOUT_MS`.
 - `field_microtesla(counts, range_gauss)`, and `Lis3mdlReading` with `field_microtesla`, an `(x, y, z)` tuple.
 - `Lis3mdl(route, address=LIS3MDL_ADDRESS, range_gauss=DEFAULT_FIELD_RANGE_GAUSS)`, with the attributes `address` and `range_gauss`, and the methods `read()`, `sleep()`, and `wake()`.
-- Construction and `wake()` block for about 14 ms. `read()` returns at once when a sample has arrived since the last read, and otherwise blocks for the next one, for at most `SAMPLE_PERIOD_MS`. It raises `SensorReadError` while the chip sleeps, when no sample arrives within `SAMPLE_TIMEOUT_MS`, and once the chip has lost its settings, until `wake()` writes them again.
+- Construction and `wake()` wait about 14 ms for a conversion and the first sample, and their transfers add about 10 ms at 50 kHz. `read()` returns at once when a sample has arrived since the last read. Otherwise, it blocks for the next one, which a converting chip delivers within `SAMPLE_PERIOD_MS`, and gives up after `SAMPLE_TIMEOUT_MS`. It raises `SensorReadError` while the chip sleeps, when no sample arrives within `SAMPLE_TIMEOUT_MS`, and once the chip has lost its settings, until `wake()` writes them again.
 - Call only the driver's constructor, which also starts the chip converting. Its `magnetic` reads from `0x28` without the auto-increment bit that the datasheet asks for, which the real chip tolerates, its rate names above 80 Hz are mirrored, and its `data_rate` and `operation_mode` getters raise `IndexError` on settings the chip uses. Set bit 7 of the register address for every multibyte transfer.
 
 `miasma.sensors.pmsa003i`, ported from Adafruit's CircuitPython `adafruit_pm25`, with no driver on the device:
 
-- Constants: `SENSOR_NAME`, `PMSA003I_ADDRESS`, `FRAME_LENGTH`, `WARM_UP_MS`, `ATTEMPTS`, and `ATTEMPT_GAP_MS`.
+- Constants: `SENSOR_NAME`, `PMSA003I_ADDRESS`, `FRAME_LENGTH`, the frame layout from `START_CHARACTERS` to `CHECK_CODE_OFFSET`, `WARM_UP_MS`, `ATTEMPTS`, `ATTEMPT_GAP_MS`, `READING_ACTION`, and the two failures that a retry can cure, `TORN_FRAME` and `NO_ANSWER`.
 - Functions: `frame_check_code(frame)`, `frame_is_whole(frame)`, and `decode_frame(frame)`, which raises ValueError for a frame that is not whole.
 - `Pmsa003iReading` with `pm1_0_ug_per_m3`, `pm2_5_ug_per_m3`, and `pm10_ug_per_m3`, the same three with `_cf1_` before the unit, `particles_over_0_3um_per_100ml` to `particles_over_10um_per_100ml`, `version`, and `error_code`. The fields without `cf1` are the ones for room air.
-- `Pmsa003iDiagnostics(report=log)`, with `torn_frames`, `no_answers`, `recovered_reads`, `latest`, and `take_summary()`.
-- `Pmsa003i(route, diagnostics=None)`, with `read()`, which returns a `Pmsa003iReading` in 6.3 ms at 50 kHz.
+- `Pmsa003iDiagnostics(report=log)`, with `torn_frames`, `no_answers`, `recovered_reads`, `latest`, and `take_summary()`, and the hooks that `Pmsa003i` calls: `note_transfer()`, `note_failed_attempt()`, and `note_good_frame()`.
+- `Pmsa003i(route, diagnostics=None)`, with `read()`, which returns a `Pmsa003iReading` in 6.3 ms at 50 kHz. Construction reads one good frame, with the same attempts as `read()`. Without `diagnostics`, each wrapper keeps its own, which logs to the serial console.
 - The sensor measures all the time, and every plain read starts at the frame's first byte, so never write to it. Read exactly `FRAME_LENGTH` bytes.
-- The real sensor tears about 1 read in 40 to 1 in 90, and NACKs some reads, leaving SDA held. A read therefore makes up to `ATTEMPTS` attempts, `ATTEMPT_GAP_MS` apart, each on its own `run_on_route()` so that the guard clears a held wire between them. It retries only a torn frame or `EIO`, never a timeout, a stuck bus, or a failed multiplexer. Keep it that way, and keep the worst case, about 80 ms at 50 kHz, under the readout's 250 ms.
-- Every failed attempt and every change of version or error code goes to `report`. Keep frame bytes and counts out of the messages of the errors that the wrapper raises, because a row announces a failure again whenever its message changes.
+- At 100 kHz the real sensor tore about 1 read in 40 to 1 in 90, and NACKed some reads, leaving SDA held. A read therefore makes up to `ATTEMPTS` attempts, `ATTEMPT_GAP_MS` apart, each on its own `run_on_route()` so that the guard clears a held wire between them. It retries only a torn frame or `EIO`, never a timeout, a stuck bus, or a failed multiplexer. Keep it that way. Three failed attempts take about 80 ms at 50 kHz, and a timeout, or a bus clear that waits for a held SCL, adds up to 50 ms each, so a read can take about 180 ms. Keep that under the readout's 250 ms.
+- Every failed attempt goes to `report`, unless it repeats the last failure logged with no good frame between them. So do a good frame on a second or third attempt, and every change of version or error code. Keep frame bytes and counts out of the messages of the errors that the wrapper raises, because a row announces a failure again whenever its message changes.
 - After it wakes, the sensor needs `WARM_UP_MS` before its readings are stable, because its fan must spin up. It wakes only at power-up, since nothing drives its SET pin.
 
 ## Application

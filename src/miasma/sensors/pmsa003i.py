@@ -8,10 +8,10 @@ on 2026-12-15, so the wrapper never writes to the sensor.
 This module ports `adafruit_pm25` from Adafruit_CircuitPython_PM25 at commit c9050a6fc9c94913af2db2ccc12331f065bc5be9.
 The frame checks and the order of the words are Adafruit's. The rest changed:
 
-- Adafruit's constructor tries five times, a second apart, to find the sensor. Those tries take seconds, and the
-  AS3935 needs a poll every 250 ms, so the wrapper makes ATTEMPTS attempts, ATTEMPT_GAP_MS apart.
+- Adafruit's constructor tries five times, a second apart, to find the sensor. Those tries take seconds, and the live
+  readout polls the AS3935 every 250 ms, so the wrapper makes ATTEMPTS attempts, ATTEMPT_GAP_MS apart.
 - Adafruit's `read()` raises on the first bad frame. The development Presto's sensor tore 1 read in 40 when read every
-  250 ms, so the wrapper reads again, as the next point says.
+  250 ms, so the wrapper reads again, as the paragraph after this list says.
 - Adafruit's dictionary keys "pm10 standard" and "pm10 env" mean PM1.0. The reading here names each field in full.
 - Adafruit ignores the last data word, the sensor's version and error code. The wrapper decodes them and logs them.
 - Adafruit can pulse a reset pin. The board's RESET and SET pins are not wired, so the wrapper cannot reset the sensor
@@ -24,7 +24,8 @@ On 2026-12-15 the development Presto read the sensor 600 times, 30 ms apart, thr
 - 4 reads were NACKed, which `machine.I2C` reports as OSError(EIO). After each one the sensor held SDA low, until the
   bus guard's first clock pulse freed it. The PMSA003I's EIO was also the first thing to go wrong on the night of
   2026-12-15, when the bus stuck before Miasma had a guard. Nothing has proved that it caused that night.
-- Every whole read took 3.2 ms, so the sensor does not stretch the clock, and `machine.I2C`'s 50 ms timeout has room.
+- The 76 whole reads that were timed took 3.2 ms each, so the sensor stretched the clock in none of them, and
+  `machine.I2C`'s 50 ms timeout has room.
 
 So a read tries again after a torn frame or a NACK, up to ATTEMPTS attempts with ATTEMPT_GAP_MS between them. Each
 attempt runs on its own `run_on_route`, so the bus guard checks the wires after a failed one, and clears any wire that
@@ -34,8 +35,8 @@ later that day, a whole read takes 6.3 ms, and three failed attempts take about 
 readout allows a read.
 
 `Pmsa003iDiagnostics` counts what went wrong on the way to each good frame, for the live readout's heartbeat, and logs
-each failed attempt with its frame in hex. A failure that repeats the last one logged, with no good frame between them,
-is not logged again, so a sensor that has gone stays quiet.
+each failed attempt, a torn frame with its bytes in hex and a NACK with its error. A failure that repeats the last one
+logged, with no good frame between them, is not logged again, so a sensor that has gone stays quiet.
 
 The sensor needs WARM_UP_MS after it wakes before its readings are stable, because its fan must spin up (data manual,
 section 2). It wakes when it powers up, since the wrapper never sends it to sleep.
@@ -170,9 +171,9 @@ class Pmsa003iDiagnostics:
     """What went wrong on the way to each good frame, kept across every wrapper that shares it.
 
     `torn_frames` and `no_answers` count failed attempts, and `recovered_reads` counts the reads that got a good frame
-    after one or more of them. `latest` is the last good reading, or None. Each failed attempt goes to `report` with
-    its frame in hex, unless it repeats the last one logged with no good frame between them. So do a good frame after
-    a failed attempt, and the version and error code whenever they change.
+    after one or more of them. `latest` is the last good reading, or None. Each failed attempt goes to `report`, a
+    torn frame with its bytes in hex and a NACK with its error, unless it repeats the last one logged with no good frame
+    between them. So do a good frame on a second or third attempt, and the version and error code whenever they change.
     """
 
     def __init__(self, report: "Callable[[str], object]" = log):
