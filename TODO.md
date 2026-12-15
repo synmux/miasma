@@ -7,3 +7,5 @@ Note: this file is maintained by **humans only**. AI models should never write t
 3. The light band sensor. I think the most useful output here might be colour temperature of the light. Can we calculate
    it? Does the code allow us to pull it directly? We might also show some bar graphs to make it look pretty. Or maybe a
    pie chart, each segment coloured as the centre frequency of the band.
+4. If disturbers on the AS3935 spike, warn the user to move the sensor box further away from the Presto or other
+   electronic devices.
