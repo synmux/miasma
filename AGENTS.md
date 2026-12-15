@@ -176,7 +176,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - The live readout keeps the SCD-41 in `start_periodic()`, a measurement every 5 s at up to 175 mA, beside the PMSA003I, which never stops. That load is on the 3.3 V rail budget under "Hardware". The development Presto ran it for 25 s without a reset, which proves nothing about the margin, so `start_low_power_periodic()` is the fallback.
 - Readout text is ASCII, with `C` for degrees Celsius and `uT` for microtesla. bitmap6 draws every letter as a capital, and nobody has checked which characters outside ASCII it draws.
 - `miasma.live_readout_screen`: `show_live_readout(presto, png, readout, wait_for_release, duration_ms=None)`. Each row sits on an opaque panel, and a changed row is redrawn alone and sent with `presto.partial_update()`. Like the sensor check screen, it has no tests. Pass `duration_ms` to run it for a while under `just run`, then take a screenshot.
-- To see a screen without looking at the Presto, print `memoryview(presto.display)` over serial in base64 under `just run`, and decode it on the computer as 480×480 pixels of big-endian RGB565. Each pixel takes 16 bits, 5 for red, 6 for green, and 5 for blue.
+- To see a screen without looking at the Presto, print `memoryview(presto.display)` over serial in base64 under `just run`, and decode it on the computer as 480×480 pixels of big-endian RGB565. Each pixel takes 16 bits, 5 for red, 6 for green, and 5 for blue. A screenshot shows the draw buffer, not the panel, so only syn can confirm that an update reached the glass. syn confirmed `partial_update()` on 2026-12-15.
 
 ## Host scripts
 
