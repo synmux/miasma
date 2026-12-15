@@ -196,6 +196,9 @@ zero-restarts:
     fi
     exit "$reset_status"
 
+# Prep for soak test by backing up, deploying the live code, zeroing the restart counter and starting the serial logger
+soak: backup deploy zero-restarts logger
+
 # Copy the Presto's serial console to logs/<start time>.log, timestamping each line, until Ctrl-C or --hours N. Read-only.
 logger *arguments:
     uv run --frozen python host/serial_logger.py --port "{{ presto_port }}" {{ arguments }}
