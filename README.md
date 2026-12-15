@@ -417,7 +417,9 @@ Each `read()` is one forced-mode cycle. The sensor measures temperature, pressur
 
 `gas_resistance_ohms` is `None` unless both `gas_valid` and `heater_stable` are True. A heater that never reaches its target needs a longer duration. Bosch says the plate needs about 20 ms to 30 ms to heat, and gives 200 °C to 400 °C as typical targets.
 
-The gas resistance falls when volatile organic compounds reach the heated plate. A Bosch Sensortec moderator describes it that way for reducing gases, and alcohols are reducing gases. On 2026-12-15 syn held a piece of paper wet with isopropyl alcohol next to the sensor, and the reading fell sharply. An earlier spray from the bottle seemed to raise it instead, which the moving air over the plate may explain. A reading on its own means little, since a new sensor drifts upwards as it settles and humidity changes its response. Detect changes against a baseline, and look for drops.
+The gas resistance falls when reducing gases reach the heated plate, and rises when oxidising gases do. A Bosch Sensortec moderator describes both and names chlorine cleaner, exhaust NOx, and high ozone among the oxidising gases. Alcohols and most other volatile organic compounds are reducing gases. On 2026-12-15 syn held a piece of paper wet with isopropyl alcohol next to the sensor, and the reading fell sharply. An earlier spray from the bottle seemed to raise it instead, which the moving air over the plate may explain.
+
+A reading on its own means little, since a new sensor drifts upwards as it settles and humidity changes its response. Look instead for excursions from a baseline, in either direction. Treat a rise with more care than a drop, since airflow and the settling drift also push the reading up.
 
 The driver starts with the configuration from Bosch's forced-mode example, which oversamples temperature 2×, pressure 1×, and humidity 16×, with the IIR filter off. The binding's `configure()` has different defaults for the arguments you leave out, so the wrapper always passes every setting. The driver ignores errors from `configure()`, so a missing sensor shows up only at the next `read()`.
 
