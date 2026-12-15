@@ -187,6 +187,8 @@ restarts:
 # Set the boot count in the Presto's RESTARTS.txt to 0, then reset it. Writes to flash.
 zero-restarts:
     #!/usr/bin/env bash
+    echo "Sleeping 10 for the Presto to become available"
+    sleep 10
     set -uo pipefail
     # Writing the request stops main.py, so reset even when the write failed, then report the first failure.
     request_status=0
