@@ -40,6 +40,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 | `just set-clock`          | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                          |
 | `just backup`             | Copy the device file system into an age-encrypted archive in `backups/`.                                                                           |
 | `just deploy`             | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                        |
+| `just cycle`              | Run `just backup`, then `just deploy`, as dependencies.                                                                                            |
 | `just reset`              | Hard-reset the Presto, which runs its `main.py`.                                                                                                   |
 | `just restarts`           | Print the boot count in the device's `/RESTARTS.txt`, then reset the Presto so Miasma runs again. That reset counts one more boot.                 |
 | `just logger [--hours N]` | Copy the Presto's serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours. It only reads, so Miasma keeps running. |
@@ -47,7 +48,8 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 ## Device safety rules
 
-- Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto boots Miasma from an earlier deploy, and it also holds `secrets.py`. `just deploy` no longer asks for confirmation, so that approval is the only check.
+- `just cycle` may run without checking with syn first. It backs up the Presto before running `just deploy`.
+- Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto boots Miasma from an earlier deploy, and it also holds `secrets.py`. `just deploy` does not ask for confirmation, so that approval is the only check.
 - Run `just backup` before any write to the device's flash.
 - Never publish a release for a Presto to download without explicit approval from syn in the current conversation. Publishing writes to the flash of a device that nobody can reach, so it needs more care than `just deploy`. No recipe for it exists yet, as "Over-the-air updates" explains.
 - Never print, commit, or quote `secrets.py`. The archives in `backups/` are encrypted with age, and the repository tracks them. Never try to decrypt one.

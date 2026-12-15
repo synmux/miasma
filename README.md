@@ -1251,6 +1251,7 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 | `just set-clock`          | Sets the DS3231 to this computer's clock, in UTC, checks it, then resets the device                        | no               |
 | `just backup`             | Copies the whole device file system, then compresses it with zstd and encrypts it with age into `backups/` | no               |
 | `just deploy`             | Copies `src/` to the device root, then resets the device, without asking first                             | **yes**          |
+| `just cycle`              | Runs `just backup`, then `just deploy`                                                                     | **yes**          |
 | `just reset`              | Hard-resets the device, which runs `boot.py` then `main.py`                                                | no               |
 | `just restarts`           | Prints the boot count in `/RESTARTS.txt`, then resets the device, which counts one more boot               | no               |
 | `just logger [--hours N]` | Copies the serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours         | no               |
@@ -1271,6 +1272,8 @@ A Presto that hangs can stop in the middle of a line, because MicroPython sends 
 While the logger holds the port, mpremote cannot use it, so stop the logger before any other recipe that talks to the Presto. Another program that opens the port while the logger runs can also take output away from the logger. In the trial, the REPL's reply to the reset never reached the log.
 
 `just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`. The development Presto already boots Miasma from an earlier deploy, so a deploy there updates it. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
+
+`just cycle` runs that backup before the deploy. Use it for the normal deploy workflow so the backup cannot be forgotten.
 
 `just backup` encrypts each archive to the single age recipient that the `justfile` names, so an archive holds no plaintext secrets, including `secrets.py`, and the repository tracks it. Only the holder of the matching age identity can decrypt it.
 

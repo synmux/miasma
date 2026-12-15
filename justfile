@@ -160,6 +160,9 @@ deploy:
     {{ mpremote }} fs cp -r "${entries[@]}" :
     {{ mpremote }} reset
 
+# Back up the Presto, then copy src/ onto its flash and reset it
+cycle: backup deploy
+
 # Hard-reset the Presto, which runs its boot.py and main.py
 reset:
     {{ mpremote }} reset
