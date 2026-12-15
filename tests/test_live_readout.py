@@ -341,7 +341,7 @@ def test_the_ds3231_reads_its_temperature_once_per_conversion():
     assert row.lines[1] == "chip 30.00 C"
 
 
-def test_a_failure_is_announced_once_however_often_the_row_retries():
+def test_a_failure_is_announced_once_while_the_build_keeps_failing():
     readout = ReadoutOnFakeBus(without(make_boards(), "BME690"))
     readout.run_for(3 * RETRY_INTERVAL_MS)
     announcements = readout.announcements["BME690"]
@@ -523,7 +523,7 @@ class ScriptedProbe(Probe):
         pass
 
 
-def test_a_failure_is_announced_again_only_when_its_reason_changes():
+def test_a_failed_build_is_announced_again_only_when_its_reason_changes():
     timed_out = "BME690 not found on multiplexer channel 1: [Errno 110] ETIMEDOUT"
     no_answer = "BME690 not found on multiplexer channel 1: [Errno 5] EIO"
     errors: "list[SensorError]" = [

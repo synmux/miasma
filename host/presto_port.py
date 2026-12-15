@@ -1,5 +1,5 @@
-"""Find the Presto's serial port, as `mpremote connect auto` does. Shared by the scripts in host/, which run on the
-computer under CPython, never on the Presto."""
+"""Find the Presto's serial port, in the order that `mpremote connect auto` tries the ports. Shared by the scripts in
+host/, which run on the computer under CPython, never on the Presto."""
 
 from collections.abc import Sequence
 from typing import Any, Protocol
@@ -21,7 +21,10 @@ class PortNotFoundError(Exception):
 
 
 def choose_port(requested: str, ports: "Sequence[Port]") -> str:
-    """Return `requested`, or for `auto` the first USB serial port in `ports`, as `mpremote connect auto` picks.
+    """Return `requested`, or for `auto` the first USB serial port in `ports`.
+
+    `mpremote connect auto` tries the ports in the same order but skips one that it cannot open, such as a port that
+    another program holds. This function does not try the port.
 
     Raises PortNotFoundError when `auto` finds no USB serial port.
     """

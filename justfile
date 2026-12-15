@@ -4,7 +4,7 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Serial port of the Presto. mpremote's `auto` picks the first USB serial device it finds.
+# Serial port of the Presto. mpremote's `auto` picks the first USB serial device that it can open.
 # Override per command: PRESTO_PORT=/dev/cu.usbmodem1101 just repl
 presto_port := env("PRESTO_PORT", "auto")
 mpremote := "uv run --frozen mpremote connect " + presto_port
