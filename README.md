@@ -12,7 +12,7 @@ The barometer shows too little, too. Its pressure reading is correct but impreci
 
 ## Design
 
-Miasma replaces the barometer with a [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161) and a set of sensors. The Presto is built around the [Raspberry Pi RP2350 microcontroller](https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf) and has a square 4-inch touchscreen of 480×480 pixels. A [Qw/ST Pad](https://thepihut.com/products/qw-st-pad-i2c-game-controller) adds physical controls. The design also calls for an 8 Ω mono speaker. The bill of materials does not list one yet, and "Microphone and speaker" explains why connecting it needs more hardware.
+Miasma replaces the barometer with a [Pimoroni Presto](https://thepihut.com/products/pimoroni-presto?variant=54278362956161) and a set of sensors. The Presto is built around the [Raspberry Pi RP2350 microcontroller](https://pip-assets.raspberrypi.com/categories/1214-rp2350/documents/RP-008373-DS-4-rp2350-datasheet.pdf) and has a square 4-inch touchscreen of 480×480 pixels. A [Qw/ST Pad](https://thepihut.com/products/qw-st-pad-i2c-game-controller) adds physical controls. Nothing in Miasma reads it yet, so the screens answer only to touch. The design also calls for an 8 Ω mono speaker. The bill of materials does not list one yet, and "Microphone and speaker" explains why connecting it needs more hardware.
 
 The software must keep working when any or all of the sensors, and the PCA9548 I2C multiplexer, are missing, so the code must treat every part as optional. The development Presto has had every I2C board attached since 2026-12-14, so the fakes in `tests/` are what exercise the missing cases.
 
@@ -66,9 +66,9 @@ flowchart LR
 
 ### Power
 
-The Presto runs from a 5 V supply plugged into its own USB-C port. The build has no battery. In the [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf), a Schottky diode takes USB power to the system rail, which feeds the backlight driver and the ambient LEDs. An NCP115 regulator makes the 3.3 V rail from the system rail.
+The Presto runs from a 5 V supply plugged into its own USB-C port. The build has no battery. In the [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf), a Schottky diode takes USB power to the system rail, which feeds the backlight driver and the ambient LEDs. `miasma.app` builds `Presto(ambient_light=True)`, which turns the ambient LEDs on, so they count in the USB supply's total. An NCP115 regulator makes the 3.3 V rail from the system rail.
 
-The 3.3 V rail has the tighter budget. It feeds the RP2350, the wireless module, the flash and PSRAM chips, the display logic, the microSD slot, and the Qw/ST port, so every I2C board shares it. onsemi rates the [NCP115](https://www.onsemi.com/download/data-sheet/pdf/ncp115-d.pdf) for 300 mA.
+The 3.3 V rail has the tighter budget. It feeds the RP2350, the wireless module, the flash and PSRAM chips, the display logic, the microSD slot, and the Qw/ST port, so every I2C board shares it. Building a `Presto` activates the wireless module on every run, because its constructor builds an `EzWiFi`, which calls `network.WLAN(network.STA_IF).active(True)`. Miasma never connects, as the TODO under "DS3231" says. onsemi rates the [NCP115](https://www.onsemi.com/download/data-sheet/pdf/ncp115-d.pdf) for 300 mA.
 
 Two sensors take a large share of that rail. The [PMSA003I](https://www.adafruit.com/product/4632) draws up to 100 mA at 5 V while active. Adafruit's board makes that 5 V from the 3.3 V rail with an [AP3602A](https://www.diodes.com/datasheet/download/AP3602A.pdf) charge pump, which doubles the voltage and so draws about twice its output current, so the sensor can take about 200 mA from the rail. The [SCD-41](https://sensirion.com/media/documents/48C4B7FB/64C134E7/Sensirion_SCD4x_Datasheet.pdf) averages 15 mA in its default periodic mode, and the low-power periodic mode that `Scd41.start_low_power_periodic()` starts brings the average down to 3.2 mA. Each measurement draws a typical 175 mA at 3.3 V and at most 205 mA, and Sensirion counts that as a sustained current.
 
@@ -88,7 +88,7 @@ The PMSA003I sleeps only while its SET pin is low. Plantower's [datasheet](https
 
 Adafruit's [breakout schematic](https://github.com/adafruit/Adafruit-PMSA003I-PCB) joins the SET header pin to the module through a 1N4148 diode. A 100 kΩ resistor holds the module's side at 3.3 V, so the header pin can only pull SET low, and the sensor runs while that pin floats. The same line feeds the shutdown input of the charge pump. The diode's drop may leave that input above the chip's 0.3 V low threshold, so the charge pump may stay on, idling, while the module sleeps.
 
-Every Presto pin already has a job, so an I2C GPIO expander on a free hub port has to drive SET. STEMMA QT carries only the I2C bus and power. Solder a header pin onto the expander's GPIO pad and another onto the PMSA003I's SET pad, then join the two with a jumper wire. Choose an expander that leaves the pin high or floating at power-up, so the sensor still runs if the app never starts.
+Every Presto pin but GPIO 0 already has a job, and GPIO 0 reaches only a bare test pad, so this section drives SET from an I2C GPIO expander on a free hub port. STEMMA QT carries only the I2C bus and power. Solder a header pin onto the expander's GPIO pad and another onto the PMSA003I's SET pad, then join the two with a jumper wire. Choose an expander that leaves the pin high or floating at power-up, so the sensor still runs if the app never starts.
 
 | Board                                                                                                                            | Address | Pins at power-up                                                                                                                                                                                                          | MicroPython driver                                                                                                                            |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -140,11 +140,11 @@ The microSD slot holds the only Presto pins that could be freed, GPIO 34 to 39, 
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), the MicroPython 1.29 Unix port for the logic tests (`brew install micropython`), and a Presto connected over USB-C.
+You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), the MicroPython 1.29 Unix port for the logic tests (`brew install micropython`), zstd and age for `just backup` (`brew install zstd age`), and a Presto connected over USB-C.
 
 ```fish
 just setup          # install host tools into .venv, and MicroPython stubs into ./typings
-just check          # lint, format check, type check, MicroPython compile check, device and host tests
+just check          # lint, format check, type check, MicroPython compile check, logic and host tests
 just run            # run src/main.py on the Presto without writing to its flash
 ```
 
@@ -154,7 +154,7 @@ Run `just` with no arguments to list every recipe. The recipes run under bash, s
 
 The project has two Python environments, so it uses two package managers. Host tooling and the scripts in `host/` run on your computer under CPython, and `uv` manages them. `pyproject.toml` declares the tools and `uv.lock` pins them. Device libraries run on the Presto under MicroPython, and MicroPython's own installer, `mip`, puts them on the device with `just mip <package>`.
 
-Two MicroPython-specific project managers exist, and neither beats `uv` here. [micropy-cli](https://github.com/BradenM/micropy-cli) has had no release since August 2023. [mpstubs](https://micropython-stubs.readthedocs.io/en/main/12_mpstubs.html), from the maintainer of the MicroPython stubs, first reached PyPI in December 2026. That falls inside the 7-day `exclude-newer` cooldown in the global `uv` config, so `uvx mpstubs` refuses to resolve it. The Pyright configuration in `pyproject.toml` follows the mpstubs template, so the project loses nothing.
+Two MicroPython-specific project managers exist, and neither beats `uv` here. [micropy-cli](https://github.com/BradenM/micropy-cli) has had no release since August 2023. [mpstubs](https://micropython-stubs.readthedocs.io/en/main/12_mpstubs.html), from the maintainer of the MicroPython stubs, first reached PyPI in December 2026. On 2026-12-10, when this section was written, that fell inside the 7-day `exclude-newer` cooldown in the global `uv` config, so `uvx mpstubs` refused to resolve it. The Pyright configuration in `pyproject.toml` follows the mpstubs template, so the project loses nothing.
 
 | Tool                                                                                             | Version | Purpose                                                                                        |
 | ------------------------------------------------------------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
@@ -172,13 +172,13 @@ The development Presto runs Pimoroni's [Presto firmware v2.0.0](https://github.c
 
 On the device, `version.PIMORONI_PICO_SHA` reports `b96a8cbe`, which is the Presto repository's v2.0.0 commit. pimoroni-pico's `genversion.sh` fills that constant from `$GITHUB_SHA`, and the build runs in the Presto repository, so the name misleads. Use the pimoroni-pico tag above when you need the C++ source. Frozen modules are Python modules compiled into the firmware image, so they import without any file on the device.
 
-| Kind                            | Modules                                                                                  |
-| ------------------------------- | ---------------------------------------------------------------------------------------- |
-| Pimoroni C modules              | `picographics`, `picovector`, `pimoroni_i2c`, `ulab`, and drivers for 25 breakouts       |
-| Frozen Pimoroni Python modules  | `presto`, `touch`, `ezwifi`, `qwstpad`, `psram`, `lsm6ds3`                               |
-| Frozen micropython-lib packages | `umqtt.simple`, `urllib.urequest`, `sdcard`, `datetime`, `aioble`, `requests`, `ntptime` |
+| Kind                            | Modules                                                                                                                                                                    |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pimoroni C modules              | `picographics`, `picovector`, `pngdec`, `jpegdec`, `qrcode`, `plasma`, `pimoroni_i2c`, `pimoroni_bus`, `adcfft`, `cppmem`, `_presto`, `ulab`, and drivers for 25 breakouts |
+| Frozen Pimoroni Python modules  | `presto`, `touch`, `ezwifi`, `qwstpad`, `psram`, `lsm6ds3`                                                                                                                 |
+| Frozen micropython-lib packages | `umqtt.simple`, `urllib.urequest`, `sdcard`, `datetime`, `aioble`, `requests`, `ntptime`                                                                                   |
 
-The firmware has no LVGL, so the UI uses PicoGraphics and PicoVector.
+The firmware has no LVGL. The UI draws with PicoGraphics and pngdec, and PicoVector is there if a screen needs it.
 
 ### Drivers for the bill of materials
 
@@ -193,28 +193,30 @@ Six parts from the bill of materials already have drivers in the firmware, so th
 | Adafruit SPH0645LM4H | sound                                | `machine.I2S`       | [MicroPython's `machine.I2S` reference](https://docs.micropython.org/en/latest/library/machine.I2S.html) and [Mike Teachman's I2S examples](https://github.com/miketeachman/micropython-i2s-examples) | full signatures |
 | Qw/ST Pad            | button presses                       | `qwstpad`           | [pimoroni/qwstpad-micropython](https://github.com/pimoroni/qwstpad-micropython)                                                                                                                       | real source     |
 
-Miasma does not use the firmware's `breakout_icp10125` because it builds the pressure from the wrong bytes and reads the calibration words as unsigned. "ICP-10125" under "Sensor modules" explains each defect and what it costs.
+Miasma does not use the firmware's `breakout_icp10125` because it builds the pressure from the wrong bytes, reads the calibration words as unsigned, and ignores bus errors. "ICP-10125" under "Sensor modules" explains each defect and what it costs.
 
-Miasma does not use the firmware's `breakout_as7343`, because it can hang the app, returns stale data, and sets the wrong integration time. "AS7343" under "Sensor modules" explains each defect.
+Miasma does not use the firmware's `breakout_as7343`, because it can hang the app, returns stale data, sets the wrong integration time, and drops the saturation flag. "AS7343" under "Sensor modules" explains each defect.
 
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
 The other five parts have no firmware driver. The lightning sensor, the DS3231, and the 9-DoF board's two chips each need a third-party driver on the device, four in all. `just mip` installs each one into `/lib`, which writes to flash, so run `just backup` first. The PCA9548 needs no driver because `miasma.multiplexer` writes its channel mask, and Miasma carries a port of Adafruit's PMSA003I driver. The 9-DoF board carries two chips, so it takes two rows.
 
-| Part                                                 | Measures                       | Driver                                                                                                                                                           | Install                                                                    | Licence |
-| ---------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------- |
-| DFRobot Gravity Lightning Distance Sensor, SEN0290   | lightning distance and energy  | DFRobot's [MicroPython driver](https://github.com/DFRobot/DFRobot_AS3935/tree/master/MicroPython)                                                                | `just mip github:DFRobot/DFRobot_AS3935/MicroPython/DFRobot_AS3935_Lib.py` | MIT     |
-| Adafruit DS3231                                      | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231)                                                            | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py`      | MIT     |
-| Adafruit PCA9548                                     | I2C multiplexer                | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py)                                                                                     | not needed, because `miasma.multiplexer` covers it                         | MIT     |
-| Adafruit PMSA003I                                    | particulate matter             | Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py), ported into `miasma.sensors.pmsa003i` | not needed, because the port is in `src/`                                  | MIT     |
-| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation      | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox)                                      | `just mip lsm6dsox`                                                        | MIT     |
-| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip  | magnetic field                 | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived                                                   | `just mip github:jposada202020/MicroPython_LIS3MDL`                        | MIT     |
+| Part                                                 | Measures                       | Driver                                                                                                                                                           | Install                                                                                                                             | Licence |
+| ---------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| DFRobot Gravity Lightning Distance Sensor, SEN0290   | lightning distance and energy  | DFRobot's [MicroPython driver](https://github.com/DFRobot/DFRobot_AS3935/tree/master/MicroPython)                                                                | `just mip github:DFRobot/DFRobot_AS3935/MicroPython/DFRobot_AS3935_Lib.py@1d974051b06a0d3930311fc47a98b1fabfb1f35c`                 | MIT     |
+| Adafruit DS3231                                      | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231)                                                            | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py@6c4b362c0c0eb2ab8424dbe63587283154293ad0`                      | MIT     |
+| Adafruit PCA9548                                     | I2C multiplexer                | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py)                                                                                     | not needed, because `miasma.multiplexer` covers it                                                                                  | MIT     |
+| Adafruit PMSA003I                                    | particulate matter             | Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py), ported into `miasma.sensors.pmsa003i` | not needed, because the port is in `src/`                                                                                           | MIT     |
+| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation      | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox)                                      | `just mip github:micropython/micropython-lib/micropython/drivers/imu/lsm6dsox/lsm6dsox.py@ee4bb8ff139e24c42b739935fbd8ec7c4d061e02` | MIT     |
+| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip  | magnetic field                 | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived                                                   | `just mip github:jposada202020/MicroPython_LIS3MDL@c4fdb898458c09079972dfd288a51552d6ce23f1`                                        | MIT     |
 
 The lightning sensor is built around the AS3935 chip, which the block diagram names. DFRobot makes the sensor, and its repository keeps the MicroPython driver beside the Arduino library.
 
 Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the general-purpose one, and it supports alarms.
 
-`just vendor-drivers` copies the AS3935, DS3231, LSM6DSOX, and LIS3MDL drivers into `stubs/drivers/` for the type checker and the logic tests. The `justfile` pins the commit of each. The install commands above take the newest copy. The development Presto has run the commits that the `justfile` pins since 2026-12-14. To install a pinned commit, add `@` and the commit to the GitHub path, as in `just mip github:micropython/micropython-lib/micropython/drivers/imu/lsm6dsox/lsm6dsox.py@ee4bb8ff139e24c42b739935fbd8ec7c4d061e02`. When a driver changes upstream, move its pin, run `just vendor-drivers`, and run `just check` before you install it.
+`just vendor-drivers` copies the AS3935, DS3231, LSM6DSOX, and LIS3MDL drivers into `stubs/drivers/` for the type checker and the logic tests. The `justfile` pins the commit of each. Each install command in the table takes that commit, so the device runs the code that the logic tests ran. Without the `@` and the commit, `just mip` takes the newest copy instead. The development Presto has run the commits that the `justfile` pins since 2026-12-14. When a driver changes upstream, move its pin in the `justfile`, in its install command in the table, and in the `drivers/` row of `stubs/README.md`. Then, before you install it, run `just vendor-drivers` and `just check`.
+
+The LSM6DSOX driver has no pin of its own. It comes from `micropython_lib_ref`, which `just vendor-frozen` also uses and which must match the firmware, as "Update the firmware" explains. To move the LSM6DSOX driver alone, give it its own ref in the `justfile` first.
 
 Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so `miasma.multiplexer` does it without that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it. Open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set the mask when the application starts.
 
@@ -222,7 +224,7 @@ Adafruit's PMSA003I driver reads a 32-byte frame from I2C address `0x12` and che
 
 The 9-DoF board puts both chips on one bus, the LSM6DSOX at `0x6A` and the LIS3MDL at `0x1C`. The firmware's frozen `lsm6ds3` module is for the older LSM6DS3. It never reads the chip's identity register, so it raises no error when an LSM6DSOX answers instead. micropython-lib's `lsm6dsox` checks for the LSM6DSOX's identity value, `0x6C`, so use it for this board.
 
-jposada202020 has archived the LIS3MDL repository, and its README marks the driver deprecated, so the driver gets no fixes. mip still installs it from GitHub. Its three files are small enough to copy into `src/miasma/` if the repository disappears.
+jposada202020 has archived the LIS3MDL repository, and its README marks the driver deprecated, so the driver gets no fixes. mip still installs it from GitHub. Its three files are small enough to copy into `src/micropython_lis3mdl/` if the repository disappears, and `stubs/drivers/micropython_lis3mdl/` already holds them at the pinned commit. Keep the package's name, because `lis3mdl.py` imports `micropython_lis3mdl.i2c_helpers` and `miasma.sensors.lis3mdl` imports `micropython_lis3mdl.lis3mdl`. `just check` lints and type-checks everything in `src/`, and ruff reports errors in these files as they stand, so fix them or exclude the folder in `pyproject.toml`.
 
 ## Sensor modules
 
@@ -1390,7 +1392,7 @@ A test proves the logic and the driver calls, not the hardware. Hardware tests n
 Code in `src/` runs on MicroPython, so the editor must judge it against MicroPython's library, not CPython's. basedpyright resolves imports from five sources, and the first match wins.
 
 1. `typings/` holds the PyPI stubs for MicroPython 1.29 on the RP2350, covering `machine`, `rp2`, `network`, `time`, and the rest of the core. `stubPath` gives these priority over everything. `typeshedPath` swaps CPython's standard library stubs for MicroPython's, so `time.ticks_ms()` resolves and `time.perf_counter()` is an error.
-2. `stubs/frozen/` holds the real source of the frozen modules, taken from the exact commits used to build the firmware. Go to definition opens the code the Presto runs.
+2. `stubs/frozen/` holds the real source of ten of the frozen modules, the ones that the PyPI stubs lack, taken from the exact commits used to build the firmware. Go to definition opens the code the Presto runs. The PyPI stubs in `typings/` cover others, such as `aioble`, `requests`, and `ntptime`.
 3. `stubs/pimoroni/` holds 23 modules from Pimoroni's [pimoroni-pico-stubs](https://github.com/pimoroni/pimoroni-pico-stubs), with real signatures.
 4. `stubs/device/` holds names-only stubs for every Pimoroni C module, generated from the Presto by `just stubs-device`. They give completion and catch misspelt names, but every signature is `(*args, **kwargs) -> Any`.
 5. `stubs/drivers/` holds the real source of the third-party sensor drivers that `just mip` installs, at the commits pinned in the `justfile`. `just vendor-drivers` refreshes it. The logic tests run these drivers against the fake bus.

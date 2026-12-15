@@ -1,7 +1,7 @@
 """The application: a splash screen, the sensor check screen, then the live readout, which runs until power-off.
 
-TODO: the real monitor (a designed main screen, MQTT reporting, and Wi-Fi with network time). See "Design" in
-README.md.
+TODO: the real monitor, with a designed main screen, MQTT reporting (the block diagram in "Design" in README.md), and
+Wi-Fi with network time (the TODO under "DS3231" in README.md).
 """
 
 import machine

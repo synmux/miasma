@@ -30,7 +30,7 @@ default-groups = ["dev"]
 # ###################################################################
 # basedpyright (CLI, Zed, the VS Code extension, Neovim) and pyright read this table.
 # Pylance also reads it but ignores venvPath/venv, so it sees the host's CPython stdlib.
-# See "Editor setup" in README.md.
+# See "Type checking and editor setup" in README.md.
 # ###################################################################
 [tool.pyright]
 include = ["src", "tools", "tests"]
