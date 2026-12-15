@@ -199,16 +199,16 @@ Miasma does not use the firmware's `breakout_as7343`, because it can hang the ap
 
 The SPH0645LM4H uses non-standard I2S timing. The SPH0645LM4H workaround in Mike Teachman's README fixes it by right-shifting every sample with `I2S.shift()`, which the Presto's firmware provides. The microphone is not connected yet, and "Microphone and speaker" explains why.
 
-The other five parts have no firmware driver. The lightning sensor, the DS3231, and the 9-DoF board's two chips each need a third-party driver on the device, four in all. `just mip` installs each one into `/lib`, which writes to flash, so run `just backup` first. The PCA9548 needs no driver because `miasma.multiplexer` writes its channel mask, and the PMSA003I has no MicroPython driver yet. The 9-DoF board carries two chips, so it takes two rows.
+The other five parts have no firmware driver. The lightning sensor, the DS3231, and the 9-DoF board's two chips each need a third-party driver on the device, four in all. `just mip` installs each one into `/lib`, which writes to flash, so run `just backup` first. The PCA9548 needs no driver because `miasma.multiplexer` writes its channel mask, and Miasma carries a port of Adafruit's PMSA003I driver. The 9-DoF board carries two chips, so it takes two rows.
 
-| Part                                                 | Measures                       | Driver                                                                                                                                                                   | Install                                                                    | Licence |
-| ---------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------- |
-| DFRobot Gravity Lightning Distance Sensor, SEN0290   | lightning distance and energy  | DFRobot's [MicroPython driver](https://github.com/DFRobot/DFRobot_AS3935/tree/master/MicroPython)                                                                        | `just mip github:DFRobot/DFRobot_AS3935/MicroPython/DFRobot_AS3935_Lib.py` | MIT     |
-| Adafruit DS3231                                      | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231)                                                                    | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py`      | MIT     |
-| Adafruit PCA9548                                     | I2C multiplexer                | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py)                                                                                             | not needed, because `miasma.multiplexer` covers it                         | MIT     |
-| Adafruit PMSA003I                                    | particulate matter             | None for MicroPython. Port Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py) into `src/miasma/`. | not applicable                                                             | MIT     |
-| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation      | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox)                                              | `just mip lsm6dsox`                                                        | MIT     |
-| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip  | magnetic field                 | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived                                                           | `just mip github:jposada202020/MicroPython_LIS3MDL`                        | MIT     |
+| Part                                                 | Measures                       | Driver                                                                                                                                                           | Install                                                                    | Licence |
+| ---------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------- |
+| DFRobot Gravity Lightning Distance Sensor, SEN0290   | lightning distance and energy  | DFRobot's [MicroPython driver](https://github.com/DFRobot/DFRobot_AS3935/tree/master/MicroPython)                                                                | `just mip github:DFRobot/DFRobot_AS3935/MicroPython/DFRobot_AS3935_Lib.py` | MIT     |
+| Adafruit DS3231                                      | time, kept by a backup battery | Peter Hinch's [`ds3231_gen.py`](https://github.com/peterhinch/micropython-samples/tree/master/DS3231)                                                            | `just mip github:peterhinch/micropython-samples/DS3231/ds3231_gen.py`      | MIT     |
+| Adafruit PCA9548                                     | I2C multiplexer                | SparkFun's [`qwiic_tca9548a`](https://github.com/sparkfun/qwiic_tca9548a_py)                                                                                     | not needed, because `miasma.multiplexer` covers it                         | MIT     |
+| Adafruit PMSA003I                                    | particulate matter             | Adafruit's [CircuitPython driver](https://github.com/adafruit/Adafruit_CircuitPython_PM25/blob/main/adafruit_pm25/i2c.py), ported into `miasma.sensors.pmsa003i` | not needed, because the port is in `src/`                                  | MIT     |
+| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LSM6DSOX chip | acceleration and rotation      | micropython-lib's [`lsm6dsox`](https://github.com/micropython/micropython-lib/tree/master/micropython/drivers/imu/lsm6dsox)                                      | `just mip lsm6dsox`                                                        | MIT     |
+| Adafruit LSM6DSOX + LIS3MDL 9-DoF IMU, LIS3MDL chip  | magnetic field                 | jposada202020's [MicroPython_LIS3MDL](https://github.com/jposada202020/MicroPython_LIS3MDL), which is archived                                                   | `just mip github:jposada202020/MicroPython_LIS3MDL`                        | MIT     |
 
 The lightning sensor is built around the AS3935 chip, which the block diagram names. DFRobot makes the sensor, and its repository keeps the MicroPython driver beside the Arduino library.
 
@@ -218,7 +218,7 @@ Peter Hinch's repository has three DS3231 drivers. `ds3231_gen.py` is the genera
 
 Adafruit sells the PCA9548 as TCA9548A compatible, so the TCA9548A driver applies. The SparkFun package also installs SparkFun's `Qwiic_I2C_Py` layer. Selecting a channel is a single-byte write to the multiplexer, `i2c.writeto(0x70, bytes([1 << channel]))`, so `miasma.multiplexer` does it without that dependency. Pimoroni's firmware drivers have no multiplexer support, so select the right channel before you talk to a sensor behind it. Open one channel at a time. The PCA9548 keeps its channel mask across a MicroPython soft reset (Ctrl-D or `machine.soft_reset()`), so set the mask when the application starts.
 
-Adafruit's PMSA003I driver reads a 32-byte frame from I2C address `0x12` and checks the checksum in its last two bytes. It depends on CircuitPython's `adafruit_bus_device` and `digitalio`, so the port reads the frame with `machine.I2C.readfrom_into` instead.
+Adafruit's PMSA003I driver reads a 32-byte frame from I2C address `0x12` and checks the checksum in its last two bytes. It depends on CircuitPython's `adafruit_bus_device` and `digitalio`, so the port reads the frame with `machine.I2C.readfrom_into` instead. "PMSA003I" under "Sensor modules" lists what else the port changes.
 
 The 9-DoF board puts both chips on one bus, the LSM6DSOX at `0x6A` and the LIS3MDL at `0x1C`. The firmware's frozen `lsm6ds3` module is for the older LSM6DS3. It never reads the chip's identity register, so it raises no error when an LSM6DSOX answers instead. micropython-lib's `lsm6dsox` checks for the LSM6DSOX's identity value, `0x6C`, so use it for this board.
 
@@ -228,11 +228,11 @@ jposada202020 has archived the LIS3MDL repository, and its README marks the driv
 
 The `miasma.sensors` package wraps each sensor that has a driver, one module per chip, so the 9-DoF board has two. Every wrapper reaches its board through a `Route` and selects the board's multiplexer channel before each access. It converts the driver's raw output into physical units, and it turns every bus or driver failure into a `SensorError`, so the application keeps running when a sensor is missing.
 
-The PMSA003I has no MicroPython driver yet, so it has no module. The Qw/ST Pad is a controller, and the firmware's `qwstpad` module already covers it. The SPH0645LM4H microphone is not connected.
+The Qw/ST Pad is a controller, and the firmware's `qwstpad` module already covers it. The SPH0645LM4H microphone is not connected.
 
 On 2026-12-14 every wrapper in this section read its sensor on the development Presto, through the channel map in `miasma.multiplexer`, and every reading was physically plausible. The logic tests in `tests/` run each wrapper against a fake bus, which covers the failure paths that real sensors rarely show.
 
-Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import. The ICP-10125 and AS7343 wrappers use no driver, because they talk to their chips directly.
+Each wrapper imports its driver when you build the sensor class, never at module level. A missing third-party driver then raises `DriverMissingError` instead of stopping the import. The ICP-10125, AS7343, and PMSA003I wrappers use no driver, because they talk to their chips directly.
 
 A wait that must last a minimum time, such as a conversion time, belongs in `time.sleep_us()`. MicroPython's documentation says that `time.sleep_ms(n)` waits at least n ms, but on the Presto it can return just over n − 1 ms after the call. The rp2 port's `mp_hal_delay_ms()` counts whole millisecond ticks from the tick in progress when it starts, and an interrupt can wake it before its deadline. `sleep_us()` busy-waits to a microsecond deadline, so it never returns early. On 2026-12-14 the development Presto's `sleep_ms(2)` was short in 2 calls of 400, the shortest 1.014 ms. Each call in a loop starts in the tick where the last one ended, so a loop of `sleep_ms()` calls loses under 1 ms in total. The early return matters only for a wait with less than 1 ms to spare, as the ICP-10125's `LOW_POWER` wait had. `fake_clock.with_sleep_ms_returning_early()` runs a test with the same behaviour, starting 1 µs before a tick.
 
@@ -298,6 +298,8 @@ A bus stuck that way in the overnight soak test of 2026-12-15, and `logs/2026121
 The log has no `PORT LOST` between 01:32 and 11:33, so the RP2350 never reset by itself that night.
 
 `ETIMEDOUT` is what `machine.I2C` raises when it has waited 50 ms for a wire that stays low, so a board held SDA or SCL from 03:30:59 on. The PMSA003I is the suspect, because its failure came first both times and its channel was the open one. Another project that uses this sensor [reports](https://github.com/roepkefeller/air-quality-sensor) that it sometimes holds the data wire low. The log cannot show which wire was held or which board held it, and it cannot show why. A dip in the 3.3 V rail, which "Power" above describes, is one possible cause, and a fault in the sensor's own firmware is another.
+
+Later that day the development Presto read the PMSA003I 600 times, 30 ms apart, with the guard below in place. That is over 300 times as often as Miasma's check read it that night. Four reads failed with `EIO`, and after each one the sensor held SDA low until the guard's first clock pulse freed it. So the sensor alone can produce the first step of that night's log, an `EIO` that leaves a wire held. Nobody has proved that it caused that night's fault, because that run had no guard to send the pulse and nothing recorded which wire was held. "PMSA003I" under "Sensor modules" has the rest of the measurements.
 
 Three facts explain why the fault lasted until the power went off:
 
@@ -777,6 +779,64 @@ Building the driver starts the chip at its power-on settings. Construction and `
 Each `read()` first compares the five control registers with the configuration. A board that lost power starts again powered down with its default settings, so `read()` then raises `SensorReadError` until `wake()` writes the configuration again, instead of waiting for a sample that never comes.
 
 The field is along the chip's axes, and it includes the offsets that the board and its surroundings add. A compass heading needs calibration for those offsets, and the LSM6DSOX's accelerometer to correct for a board that is not level. The wrapper leaves both to the application. It also leaves the chip's temperature sensor off because the LSM6DSOX reports its own temperature with every sample.
+
+### PMSA003I
+
+`miasma.sensors.pmsa003i` reads the Plantower PMSA003I at `0x12`. It ports Adafruit's CircuitPython driver, `adafruit_pm25` from [Adafruit_CircuitPython_PM25](https://github.com/adafruit/Adafruit_CircuitPython_PM25) at commit `c9050a6fc9c94913af2db2ccc12331f065bc5be9`, and carries that driver's MIT licence notice. The sensor takes no commands. It measures all the time, and a plain 32-byte read returns its latest frame, which section 3.1 of Plantower's [data manual](https://cdn-shop.adafruit.com/product-files/4505/4505_PMSA003I_series_data_manual_English_V2.6.pdf) (V2.6) calls a continuous read. The wrapper never writes to the sensor.
+
+| Name                                                                            | Kind      | Meaning                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PMSA003I_ADDRESS`, `SENSOR_NAME`                                               | constant  | `0x12`, and `"PMSA003I"`                                                                                                                                                                            |
+| `FRAME_LENGTH`                                                                  | constant  | `32`, the bytes in a frame                                                                                                                                                                          |
+| `WARM_UP_MS`                                                                    | constant  | `30000`. The data manual asks for 30 s after the sensor wakes before its readings are stable, while its fan spins up.                                                                               |
+| `ATTEMPTS`, `ATTEMPT_GAP_MS`                                                    | constant  | `3` and `30`, the most reads that one reading may take and the milliseconds between them                                                                                                            |
+| `frame_check_code(frame)`                                                       | function  | The 16-bit sum of the frame's first 30 bytes, which its last two bytes should hold                                                                                                                  |
+| `frame_is_whole(frame)`                                                         | function  | Whether a frame has 32 bytes, the start characters `BM`, a frame length of 28, and a check code that matches                                                                                        |
+| `decode_frame(frame)`                                                           | function  | Returns a `Pmsa003iReading`. Raises `ValueError` for a frame that is not whole, so a torn frame can never be read as data.                                                                          |
+| `Pmsa003iReading`                                                               | class     | `pm1_0_ug_per_m3`, `pm2_5_ug_per_m3`, and `pm10_ug_per_m3`; the same three under the CF=1 calibration, as `pm1_0_cf1_ug_per_m3` and so on; six `particles_over_` counts; `version` and `error_code` |
+| `Pmsa003iDiagnostics(report=log)`                                               | class     | Counts and logs the failed attempts of every wrapper that shares it                                                                                                                                 |
+| `Pmsa003iDiagnostics.torn_frames`, `.no_answers`, `.recovered_reads`, `.latest` | attribute | Failed attempts of each kind, reads that got a good frame after a failed attempt, and the last good reading                                                                                         |
+| `Pmsa003iDiagnostics.take_summary()`                                            | method    | One line for the live readout's heartbeat, with the slowest read since the last call                                                                                                                |
+| `Pmsa003i(route, diagnostics=None)`                                             | class     | Reads one good frame. Raises `SensorNotFoundError` when no attempt gets one.                                                                                                                        |
+| `Pmsa003i.read()`                                                               | method    | Returns a `Pmsa003iReading` in 3.2 ms. Raises `SensorReadError` when every attempt fails, which takes about 70 ms, and at once on a timeout, a stuck bus, or a failed multiplexer.                  |
+
+A frame holds thirteen 16-bit data words, high byte first, after the start characters and the frame length. Its last two bytes hold the check code.
+
+| Data word | Meaning                                                                                               |
+| --------- | ----------------------------------------------------------------------------------------------------- |
+| 1 to 3    | PM1.0, PM2.5, and PM10 in µg/m³ under the CF=1 "standard particle" calibration                        |
+| 4 to 6    | PM1.0, PM2.5, and PM10 in µg/m³ "under atmospheric environment"                                       |
+| 7 to 12   | The number of particles larger than 0.3, 0.5, 1.0, 2.5, 5.0, and 10 µm in 0.1 L of air                |
+| 13        | A version in the high byte and an error code in the low one, which the data manual leaves unexplained |
+
+For room air, use the fields without `cf1`. The data manual says that CF=1 "should be used in the factory environment".
+
+The sensor refreshes its frame every 2.3 s in steady air, and every 200 to 800 ms while the concentration changes fast. A read between refreshes returns the last frame again, so reads need no gap between them. In ten pairs of reads with no gap, both reads of each pair returned the same whole frame. Its readings need `WARM_UP_MS` to settle after it wakes. Here that means after it powers up, because the wrapper never puts it to sleep.
+
+The development Presto read the sensor on 2026-12-15 through `machine.I2C` at 100 kHz, in clean indoor air:
+
+- Every read started at the frame's first byte, even straight after a 1-, 2-, 5-, 16-, or 31-byte read. So a plain read never falls out of step with the frame, and the wrapper needs no write to set a register.
+- Every whole 32-byte read took 3.205 to 3.219 ms, so the sensor never stretched the clock, and `machine.I2C`'s 50 ms timeout has room.
+- Some reads came back torn. Partway through, the sensor stopped driving SDA, so the rest of the frame read `0xff`, and sometimes the byte where it stopped came back garbled. One read in 40 tore with 250 ms between reads, and 7 in 600 with 30 ms between them. The tear fell anywhere from byte 4 to byte 30. The check code caught every torn frame, and the next read was whole each time.
+- With 30 ms between reads, 4 reads in 600 failed with `EIO`. After each one the sensor held SDA low until the bus guard's first clock pulse freed it. "A stuck bus" above explains why that matters.
+- Every PM figure read 0 µg/m³, and the sensor counted between 27 and 49 particles over 0.3 µm in each 0.1 L. The version byte read `0x97` and the error code `0x00` in every whole frame.
+
+So a read tries again after a torn frame or an `EIO`, up to `ATTEMPTS` times, `ATTEMPT_GAP_MS` apart. The Presto tested a gap of 30 ms after an `EIO`, and the next read was whole every time. Each attempt runs on its own `run_on_route()`. The guard therefore checks the wires after a failed attempt, and clears a wire that the sensor holds, before the next one starts. A timeout, a stuck bus, or a failed multiplexer is never retried. The guard deals with those, and another attempt only adds traffic to a bus in trouble.
+
+Each failed attempt goes to the serial console with its frame in hex. A frame's version and error code go there when the first good frame arrives and whenever they change. The wrapper also logs a good frame that follows a failed attempt. It does not log a failure again while it repeats the last one logged with no good frame between them, so a sensor that has gone stays quiet. A torn frame looks like this in the logic tests, which use the frames captured on the Presto:
+
+```plaintext
+PMSA003I on multiplexer channel 4: attempt 1 of 3 failed: torn frame 424d001c000000000000000000000000001e0019000000000000000097ffffff
+PMSA003I on multiplexer channel 4: good frame on attempt 2 of 3
+```
+
+The port changes Adafruit's driver in five ways:
+
+- Adafruit's constructor tries five times, a second apart, to find the sensor. Those tries take seconds, and the AS3935 needs a poll every 250 ms, so the wrapper makes three attempts 30 ms apart.
+- Adafruit's `read()` raises on the first bad frame. The wrapper reads again, as above.
+- Adafruit's dictionary keys `"pm10 standard"` and `"pm10 env"` mean PM1.0, not PM10. The reading names each field in full.
+- Adafruit ignores the last data word. The wrapper decodes the version and error code, and logs them.
+- Adafruit can pulse a reset pin. The board's RESET and SET pins are not wired, so the wrapper cannot reset the sensor or put it to sleep.
 
 ## The application
 
