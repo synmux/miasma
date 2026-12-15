@@ -147,28 +147,28 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 `miasma.sensors.as7343`, through the chip's registers, without the firmware's `breakout_as7343`:
 
-- Constants: `AS7343_ADDRESS`, `AS7343_PART_ID`, `GAINS`, `CHANNEL_COUNTS`, the `DEFAULT_` settings, `MAX_ATIME`, `MAX_ASTEP`, `MAX_COUNT`, `READ_TIMEOUT_MARGIN_MS`, `CHANNEL_PEAK_WAVELENGTHS_NM`, `CHANNELS_BY_WAVELENGTH`, `TYPICAL_RESPONSIVITY_COUNTS`, and the `RESPONSIVITY_` test conditions.
+- Constants: `SENSOR_NAME`, `AS7343_ADDRESS`, `AS7343_PART_ID`, `GAINS`, `CHANNEL_COUNTS`, the `DEFAULT_` settings, `MAX_ATIME`, `MAX_ASTEP`, `MAX_COUNT`, `READ_TIMEOUT_MARGIN_MS`, `CHANNEL_PEAK_WAVELENGTHS_NM`, `CHANNELS_BY_WAVELENGTH`, `TYPICAL_RESPONSIVITY_COUNTS`, and the `RESPONSIVITY_` test conditions.
 - Functions: `integration_time_ms(atime, astep)`, `full_scale_count(atime, astep)`, `basic_counts(raw_count, gain, integration_time)`, and `irradiance_mw_per_m2(channel_name, basic_count)`.
 - `As7343Reading` with `raw_counts`, `basic_counts`, and `irradiance_mw_per_m2`, each a dictionary keyed by channel name, plus `saturated`, `gain`, and `integration_time_ms`. The two normalised dictionaries are None when the reading is saturated.
-- `As7343(route)`, with `configure(gain, atime, astep, channel_count)` and `read()`. `configure()` only stores the settings, and every `read()` writes them to the chip.
-- `read()` blocks for one integration time, plus a few milliseconds, per six channels, and powers the chip off afterwards. Never call the firmware driver: its `read()` has no timeout and its `set_integration_time()` swaps the ASTEP bytes.
+- `As7343(route)`, with `configure(gain=DEFAULT_GAIN, atime=DEFAULT_ATIME, astep=DEFAULT_ASTEP, channel_count=DEFAULT_CHANNEL_COUNT)` and `read()`. `configure()` only stores the settings, and every `read()` writes them to the chip. Each call replaces all four settings, so pass every one you want to keep.
+- `read()` blocks for one integration time, plus a few milliseconds, per six channels, and powers the chip off afterwards. When the chip's data-valid flag, AVALID, never rises, `read()` polls until `READ_TIMEOUT_MARGIN_MS` past the expected time, about 1150 ms with the defaults, and then raises `SensorReadError`, so that one failure breaks the rule under "Application" to keep every read under about 250 ms. Never call the firmware driver: its `read()` has no timeout and its `set_integration_time()` swaps the ASTEP bytes.
 
 `miasma.sensors.as3935`, through DFRobot's `DFRobot_AS3935_Lib`:
 
-- Constants: `AS3935_ADDRESS`, `AS3935_ADDRESSES`, the event codes `INTERRUPT_LIGHTNING`, `INTERRUPT_DISTURBER`, and `INTERRUPT_NOISE_TOO_HIGH`, the distance codes `STORM_OVERHEAD_CODE`, `OUT_OF_RANGE_CODE`, and `NO_ESTIMATE_CODE`, `POLL_INTERVAL_MS`, the tuning, threshold, and strike-count limits, and the calibration timings.
+- Constants: `SENSOR_NAME`, `AS3935_ADDRESS`, `AS3935_ADDRESSES`, the event codes `INTERRUPT_LIGHTNING`, `INTERRUPT_DISTURBER`, and `INTERRUPT_NOISE_TOO_HIGH`, the distance codes `STORM_OVERHEAD_CODE`, `OUT_OF_RANGE_CODE`, and `NO_ESTIMATE_CODE`, `POLL_INTERVAL_MS`, the tuning, threshold, and strike-count limits, and the calibration timings.
 - Functions: `distance_km(distance_code)`, `strike_energy(low, middle, high)`, and `tuning_capacitance_code(capacitance_pf)`.
 - `As3935Event` with `kind`, `lightning`, `distance_code`, `distance_km`, `storm_overhead`, and `energy`.
 - `As3935(route, address=AS3935_ADDRESS, indoor=True, tuning_capacitance_pf=DEFAULT_TUNING_CAPACITANCE_PF)`, with `poll()`, `storm_distance_km()`, `sleep()`, `wake()`, `set_indoor(indoor)`, `set_noise_floor(level)`, `set_watchdog_threshold(threshold)`, `set_spike_rejection(rejection)`, `set_minimum_strikes(strikes)`, `set_disturber_detection(enabled)`, `set_tuning_capacitance(capacitance_pf)`, and `clear_statistics()`.
 - The chip's interrupt pin (IRQ) is not wired, so call `poll()` every `POLL_INTERVAL_MS` or sooner. SparkFun's library gives the host about 1 s to read a lightning event and 1.5 s for a disturber. A read clears a disturber event, which the development Presto confirmed on 2026-12-15. Whether a read clears a lightning event still needs a strike to test, and how long an unread event stays is untested. `poll()` and `storm_distance_km()` raise `SensorReadError` while the chip sleeps.
-- The driver discards write errors. Call only its `singRegRead`, `singRegWrite`, and `writeByte`, check every write, and never call its `powerUp()`, its `getStrikeEnergyRaw()`, or its setters, which print.
+- The driver discards write errors. Call only its `singRegRead`, `singRegWrite`, and `writeByte`, check every write, and never call its `powerUp()`, its `getStrikeEnergyRaw()`, or its setters, which never check a write, and four of which print.
 
 `miasma.sensors.ds3231`, through Peter Hinch's `ds3231_gen`:
 
-- Constants: `DS3231_ADDRESS`, `MIN_YEAR`, `MAX_YEAR`, `TEMPERATURE_RESOLUTION_CELSIUS`, `TEMPERATURE_ACCURACY_CELSIUS`, and `TEMPERATURE_CONVERSION_INTERVAL_S`.
+- Constants: `SENSOR_NAME`, `DS3231_ADDRESS`, `MIN_YEAR`, `MAX_YEAR`, `TEMPERATURE_RESOLUTION_CELSIUS`, `TEMPERATURE_ACCURACY_CELSIUS`, and `TEMPERATURE_CONVERSION_INTERVAL_S`.
 - Functions: `to_bcd(value)`, `is_leap_year(year)`, `days_in_month(year, month)`, `day_of_year(year, month, day)`, and `day_of_week(year, month, day)`.
 - `Ds3231(route)`, with `read_time()`, `set_time(datetime_tuple)`, `temperature_celsius()`, `restore_system_clock()`, `save_system_clock()`, and `set_32khz_output(enabled)`.
 - `read_time()` returns a `time.localtime()` tuple, or None while the oscillator stop flag, which the chip sets whenever its oscillator stops, is set. `set_time()` writes all seven time registers in one transfer and clears the flag. Never call the driver's `set_time()`, which writes them one at a time.
-- Call `save_system_clock()` only after `ntptime` has set the Presto's clock. Until then it holds 2021-01-01 from power-up, and saving that overwrites a good time. Keep the DS3231 on UTC.
+- Call `save_system_clock()` only after `ntptime` or another source has set the Presto's clock. Until then it holds 2021-01-01 from power-up or a hard reset, and saving that overwrites a good time. Keep the DS3231 on UTC.
 - TODO: Wi-Fi and network time. Nothing in Miasma connects to Wi-Fi, calls `ntptime.settime()`, or calls `restore_system_clock()` at start-up yet. Build it from the firmware's `ezwifi`, with the credentials in `secrets.py`, and `ntptime`, in the order that the DS3231 example in README.md shows. Until then, the DS3231's time comes from `just set-clock`.
 - A write that lands on one of the chip's own ticks leaves that tick in place, so the clock ends up a second ahead. The datasheet leaves this out, and the real chip did it on 2026-12-14. `host/set_clock.py` writes twice to avoid it.
 

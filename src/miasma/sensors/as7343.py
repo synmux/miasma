@@ -18,7 +18,7 @@ between reads, so the wrapper has no sleep or wake. A measurement draws about 21
 every read means a chip that lost power since the last read still gets it.
 
 A measurement runs one cycle per six channels, and each cycle lasts one integration time plus a few milliseconds, so
-the default 18 channels at 50 ms take about 150 ms. The auto-SMUX cycles also read the broadband VIS photodiodes,
+the default 18 channels at 50 ms take about 160 ms. The auto-SMUX cycles also read the broadband VIS photodiodes,
 which the wrapper does not report.
 
 Normalisation follows ams. Basic counts are raw counts divided by gain and by integration time in milliseconds, so

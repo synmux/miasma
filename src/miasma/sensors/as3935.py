@@ -13,9 +13,9 @@ polls twice a second and still warns that fast events can slip past.
 The datasheet asks the host to wait 2 ms after IRQ rises before it reads the register. A poll cannot see IRQ, so it
 might read the register within those 2 ms. Nothing in the datasheet says what that read returns.
 
-improwis also sees the undocumented code 0x2 now and then. `poll()` reports any code other than the three documented
-events as it is, in an event that carries no lightning data. A poll cannot see the purge event, the IRQ pulse with
-code 0 that marks a changed distance estimate, so `storm_distance_km()` reads the estimate on demand.
+improwis also sees the undocumented code 0x2 now and then. `poll()` reports every code as it is, and an event whose
+code lacks the lightning bit, such as 0x2, carries no lightning data. A poll cannot see the purge event, the IRQ pulse
+with code 0 that marks a changed distance estimate, so `storm_distance_km()` reads the estimate on demand.
 
 DFRobot's driver gives register access but catches and discards every write error, so the wrapper reads back each
 register it writes and raises when the value did not stick. It never calls the driver's setters that print, the

@@ -187,8 +187,9 @@ class Ds3231:
         return self._run("reading the temperature", self._driver.temperature)
 
     def restore_system_clock(self) -> bool:
-        """Set the Presto's clock from this one and return True, or return False and leave it alone if this clock's
-        time is invalid. Call it at start-up, before the network is up."""
+        """Set the Presto's clock from this one and return True, or return False and leave it alone while the
+        oscillator stop flag is set. Raises SensorReadError, as read_time() does, if the bus fails or the clock holds an
+        impossible time or runs in 12-hour mode. Call it at start-up, before the network is up."""
         current = self.read_time()
         if current is None:
             return False
