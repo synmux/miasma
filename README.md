@@ -1341,16 +1341,22 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   ├── pimoroni/              # Pimoroni's hand-written stubs that still match the firmware
 │   ├── device/                # names-only stubs generated from the Presto's C modules
 │   ├── drivers/               # real source of the third-party sensor drivers that `just mip` installs
-│   └── no-host-packages/      # an empty environment that keeps host packages out of type checks
+│   ├── no-host-packages/      # an empty environment that keeps host packages out of type checks
+│   └── README.md              # where each folder comes from, and the 2024 stub audit
 ├── typings/                   # MicroPython stubs from PyPI (gitignored; `just stubs` rebuilds it)
 ├── backups/                   # age-encrypted device backups, safe to commit (see Device workflow)
+├── logs/                      # serial console logs from `just logger` (gitignored)
 ├── .vscode/                   # Visual Studio Code workspace settings and recommended extensions
 ├── .zed/                      # Zed settings
+├── .gitignore                 # keeps .venv/, typings/, src/secrets.py, and logs/ out of git
 ├── .micropico                 # activates the MicroPico extension in VS Code
 ├── .python-version            # the host Python that uv uses, 3.15
 ├── .slopcop.toml              # turns off two slop-cop rules that enforce US conventions
 ├── AGENTS.md                  # context and rules for AI coding agents
+├── CLAUDE.md                  # a symlink to AGENTS.md, for Claude Code
 ├── LICENSE                    # MIT
+├── README.md                  # this file
+├── TODO.md                    # syn's roadmap, which only humans write
 ├── justfile                   # every task
 ├── pyproject.toml             # host tooling, stub versions, basedpyright and ruff configuration
 └── uv.lock                    # pins the host tooling
@@ -1377,6 +1383,10 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 | `just logger [--hours N]` | Copies the serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours         | no               |
 | `just mip <package>`      | Installs a micropython-lib or GitHub package into `/lib`                                                   | **yes**          |
 
+The last column shows what the recipe itself writes. Every reset also boots `main.py` from flash, which writes the new boot count to `/RESTARTS.txt`.
+
+Every recipe that runs code on the Presto stops Miasma first. `just deploy`, `just cycle`, `just set-clock`, `just restarts`, and `just zero-restarts` reset the Presto at the end, so Miasma starts again. After `just ls`, `just backup`, `just run`, `just mip`, or `just stubs-device`, run `just reset`, or Miasma stays stopped.
+
 `just run` is the normal edit-and-test loop. The Presto reads files from your computer over USB, so it always runs the code in your editor, and the flash never wears.
 
 `just set-clock` sets the DS3231 by hand, from this computer's clock, so check that the computer's clock is right first. It writes UTC to within about 10 ms, then watches the chip tick for four seconds and fails if the clock ended up more than 100 ms out. It writes the clock chip, not the flash, and resets the Presto at the end, even after a failure, so that the application runs again. `host/set_clock.py` explains how it times the write.
@@ -1385,19 +1395,19 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 
 Use it to watch a soak test, a long unattended run that looks for crashes and resets. A crash does not reboot the Presto. Miasma prints a traceback and stops, so the screen freezes, and only the console shows why. The boot stage in "Over-the-air updates" turns a crash into a reboot, once it is built.
 
-`just soak` prepares that test in one command. It runs `just backup`, `just deploy`, and `just zero-restarts` in that order, then starts `just logger`. The backup runs before either flash write, the deploy leaves the current `src/` running from flash, and the boot-count reset makes the first unattended run start at 0. The logger then holds the serial port until Ctrl-C. Because the recipe deploys code and erases the previous boot-count evidence, run it only when ready to start a fresh soak test.
+`just soak` prepares that test in one command. It runs `just backup`, `just deploy`, and `just zero-restarts` in that order, then starts `just logger`. The backup runs before either flash write, the deploy leaves the current `src/` running from flash, and the boot-count reset makes the first unattended run start at 0. The logger then runs until Ctrl-C. Because the recipe deploys code and erases the previous boot-count evidence, run it only when ready to start a fresh soak test.
 
-A reboot, such as one after a brownout, a dip in the supply voltage, makes the Presto's USB port disappear for a moment. The log shows `PORT LOST`, then `PORT OPEN` when the port returns, then the new boot's count and its sensor check. Miasma's own stamp starts again from zero there, as "Serial console" above describes. On 2026-12-15 a reset during a trial run showed that sequence, with the port back within a second. The log has gaps while this computer sleeps, and the boot count in `/RESTARTS.txt` still counts any reboot during them.
+A reboot, such as one after a brownout, a dip in the supply voltage, makes the Presto's USB port disappear for a moment. The log shows `PORT LOST`, then `PORT OPEN` when the port returns, then the new boot's count and its sensor check. Miasma's own stamp starts again from zero there, as "Serial console" above describes. On 2026-12-15 a reset during a trial run showed that sequence, with `PORT OPEN` about a second after `PORT LOST`. The logger tries the port once a second, so the gap is never much shorter than that. If the port is missing when the logger starts, it writes one `WAITING for the Presto` line and tries again every second. The log has gaps while this computer sleeps, and the boot count in `/RESTARTS.txt` still counts any reboot during them.
 
 A Presto that hangs can stop in the middle of a line, because MicroPython sends a line's text and its ending separately. When the Presto then sends nothing for a second, the logger writes the text it holds as a line that ends with `[line unfinished: the Presto then sent nothing for a second]`.
 
-While the logger holds the port, mpremote cannot use it, so stop the logger before any other recipe that talks to the Presto. Another program that opens the port while the logger runs can also take output away from the logger. In the trial, the REPL's reply to the reset never reached the log.
+The logger does not lock the port, so mpremote can still open it while the logger runs. The two programs then split the Presto's output, so mpremote can fail, the log can miss lines, and any recipe that gets through stops Miasma. Stop the logger before any other recipe that talks to the Presto. In the trial, the REPL's reply to the reset never reached the log.
 
 `just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`. The development Presto already boots Miasma from an earlier deploy, so a deploy there updates it. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
 
 `just cycle` runs that backup before the deploy. Use it for the normal deploy workflow so the backup cannot be forgotten.
 
-`just backup` encrypts each archive to the single age recipient that the `justfile` names, so an archive holds no plaintext secrets, including `secrets.py`, and the repository tracks it. Only the holder of the matching age identity can decrypt it.
+`just backup` encrypts each archive to the single age recipient that the `justfile` names, so an archive holds no plaintext secrets, including `secrets.py`, and the repository tracks it. Only the holder of the matching age identity can decrypt it. A `just backup` that fails can leave `backups/presto-<time>/`, a `.tar`, or a `.tar.zst` behind, unencrypted and with `secrets.py` inside. Delete them before you commit, and commit only the `.tar.zst.age` file.
 
 The recipes pick the first USB serial device. To choose another, set `PRESTO_PORT`, for example `PRESTO_PORT=/dev/cu.usbmodem211201 just repl`.
 
@@ -1431,7 +1441,7 @@ The logic tests run on the MicroPython 1.29 Unix port, the Presto's interpreter 
 
 A test proves the logic and the driver calls, not the hardware. Hardware tests need the device, through `just run`.
 
-`host/` holds the scripts that run on this computer instead of the Presto. `host/pyrightconfig.json` checks them against the CPython and the packages in `.venv`, and their tests use the standard library's `unittest`, so they need nothing beyond `just setup`. ruff lets them import `typing`, because CPython has it.
+`host/` holds the scripts that run on this computer instead of the Presto. `host/presto_port.py` holds `AUTO_PORT`, `BAUD_RATE`, the `Port` protocol, `PortNotFoundError`, `choose_port(requested, ports)`, and `list_ports()`, which every host script that opens the port uses. They pick the port that `mpremote connect auto` picks, the first USB serial device, unless `--port` names one. `host/pyrightconfig.json` checks them against the CPython and the packages in `.venv`, and their tests use the standard library's `unittest`, so they need nothing beyond `just setup`. ruff lets them import `typing`, because CPython has it.
 
 ## Type checking and editor setup
 
@@ -1493,30 +1503,32 @@ The firmware changes only over USB. "Over-the-air updates" covers Miasma's own f
 1. Run `just backup`.
 2. Hold the **BOOT** button while you tap **RESET**, and the Presto mounts as a drive named `RP2350`.
 3. Copy the `.uf2` file to the `RP2350` drive.
-4. If the MicroPython version changed, update the `~=1.29.0` pins for `mpremote`, `mpy-cross`, and the stubs package in `pyproject.toml`.
+4. If the MicroPython version changed, update the `~=1.29.0` pins for `mpremote`, `mpy-cross`, and the stubs package in `pyproject.toml`. Change the version in the `justfile`'s `test` recipe too, in its comment, its error message, and its version check, and in the docstring of `tests/run_tests.py`. Install the matching MicroPython Unix port.
 5. Run `uv lock` and then `just setup`.
 6. In the `justfile`, set `presto_ref` to the release tag.
 7. In the `justfile`, set `micropython_lib_ref` to the `lib/micropython-lib` submodule commit of the pimoroni/micropython branch that `MICROPYTHON_VERSION` names in the release's `ci/micropython.sh`.
 8. Find the pimoroni-pico source, which `PIMORONI_PICO_VERSION` names in the same file. If Pimoroni has since merged and deleted that branch, use the tag that merged it. Ignore `version.PIMORONI_PICO_SHA`, which holds the Presto repository's commit.
-9. Record that pimoroni-pico source in the link in "The Presto" and in the firmware details in `AGENTS.md`.
-10. Run `just vendor-frozen`.
-11. Run `just stubs-device` to regenerate `stubs/device` from the new firmware.
-12. Repeat the stub audit: for each module in `pimoroni_stub_modules`, compare the names in its `stubs/pimoroni` stub with the names in its regenerated `stubs/device` stub, at module level and on each class.
-13. Remove every module whose names differ from `pimoroni_stub_modules`, and run `just vendor-pimoroni-stubs`.
-14. Run `just check`.
+9. Compare `presto_frozen_modules` in the `justfile` with the release's `modules/py_frozen/`, leaving out `boot.py`, and `PIMORONI_C_MODULES` in `tools/describe_modules.py` with the release's `boards/usermod-common.cmake`. Add or remove modules to match. Check that the micropython-lib paths in the `vendor-frozen` recipe still exist at the new `micropython_lib_ref`.
+10. Record the new release, the MicroPython version, the pimoroni/micropython branch, the micropython-lib commit, the pimoroni-pico source, and the device's `version.PIMORONI_PICO_SHA` in these places: "The Presto" and its table of modules; the firmware details in `AGENTS.md` and the pimoroni-pico tag under its "Device code rules" and "Type stubs"; the source table in `stubs/README.md`; and the comment above `PIMORONI_C_MODULES`. Search README.md, AGENTS.md, `stubs/README.md`, `tools/`, and `tests/` for the old values, such as `v2.0.0`, `1.29`, `ee4bb8ff`, `b96a8cbe`, and `v1.29.0`. A dated finding names the version it was checked against, such as the driver defects under "Sensor modules", the `requests` link under "Over-the-air updates", and the bindings that the fakes in `tests/fakes/` copy. Leave the version in each until someone checks it against the new source.
+11. Run `just vendor-frozen`.
+12. Run `just vendor-drivers`. The LSM6DSOX driver comes from `micropython_lib_ref`. Set the LSM6DSOX install command under "Drivers for the bill of materials" to the new commit. If `stubs/drivers/lsm6dsox.py` changed, run `just check`, then `just backup`, and install the driver again with that command.
+13. Run `just stubs-device` to regenerate `stubs/device` from the new firmware.
+14. Repeat the stub audit: for each module in `pimoroni_stub_modules`, compare the names in its `stubs/pimoroni` stub with the names in its regenerated `stubs/device` stub, at module level and on each class.
+15. Remove every module whose names differ from `pimoroni_stub_modules`, and run `just vendor-pimoroni-stubs`. Update the module count in "How imports resolve", in `AGENTS.md`, and in `stubs/README.md`, and the table of differences in `stubs/README.md`.
+16. Run `just check`.
 
 ## Troubleshooting
 
-| Symptom                                                                                | Fix                                                                                                                                |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| mpremote reports `failed to access` the port, `(it may be in use by another program)`  | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry.                  |
-| mpremote reports `could not enter raw repl`                                            | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.                          |
-| More than one serial device is connected                                               | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                                            |
-| The editor accepts `import subprocess`                                                 | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright.                                       |
-| The editor cannot resolve `machine` or `presto`                                        | `typings/` is missing. Run `just stubs`.                                                                                           |
-| A recipe run straight after `just reset` or `just set-clock` fails to reach the Presto | The Presto is still reconnecting over USB after its reset. Wait a few seconds and retry.                                           |
-| `just run` stops with `UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89`       | Code on the Presto opened a binary file in text mode over the `/remote` mount. Open it with `"rb"`, as `draw_centred_png()` does.  |
-| Every sensor row is red, and the console shows `bus: clear ... still stuck`            | A board holds the I2C bus. Keep the log, then unplug the Presto's USB-C power and plug it back in. The reset button does not help. |
+| Symptom                                                                                                                             | Fix                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| mpremote reports `failed to access` the port, `(it may be in use by another program)`                                               | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry.                                                                         |
+| mpremote reports `could not enter raw repl`                                                                                         | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.                                                                                 |
+| More than one serial device is connected                                                                                            | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                                                                                                   |
+| The editor accepts `import subprocess`                                                                                              | The editor is running Pylance, `.venv` is missing, or `typings/` is missing. Without `typings/`, basedpyright falls back to its own CPython stubs. Run `just setup` and use basedpyright. |
+| The editor cannot resolve `machine` or `rp2`                                                                                        | `typings/` is missing. Run `just stubs`.                                                                                                                                                  |
+| A recipe run straight after one that resets the Presto, such as `just reset`, `just deploy`, or `just set-clock`, fails to reach it | The Presto is still reconnecting over USB after its reset. Wait a few seconds and retry.                                                                                                  |
+| `just run` stops with `UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89`                                                    | Code on the Presto opened a binary file in text mode over the `/remote` mount. Open it with `"rb"`, as `draw_centred_png()` does.                                                         |
+| Every sensor row is red, and the console shows `bus: clear ... still stuck`                                                         | A board holds the I2C bus. Keep the log, then unplug the Presto's USB-C power and plug it back in. The reset button does not help.                                                        |
 
 ## Licence
 

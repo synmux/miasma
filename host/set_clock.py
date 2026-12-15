@@ -3,14 +3,14 @@
 Run it with `just set-clock`. It mounts src/ on the Presto, builds `miasma.sensors.ds3231.Ds3231` once, and measures
 how long a command takes to reach the Presto. It then sends `set_time()` early by half that round trip, so the write
 reaches the DS3231's seconds register at the start of a second. The DS3231 datasheet says, under "Clock and Calendar",
-that writing that register restarts the chip's count to the next second, so the clock lands within a few milliseconds
-of this computer's.
+that writing that register restarts the chip's count to the next second, so the clock lands within about 10 ms of
+this computer's, as it did on the Presto.
 
-The datasheet leaves out one case. On 2026-12-14 a write that landed on one of the chip's own ticks did not cancel
-that tick, and the clock ended up a second ahead. An earlier run leaves the chip ticking at the start of each second,
-just where the next run's write lands, so every run after the first would hit that case. So the script writes twice. The first write lands half a second into a
-second, which moves the chip's tick to the half second, and leaves it there even if it collides with a tick. The
-second write, at the start of a second, then lands half a second from any tick.
+The datasheet leaves out one case. On 2026-12-14 a write that landed on one of the chip's own ticks did not cancel that
+tick, and the clock ended up a second ahead. An earlier run leaves the chip ticking at the start of each second, just
+where the next run's write lands, so every run after the first would hit that case. So the script writes twice. The
+first write lands half a second into a second, which moves the chip's tick to the half second, and leaves it there even
+if it collides with a tick. The second write, at the start of a second, then lands half a second from any tick.
 
 To check the result, it watches the DS3231 tick over a few times and compares each tick with this computer's clock.
 It raises ClockError if the DS3231 ends up more than OFFSET_TOLERANCE_SECONDS away. It writes only to the clock chip,

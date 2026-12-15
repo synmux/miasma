@@ -142,8 +142,9 @@ backup:
     rm -rf "${destination}.tar.zst"
     echo "Backed up the Presto to ${destination}.tar.zst.age"
 
-# Copy src/ onto the Presto's flash, then reset it. Replaces the device's main.py.
+# `just --list` shows the doc attribute below, not this commented-out confirm attribute.
 # [confirm("This writes src/ to the Presto's flash and replaces its main.py. Run `just backup` first. Continue? [y/N]")]
+[doc("Copy src/ onto the Presto's flash and reset it, without asking. Replaces its main.py. Run `just backup` first.")]
 deploy:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -181,8 +182,9 @@ restarts:
     fi
     exit "$reset_status"
 
-# Set the boot count in the Presto's RESTARTS.txt to 0, then reset it. That boot writes 0 and does not count itself.
-# Writes to flash. The Presto's own code writes the request, so a Presto that cannot read it fails with ImportError.
+# The boot after the reset writes 0 and does not count itself. The Presto's own code writes the request, so a Presto
+# that cannot read it fails with ImportError.
+# Set the boot count in the Presto's RESTARTS.txt to 0, then reset it. Writes to flash.
 zero-restarts:
     #!/usr/bin/env bash
     set -uo pipefail

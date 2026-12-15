@@ -34,24 +34,24 @@ The design in README.md sets a hard requirement. The code must work when any or 
 
 Run every command through `just`. Recipes run under bash, so they work from fish.
 
-| Command                   | Use                                                                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `just setup`              | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                                             |
-| `just check`              | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit.                   |
-| `just fix`                | Apply ruff autofixes and formatting.                                                                                                                          |
-| `just test`               | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                                     |
-| `just test-host`          | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                                      |
-| `just run [script]`       | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                                       |
-| `just set-clock`          | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                                     |
-| `just backup`             | Copy the device file system into an age-encrypted archive in `backups/`.                                                                                      |
-| `just deploy`             | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                                   |
-| `just cycle`              | Run `just backup`, then `just deploy`, as dependencies.                                                                                                       |
-| `just reset`              | Hard-reset the Presto, which runs its `main.py`.                                                                                                              |
-| `just restarts`           | Print the boot count in the device's `/RESTARTS.txt`, then reset the Presto so Miasma runs again. That reset counts one more boot.                            |
-| `just zero-restarts`      | Set the boot count in the device's `/RESTARTS.txt` to 0, then reset the Presto. The boot that follows writes 0 and does not count itself. It writes to flash. |
-| `just soak`               | Back up, deploy the current `src/`, reset the boot count, then run the serial logger until Ctrl-C. It writes to flash.                                        |
-| `just logger [--hours N]` | Copy the Presto's serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours. It only reads, so Miasma keeps running.            |
-| `just mip <package>`      | Install a micropython-lib or GitHub package into the device's `/lib`. It writes to flash.                                                                     |
+| Command                   | Use                                                                                                                                                                                                       |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just setup`              | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                                                                                         |
+| `just check`              | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit.                                                               |
+| `just fix`                | Apply ruff autofixes and formatting.                                                                                                                                                                      |
+| `just test`               | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                                                                                 |
+| `just test-host`          | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                                                                                  |
+| `just run [script]`       | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                                                                                   |
+| `just set-clock`          | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                                                                                 |
+| `just backup`             | Copy the device file system into an age-encrypted archive in `backups/`.                                                                                                                                  |
+| `just deploy`             | Write `src/` to flash, replace the device's `main.py`, and reset the Presto. It copies `src/secrets.py` over the device's copy when one exists, never the template, and it does not ask for confirmation. |
+| `just cycle`              | Run `just backup`, then `just deploy`, as dependencies.                                                                                                                                                   |
+| `just reset`              | Hard-reset the Presto, which runs its `main.py`.                                                                                                                                                          |
+| `just restarts`           | Print the boot count in the device's `/RESTARTS.txt`, then reset the Presto so Miasma runs again. That reset counts one more boot.                                                                        |
+| `just zero-restarts`      | Set the boot count in the device's `/RESTARTS.txt` to 0, then reset the Presto. The boot that follows writes 0 and does not count itself. It writes to flash.                                             |
+| `just soak`               | Back up, deploy the current `src/`, reset the boot count, then run the serial logger until Ctrl-C. It writes to flash.                                                                                    |
+| `just logger [--hours N]` | Copy the Presto's serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours. It only reads, so Miasma keeps running.                                                        |
+| `just mip <package>`      | Install a micropython-lib or GitHub package into the device's `/lib`. It writes to flash.                                                                                                                 |
 
 ## Device safety rules
 
@@ -59,12 +59,12 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto boots Miasma from an earlier deploy, and it also holds `secrets.py`. `just deploy` does not ask for confirmation, so that approval is the only check.
 - Run `just backup` before any write to the device's flash.
 - Never publish a release for a Presto to download without explicit approval from syn in the current conversation. Publishing writes to the flash of a device that nobody can reach, so it needs more care than `just deploy`. No recipe for it exists yet, as "Over-the-air updates" explains.
-- Never print, commit, or quote `secrets.py`. The archives in `backups/` are encrypted with age, and the repository tracks them. Never try to decrypt one.
+- Never print, commit, or quote `secrets.py`. The archives in `backups/` are encrypted with age, and the repository tracks them. Never try to decrypt one. A `just backup` that fails can leave an unencrypted `backups/presto-<time>/` folder, `.tar`, or `.tar.zst`, with `secrets.py` inside. Delete them, never stage them, and stage only `.tar.zst.age` files from `backups/`. `just deploy`, `just cycle`, and `just soak` copy `src/secrets.py` over the Presto's copy when it exists, so a placeholder there replaces the Presto's Wi-Fi credentials.
 - Never import `_boot`, `_boot_fat`, `boot`, or `main` on the device to inspect them. `_boot*` runs file system mount-or-format code at import time.
-- After a device session, run `just reset` so the device's `main.py` runs again. The Presto takes a few seconds to reconnect over USB after `just reset` or `just set-clock`, so a recipe run straight afterwards can fail to reach it. Wait, then retry.
+- After a device session, run `just reset` so the device's `main.py` runs again. The Presto takes a few seconds to reconnect over USB after any recipe that resets it, which `just reset`, `just set-clock`, `just deploy`, `just cycle`, `just restarts`, and `just zero-restarts` all do, so a recipe run straight afterwards can fail to reach it. Wait, then retry.
 - Run `just set-clock` only when syn asks for it in the current conversation, because it replaces the DS3231's time.
 - Run `just zero-restarts` only when syn asks for it in the current conversation, because it erases the boot count, which is the evidence of a brownout during a soak test. Make it the last device action before a soak, since any later reset counts a boot.
-- Run `just soak` only when syn asks for a fresh soak test in the current conversation. It runs `backup`, `deploy`, `zero-restarts`, and then `logger` in that order, so it writes to flash, erases the previous boot-count evidence, and holds the serial port until Ctrl-C. Do not run another device recipe after the reset count reaches 0 and the logger starts.
+- Run `just soak` only when syn asks for a fresh soak test in the current conversation. It runs `backup`, `deploy`, `zero-restarts`, and then `logger` in that order, so it writes to flash, erases the previous boot-count evidence, and reads the serial port until Ctrl-C. Do not run another device recipe after the reset count reaches 0 and the logger starts.
 - mpremote picks the first USB serial device. Set `PRESTO_PORT` when more than one is connected.
 - If mpremote reports `failed to access` the port, the MicroPico extension in syn's Visual Studio Code probably holds it. Ask syn to disconnect it. Never stop the editor or its processes.
 
@@ -256,8 +256,8 @@ When syn asks for it, these rules hold.
 ## Host scripts
 
 - `host/` holds Python that runs on the computer, under the CPython in `.venv`, never on the Presto. `just typecheck` checks it against CPython through `host/pyrightconfig.json`, and `just test-host` runs its `unittest` tests. The root configuration in `pyproject.toml` ignores `host/`, so editors show no type errors there.
-- `host/presto_port.py` holds `AUTO_PORT`, `BAUD_RATE`, `PortNotFoundError`, `choose_port(requested, ports)`, and `list_ports()`, which find the Presto's port as `mpremote connect auto` does. Every host script that opens the port uses them.
-- `host/serial_logger.py` behind `just logger` never writes to the port, so Miasma keeps running. It logs `PORT LOST` and `PORT OPEN` around a reboot and reopens the port by itself. After a read that brings no bytes, it writes any text still waiting for its line ending, marked `[line unfinished: ...]`, so a Presto that hangs in the middle of a line still gets that line into the log. While it runs, mpremote cannot use the port, and a second program on the port can take output away from it, so ask syn to stop it before any recipe that talks to the Presto. syn runs it outside Claude Code.
+- `host/presto_port.py` holds `AUTO_PORT`, `BAUD_RATE`, the type-checking protocol `Port`, `PortNotFoundError`, `choose_port(requested, ports)`, and `list_ports()`, which find the Presto's port as `mpremote connect auto` does. Every host script that opens the port uses them.
+- `host/serial_logger.py` behind `just logger` never writes to the port, so Miasma keeps running. It logs `PORT LOST` and `PORT OPEN` around a reboot and reopens the port by itself. After a read that brings no bytes, it writes any text still waiting for its line ending, marked `[line unfinished: ...]`, so a Presto that hangs in the middle of a line still gets that line into the log. While it runs, mpremote can still open the port, because the logger does not lock it. The two then split the Presto's output, and a recipe that gets through stops Miasma in the middle of the soak, so ask syn to stop the logger before any recipe that talks to the Presto. syn runs it outside Claude Code.
 - Keep host code out of `src/`, `tools/`, and `tests/`, which the gate type-checks and compiles as MicroPython, and keep device code out of `host/`. ruff lets `host/` import `typing` at module level.
 
 ## Type stubs
@@ -283,10 +283,11 @@ Do not edit files under `stubs/` by hand. Regenerate them with the recipes. To g
 - syn's global `uv` config sets `exclude-newer = "7 days"`, so packages published in the past week do not resolve. Respect that cooldown and do not override it.
 - The host Python is 3.15 (`.python-version`). It runs the tooling and the scripts in `host/`, never device code.
 - `.micropico` activates the MicroPico extension in Visual Studio Code, and `.vscode/settings.json` points MicroPico's uploads at `src/`. Keep both. Never run or suggest MicroPico's **Initialize MicroPico Project** command, which replaces the commented `.vscode` JSON files with defaults that switch the editor to Pylance.
-- Firmware details: Presto firmware v2.0.0, MicroPython 1.29.0, pimoroni/micropython branch `feature/presto-wireless-august-2026`, micropython-lib `ee4bb8ff`, pimoroni-pico `v1.29.0`. The device's `version.PIMORONI_PICO_SHA` (`b96a8cbe`) is the Presto repository's v2.0.0 commit, so ignore it. "Update the firmware" in README.md lists every pin to change when the firmware changes.
+- Firmware details: Presto firmware v2.0.0, MicroPython 1.29.0, pimoroni/micropython branch `feature/presto-wireless-august-2026`, micropython-lib `ee4bb8ff`, pimoroni-pico `v1.29.0`. The device's `version.PIMORONI_PICO_SHA` (`b96a8cbe`) is the Presto repository's v2.0.0 commit, so ignore it. "Update the firmware" in README.md lists every pin and module list to change when the firmware changes.
 
 ## Conventions
 
 - UK English in prose, comments, and identifiers where natural. `.slopcop.toml` turns off two slop-cop rules that enforce US conventions. `us-english-spelling` flags correct UK spellings such as "licence", and `quote-period-placement` wants every full stop inside the quotation marks. Follow British style instead, with the full stop inside when it ends a quoted sentence and outside after a quoted word or fragment.
 - Descriptive names everywhere, including loop variables.
+- `TODO.md` is syn's roadmap, and only humans write it. Read it to see what comes next, but never edit it, even when an item is out of date.
 - Commits use Conventional Commits with a GitMoji, for example `✨ feat(sensors): read the SCD-41`, with a detailed multi-line body. Commit after each feature or fix.

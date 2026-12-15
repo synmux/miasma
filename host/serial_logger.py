@@ -10,8 +10,9 @@ traceback and leaves the screen frozen, and only the console shows why.
 
 The Presto's USB port disappears while it reboots, so a reboot shows in the log as PORT LOST, then PORT OPEN when the
 port returns, then the new boot's own lines, starting with its boot count. A port that is missing when the logger
-starts gives one WAITING line, and the logger keeps trying to open it. While the logger holds the port, mpremote
-cannot use it, so stop the logger before any recipe that talks to the Presto.
+starts gives one WAITING line, and the logger keeps trying to open it. The logger does not lock the port, so
+mpremote can still open it, and the two then split the Presto's output. Stop the logger before any recipe that talks
+to the Presto.
 
 A Presto that hangs can stop in the middle of a line. MicroPython sends a line's text and its ending separately, and
 only while its scheduler runs, so a hang straight after a print can keep the ending back for good. When a read brings
