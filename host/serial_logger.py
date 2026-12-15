@@ -9,10 +9,12 @@ connects. That makes it the way to watch a soak test. A crash in Miasma does not
 traceback and leaves the screen frozen, and only the console shows why.
 
 The Presto's USB port disappears while it reboots, so a reboot shows in the log as PORT LOST, then PORT OPEN when the
-port returns, then the new boot's own lines, starting with its boot count. A port that is missing when the logger
-starts gives one WAITING line, and the logger keeps trying to open it. The logger does not lock the port, so
-mpremote can still open it, and the two then split the Presto's output. Stop the logger before any recipe that talks
-to the Presto.
+port returns, then the new boot's own lines, starting with its boot count. A port that is missing when the logger starts
+gives one WAITING line, and the logger keeps trying to open it, as it does while another program holds the port.
+
+The logger locks the port, so a recipe that talks to the Presto fails to connect while the logger runs, instead of
+stopping Miasma in the middle of a soak test. Stop the logger before any such recipe. The lock lasts only while the port
+is open, so a recipe started while the Presto reboots, when its port is gone, can still get in.
 
 A Presto that hangs can stop in the middle of a line. MicroPython sends a line's text and its ending separately, and
 only while its scheduler runs, so a hang straight after a print can keep the ending back for good. When a read brings
@@ -100,6 +102,17 @@ def _describe(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}"
 
 
+def open_presto_port(requested: str) -> SerialPort:
+    """Open the Presto's port, `requested` or the one that `auto` picks, with an exclusive lock.
+
+    mpremote locks the port in the same way, so while the logger holds it every recipe that talks to the Presto fails
+    to connect, and none can stop Miasma in the middle of a soak test. A port that another program has locked raises
+    OSError, so `run_logger()` waits for it. The lock is advisory, `flock()` on macOS and Linux, so a program that
+    opens the port without one, such as `screen`, still gets in. Windows locks every serial port anyway.
+    """
+    return serial.Serial(choose_port(requested, list_ports()), BAUD_RATE, timeout=READ_TIMEOUT_SECONDS, exclusive=True)
+
+
 def run_logger(
     open_port: "Callable[[], SerialPort]",
     write_line: "Callable[[str], None]",
@@ -174,7 +187,7 @@ def main(arguments: "Sequence[str]", echo: "Callable[[str], None]" = lambda line
         return deadline is None or time.monotonic() < deadline
 
     def open_port() -> SerialPort:
-        return serial.Serial(choose_port(options.port, list_ports()), BAUD_RATE, timeout=READ_TIMEOUT_SECONDS)
+        return open_presto_port(options.port)
 
     with open(log_path, "a", encoding="utf-8") as log_file:
 

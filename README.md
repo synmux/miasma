@@ -1401,7 +1401,7 @@ A reboot, such as one after a brownout, a dip in the supply voltage, makes the P
 
 A Presto that hangs can stop in the middle of a line, because MicroPython sends a line's text and its ending separately. When the Presto then sends nothing for a second, the logger writes the text it holds as a line that ends with `[line unfinished: the Presto then sent nothing for a second]`.
 
-The logger does not lock the port, so mpremote can still open it while the logger runs. The two programs then split the Presto's output, so mpremote can fail, the log can miss lines, and any recipe that gets through stops Miasma. Stop the logger before any other recipe that talks to the Presto. In the trial, the REPL's reply to the reset never reached the log.
+The logger locks the port, as mpremote does, so while the logger runs, every recipe that talks to the Presto fails to connect instead of stopping Miasma. Stop the logger before any such recipe. The lock is advisory, so a program that opens the port without one, such as `screen`, still gets in. It lasts only while the port is open, so a recipe started while the Presto reboots can still connect. Before the logger took the lock, a reset through mpremote got through during the trial above, and the REPL's reply to it never reached the log.
 
 `just deploy` makes the Presto run Miasma at boot. It replaces the device's `main.py`. The development Presto already boots Miasma from an earlier deploy, so a deploy there updates it. **Run `just backup` first.** mpremote compares SHA-256 hashes and skips unchanged files, so a repeat deploy writes only what changed. Deploy copies `src/secrets.py` when it exists and never copies the template.
 
@@ -1411,7 +1411,7 @@ The logger does not lock the port, so mpremote can still open it while the logge
 
 The recipes pick the first USB serial device. To choose another, set `PRESTO_PORT`, for example `PRESTO_PORT=/dev/cu.usbmodem211201 just repl`.
 
-mpremote opens the serial port exclusively, and so does the MicroPico extension in Visual Studio Code. Only one of them can talk to the Presto at a time, so disconnect MicroPico before you run a recipe.
+mpremote opens the serial port exclusively, as `just logger` and the MicroPico extension in Visual Studio Code do. Only one of them can talk to the Presto at a time, so stop the logger and disconnect MicroPico before you run a recipe. With `PRESTO_PORT` unset, mpremote skips a port that another program holds and takes the next USB serial device. With only the Presto connected, it reports `no device found`. With a second device connected, a recipe reaches that device instead.
 
 ### Secrets
 
@@ -1521,7 +1521,8 @@ The firmware changes only over USB. "Over-the-air updates" covers Miasma's own f
 
 | Symptom                                                                                                                             | Fix                                                                                                                                                                                       |
 | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| mpremote reports `failed to access` the port, `(it may be in use by another program)`                                               | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry.                                                                         |
+| mpremote reports `failed to access` the port, `(it may be in use by another program)`                                               | Another program holds the port: `just logger`, or MicroPico in Visual Studio Code. Stop the logger with Ctrl-C, or run **MicroPico: Disconnect**, and retry.                              |
+| mpremote reports `no device found` while the Presto is plugged in                                                                   | With `PRESTO_PORT` unset, mpremote skips a port that another program holds. Stop that program, as in the row above, and retry.                                                            |
 | mpremote reports `could not enter raw repl`                                                                                         | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.                                                                                 |
 | More than one serial device is connected                                                                                            | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                                                                                                   |
 | The editor accepts `import subprocess`                                                                                              | The editor is running Pylance, `.venv` is missing, or `typings/` is missing. Without `typings/`, basedpyright falls back to its own CPython stubs. Run `just setup` and use basedpyright. |

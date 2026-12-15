@@ -3,19 +3,28 @@
 FakeSerialPort stands in for pyserial's Serial. It returns scripted chunks from `read()`, then empty reads, as a real
 port does when its timeout passes, and it raises any exception in its script, as a real port does when the Presto
 disconnects.
+
+PortLockTest opens a pseudo-terminal, a serial device that the operating system makes in software, with pyserial and
+with mpremote's own serial transport, so it checks the real lock without the Presto.
 """
 
 import os
 import tempfile
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 
+import serial
+from mpremote.transport import TransportError
+from mpremote.transport_serial import SerialTransport
+from presto_port import BAUD_RATE
 from serial_logger import (
     UNFINISHED_LINE_MARK,
     LineAssembler,
     log_file_name,
     main,
+    open_presto_port,
     run_logger,
     stamp_line,
 )
@@ -210,6 +219,43 @@ class RunLoggerTest(unittest.TestCase):
             self.run_logger_with(ScriptedOpener([port]), stop_after(5))
         self.assertTrue(port.closed)
         self.assertEqual(self.lines, ["PORT OPEN /dev/cu.usbmodem1101", "half a li"])
+
+
+@contextmanager
+def pseudo_terminal() -> "Iterator[str]":
+    """Yield the device name of a new pseudo-terminal, and close both of its ends afterwards."""
+    controller, device = os.openpty()
+    try:
+        yield os.ttyname(device)
+    finally:
+        os.close(device)
+        os.close(controller)
+
+
+@unittest.skipUnless(hasattr(os, "openpty"), "needs a pseudo-terminal, which only POSIX systems have")
+class PortLockTest(unittest.TestCase):
+    def test_mpremote_cannot_open_the_port_while_the_logger_holds_it(self):
+        with pseudo_terminal() as device_name:
+            port = open_presto_port(device_name)
+            try:
+                with self.assertRaisesRegex(TransportError, "failed to access"):
+                    SerialTransport(device_name, baudrate=BAUD_RATE)
+            finally:
+                port.close()
+
+    def test_the_port_is_free_again_once_the_logger_closes_it(self):
+        with pseudo_terminal() as device_name:
+            open_presto_port(device_name).close()
+            serial.Serial(device_name, BAUD_RATE, exclusive=True).close()
+
+    def test_the_logger_cannot_open_a_port_that_mpremote_holds_and_raises_oserror_so_it_waits(self):
+        with pseudo_terminal() as device_name:
+            held_as_mpremote_holds_it = serial.Serial(device_name, BAUD_RATE, exclusive=True)
+            try:
+                with self.assertRaisesRegex(OSError, "Could not exclusively lock port"):
+                    open_presto_port(device_name)
+            finally:
+                held_as_mpremote_holds_it.close()
 
 
 class MainTest(unittest.TestCase):
