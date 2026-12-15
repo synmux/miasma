@@ -3,4 +3,4 @@
 Note: this file is maintained by **humans only**. AI models should never write to it. They are welcome to read it, if they want an idea of what's coming next.
 
 1. PMSA003I: it's the only board without a module, because it has no driver. Porting Adafruit's driver is the natural next job. Remember that it wants 30 seconds before any readings can be trusted. 30 seconds after *what*, I'm not certain. Power on presumably. Do we also need to wait between reads?
-2. Gas sensor on the BME690 is quoted in ohms. I'm aware that it only provides a relative value which doesn't directly map to a VOC value, but is there any way we can make it more useful? Perhaps by building a baseline and detecting excursions? I have an isopropyl alcohol spray bottle which has been validated to piss it off, raising the resistance reading.
+2. Gas sensor on the BME690 is quoted in ohms. I'm aware that it only provides a relative value which doesn't directly map to a VOC value, but is there any way we can make it more useful? Perhaps by building a baseline and detecting excursions? I have an isopropyl alcohol spray bottle which has been validated to piss it off, dropping the resistance reading.
