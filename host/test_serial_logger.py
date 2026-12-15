@@ -258,6 +258,67 @@ class PortLockTest(unittest.TestCase):
                 held_as_mpremote_holds_it.close()
 
 
+def real_lock_error() -> OSError:
+    """Return the error that open_presto_port() raises for a port that another program holds, from a real
+    pseudo-terminal locked as mpremote locks it."""
+    with pseudo_terminal() as device_name:
+        holder = serial.Serial(device_name, BAUD_RATE, exclusive=True)
+        try:
+            open_presto_port(device_name)
+        except OSError as error:
+            return error
+        finally:
+            holder.close()
+    raise AssertionError("the held pseudo-terminal opened")
+
+
+@unittest.skipUnless(hasattr(os, "openpty"), "needs a pseudo-terminal, which only POSIX systems have")
+class HeldPortTest(unittest.TestCase):
+    def setUp(self):
+        self.lines: "list[str]" = []
+        self.held = real_lock_error()
+        self.held_line = f"PORT HELD by another program: {type(self.held).__name__}: {self.held}"
+
+    def run_logger_with(self, opener: ScriptedOpener, keep_going: "Callable[[], bool]"):
+        run_logger(opener, self.lines.append, keep_going, lambda seconds: None)
+
+    def test_a_port_that_another_program_holds_after_a_reboot_is_reported_once(self):
+        before = FakeSerialPort("/dev/cu.usbmodem1101", [OSError(6, "Device not configured")])
+        after = FakeSerialPort("/dev/cu.usbmodem1101", [b"boot\n"])
+        missing = OSError(2, "No such file or directory")
+        self.run_logger_with(ScriptedOpener([before, missing, self.held, self.held, after]), stop_after(7))
+        self.assertEqual(
+            self.lines,
+            [
+                "PORT OPEN /dev/cu.usbmodem1101",
+                "PORT LOST: OSError: [Errno 6] Device not configured",
+                self.held_line,
+                "PORT OPEN /dev/cu.usbmodem1101",
+                "boot",
+            ],
+        )
+
+    def test_a_port_held_at_the_start_is_reported_as_held_not_as_missing(self):
+        port = FakeSerialPort("/dev/cu.usbmodem1101", [b"hello\n"])
+        self.run_logger_with(ScriptedOpener([self.held, self.held, port]), stop_after(5))
+        self.assertEqual(self.lines, [self.held_line, "PORT OPEN /dev/cu.usbmodem1101", "hello"])
+
+    def test_a_port_held_again_after_it_went_away_is_reported_again(self):
+        missing = OSError(2, "No such file or directory")
+        port = FakeSerialPort("/dev/cu.usbmodem1101", [b"hello\n"])
+        self.run_logger_with(ScriptedOpener([self.held, missing, self.held, port]), stop_after(6))
+        self.assertEqual(
+            self.lines,
+            [
+                self.held_line,
+                "WAITING for the Presto: FileNotFoundError: [Errno 2] No such file or directory",
+                self.held_line,
+                "PORT OPEN /dev/cu.usbmodem1101",
+                "hello",
+            ],
+        )
+
+
 class MainTest(unittest.TestCase):
     def test_main_writes_a_timestamped_log_named_by_its_start_time(self):
         echoed: "list[str]" = []

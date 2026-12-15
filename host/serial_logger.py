@@ -10,7 +10,8 @@ traceback and leaves the screen frozen, and only the console shows why.
 
 The Presto's USB port disappears while it reboots, so a reboot shows in the log as PORT LOST, then PORT OPEN when the
 port returns, then the new boot's own lines, starting with its boot count. A port that is missing when the logger starts
-gives one WAITING line, and the logger keeps trying to open it, as it does while another program holds the port.
+gives one WAITING line, and the logger keeps trying to open it. A port that another program holds gives one PORT HELD
+line, at the start or after PORT LOST, and the logger keeps trying until it gets the port.
 
 The logger locks the port, so a recipe that talks to the Presto fails to connect while the logger runs, instead of
 stopping Miasma in the middle of a soak test. Stop the logger before any such recipe. The lock lasts only while the port
@@ -22,6 +23,7 @@ no bytes, the logger therefore writes the text it holds as a line of its own, ma
 """
 
 import argparse
+import errno
 import os
 import sys
 import time
@@ -102,6 +104,12 @@ def _describe(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}"
 
 
+def port_is_held(error: BaseException) -> bool:
+    """Return True when an open failed because another program holds the port's lock. pyserial then raises
+    SerialException with the errno of the refused `flock()`, EWOULDBLOCK, which is EAGAIN on macOS and Linux."""
+    return isinstance(error, OSError) and error.errno in (errno.EAGAIN, errno.EWOULDBLOCK)
+
+
 def open_presto_port(requested: str) -> SerialPort:
     """Open the Presto's port, `requested` or the one that `auto` picks, with an exclusive lock.
 
@@ -122,7 +130,10 @@ def run_logger(
     """Copy each line from the port to `write_line` while `keep_going()` returns True.
 
     `open_port()` raises OSError, which includes pyserial's SerialException, or PortNotFoundError while the Presto is
-    away, and `wait(seconds)` passes the time between tries. A KeyboardInterrupt closes the port and goes to the
+    away or another program holds its port, and `wait(seconds)` passes the time between tries. A missing port gives
+    one WAITING line at the start and none after PORT LOST, because every reboot removes the port for a moment. A
+    held port gives one PORT HELD line each time it starts to be held, after PORT LOST too, so a recipe that took the
+    port while the Presto rebooted shows in the log. A KeyboardInterrupt closes the port and goes to the
     caller, after the unfinished line.
 
     A read that brings no bytes means the Presto sent nothing for the port's whole timeout. Text still waiting for its
@@ -131,18 +142,26 @@ def run_logger(
     """
     port_lost = False
     waiting_reported = False
+    held_reported = False
     while keep_going():
         try:
             port = open_port()
         except (OSError, PortNotFoundError) as error:
-            if not port_lost and not waiting_reported:
-                write_line(f"WAITING for the Presto: {_describe(error)}")
-                waiting_reported = True
+            if port_is_held(error):
+                if not held_reported:
+                    write_line(f"PORT HELD by another program: {_describe(error)}")
+                    held_reported = True
+            else:
+                held_reported = False
+                if not port_lost and not waiting_reported:
+                    write_line(f"WAITING for the Presto: {_describe(error)}")
+                    waiting_reported = True
             wait(REOPEN_INTERVAL_SECONDS)
             continue
         write_line(f"PORT OPEN {port.port}")
         port_lost = False
         waiting_reported = False
+        held_reported = False
         assembler = LineAssembler()
         try:
             while keep_going():
