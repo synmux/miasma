@@ -29,8 +29,9 @@ On 2026-12-15 the development Presto read the sensor 600 times, 30 ms apart, thr
 So a read tries again after a torn frame or a NACK, up to ATTEMPTS attempts with ATTEMPT_GAP_MS between them. Each
 attempt runs on its own `run_on_route`, so the bus guard checks the wires after a failed one, and clears any wire that
 the sensor holds, before the next attempt starts. A timeout, a stuck bus, or a failed multiplexer is never retried:
-the guard deals with those, and another attempt only adds traffic to a bus in trouble. Three failed attempts
-take about 70 ms, inside the 250 ms that the live readout allows a read.
+the guard deals with those, and another attempt only adds traffic to a bus in trouble. At 50 kHz, the bus speed since
+later that day, a whole read takes 6.3 ms, and three failed attempts take about 80 ms, inside the 250 ms that the live
+readout allows a read.
 
 `Pmsa003iDiagnostics` counts what went wrong on the way to each good frame, for the live readout's heartbeat, and logs
 each failed attempt with its frame in hex. A failure that repeats the last one logged, with no good frame between them,
@@ -251,7 +252,8 @@ class Pmsa003i:
 
     def read(self) -> Pmsa003iReading:
         """Read the sensor's latest frame, trying again after a torn frame or a NACK. Raises SensorReadError when
-        every attempt fails, or at once on any other failure. Takes 3.2 ms, and about 70 ms when every attempt fails.
+        every attempt fails, or at once on any other failure. Takes 6.3 ms at 50 kHz, and about 80 ms when every attempt
+        fails.
         """
         return self._read_good_frame(opening=False)
 

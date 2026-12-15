@@ -44,12 +44,12 @@ class GuardedLines:
         return len(machine.i2c_constructions)  # pyright: ignore[reportAttributeAccessIssue] - the fake machine has this
 
 
-def test_open_qwst_bus_uses_i2c0_on_gpio_40_and_41_at_100_khz():
+def test_open_qwst_bus_uses_i2c0_on_gpio_40_and_41_at_50_khz():
     bus = open_qwst_bus()
     assert isinstance(bus, machine.I2C)
     construction = bus.construction  # pyright: ignore[reportAttributeAccessIssue] - the fake I2C records this
     assert construction == BUS_CONSTRUCTION
-    assert BUS_CONSTRUCTION == (0, 40, 41, 100_000)
+    assert BUS_CONSTRUCTION == (0, 40, 41, 50_000)
 
 
 def test_the_guarded_bus_is_cleared_once_at_start_up():

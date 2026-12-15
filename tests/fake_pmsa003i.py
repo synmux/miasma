@@ -26,8 +26,9 @@ so the rest of the frame read 0xff, and sometimes the byte where it stopped is g
 run, 4 reads in 600 were NACKed (OSError(EIO)), and after each of those the sensor held SDA low until the bus guard's
 first clock pulse. `Nack(BoardStuckSending([0]))` models that.
 
-Each read moves the fake clock on by the time it took on the Presto: 230 µs for 1 byte and 3.21 ms for 32. The 76
-reads that were timed took 3.205 to 3.219 ms for 32 bytes, so the sensor stretched the clock in none of them.
+Each read moves the fake clock on by the time it takes on the Presto at MEASURED_AT_BUS_FREQUENCY_HZ, 50 kHz: about
+440 µs for 1 byte and 6.31 ms for 32. At 100 kHz the 76 reads that were timed took 3.205 to 3.219 ms for 32 bytes, and
+at 50 kHz 6.311 to 6.337 ms, so the sensor stretched the clock in none of them.
 """
 
 import time
@@ -38,9 +39,12 @@ from miasma.multiplexer import PMSA003I_CHANNEL
 
 PMSA003I_ADDRESS = 0x12
 FRAME_LENGTH = 32
-# A straight line through the Presto's read times at 100 kHz: 230 µs for 1 byte, 3.21 ms for 32.
-READ_OVERHEAD_US = 134
-READ_US_PER_BYTE = 96
+# The bus speed of the read times below. test_pmsa003i fails when miasma.bus.BUS_FREQUENCY_HZ moves away from it.
+MEASURED_AT_BUS_FREQUENCY_HZ = 50_000
+# A straight line through the Presto's 32-byte read at 50 kHz, 6.31 ms, that passes within 15 µs of its 1-byte read,
+# about 440 µs. At 100 kHz the line was 134 µs and 96 µs a byte.
+READ_OVERHEAD_US = 262
+READ_US_PER_BYTE = 189
 
 # Particles over 0.3 um: 29, over 0.5 um: 20, everything else 0. Version 0x97, error code 0.
 REAL_FRAME = bytes.fromhex("424d001c000000000000000000000000001d0014000000000000000097000173")

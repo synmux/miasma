@@ -1,9 +1,16 @@
 """The Presto's Qw/ST I2C bus, which every Miasma board shares, and the guard that frees it when a board holds it.
 
-GPIO 40 and 41 carry the Qw/ST port as I2C0. The bus runs at 100 kHz because the AS3935's datasheet allows 400 kHz only
-when it is alone on the bus, and the PMSA003I is specified for standard mode.
+GPIO 40 and 41 carry the Qw/ST port as I2C0. The bus runs at 50 kHz, half the 100 kHz top of standard mode, which is
+the only mode the PMSA003I is specified for. At 100 kHz the PMSA003I tore about 1 frame in 40 to 1 in 90, and some of
+its reads failed with EIO and left SDA held low. A torn frame ends in 0xff, sometimes with a garbled byte at the tear,
+as if the sensor lost track of the clock, so the slower clock gives it twice as long for each edge. syn chose 50 kHz on
+2026-12-15, and the soak tests measure whether it helps. Every other board accepts 100 kHz or more, and the AS3935's
+datasheet allows 400 kHz only when it is alone on the bus.
 
-Pimoroni's breakout drivers accept this `machine.I2C`, but only a hardware `machine.I2C`, never a `SoftI2C`.
+Pimoroni's breakout drivers accept this `machine.I2C`, but only a hardware `machine.I2C`, never a `SoftI2C`. They take
+its speed too: pimoroni-pico v1.29.0's `pimoroni_i2c.cpp` builds its own `I2C` from the object's `freq`. On 2026-12-15
+all ten modules passed the sensor check at 50 kHz, and the PMSA003I's 32-byte reads took 6.3 ms after the C drivers
+had started, as they did before.
 
 A stuck bus
 -----------
@@ -45,7 +52,7 @@ from miasma.console import drain, log
 QWST_I2C_ID = const(0)
 QWST_SDA_PIN = const(40)
 QWST_SCL_PIN = const(41)
-BUS_FREQUENCY_HZ = const(100_000)
+BUS_FREQUENCY_HZ = const(50_000)
 
 # The I2C specification's bus clear: nine clock pulses are enough for a board to finish any byte it was sending.
 BUS_CLEAR_PULSES = const(9)

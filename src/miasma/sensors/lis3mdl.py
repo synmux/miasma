@@ -20,7 +20,8 @@ axes. `read()` returns the field in µT along the chip's X, Y, and Z axes, and n
 sample has arrived since the last read, it waits for the next one, up to one sample period, and reads it as soon as the
 chip flags it. Block data update only keeps each axis's two bytes together, so a sample that lands during a transfer can
 give it X and Y from one sample and Z from the next (AN4602, section 3.2.3). A read that waits for the flag has 100 ms
-before the next sample. A read that finds a sample waiting runs the risk, but its transfer takes under 1 ms at 100 kHz.
+before the next sample. A read that finds a sample waiting runs the risk, but its transfer of 9 bytes takes about 2 ms
+at 50 kHz.
 
 `sleep()` powers the chip down, to about 1 µA. `wake()` writes the whole configuration again, so it also restores a
 chip that lost power. Each `read()` first checks that the chip still holds the configuration, so a board that was

@@ -14,7 +14,7 @@ Building the wrapper resets the chip to the wrapper's settings, as the applicati
 | SCD-41    | `temperature_offset()`, because a measurement takes 5 s and a burst of 175 mA         |
 | LSM6DSOX  | `read()`                                                                              |
 | LIS3MDL   | `read()`, which takes the sample that construction waited for                         |
-| PMSA003I  | `read()`, one frame of 3.2 ms, after the one that construction read                   |
+| PMSA003I  | `read()`, one frame of 6.3 ms, after the one that construction read                   |
 | AS7343    | `read()`, one measurement of about 160 ms                                             |
 | DS3231    | `temperature_celsius()`, which answers even while the clock is unset                  |
 | AS3935    | `storm_distance_km()`, because `poll()` could swallow a real event                    |

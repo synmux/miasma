@@ -554,9 +554,9 @@ def test_the_heartbeat_sums_up_every_row_the_bus_and_the_memory():
         row = readout.row(name)
         assert row_text == f"{name} live {row.success_count}/{row.failure_count}", row_text
         assert row.success_count >= 6, row_text
-    # The PMSA003I's own part. The fake takes the Presto's 3.21 ms for each 32-byte read.
+    # The PMSA003I's own part. The fake takes the Presto's 6.31 ms for each 32-byte read at 50 kHz.
     assert parts[1] == (
-        "PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 0, no answer 0, recovered 0, slowest read 3206 us"
+        "PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 0, no answer 0, recovered 0, slowest read 6310 us"
     ), heartbeat
     assert parts[2] == "bus SDA high, SCL high, freed 0, stuck 0", heartbeat
     # The AS7343's read is the longest operation in the steady state, at one integration time for each six channels.

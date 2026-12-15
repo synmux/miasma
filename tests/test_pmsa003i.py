@@ -12,6 +12,7 @@ from fake_bus_lines import BoardHoldingData, BoardStuckSending, BusLines
 from fake_i2c import FakeI2C, FakeMultiplexer
 from fake_pmsa003i import (
     ALL_ZERO_FRAME,
+    MEASURED_AT_BUS_FREQUENCY_HZ,
     REAL_FRAME,
     REAL_LATER_FRAME,
     REAL_TORN_FRAMES,
@@ -21,7 +22,7 @@ from fake_pmsa003i import (
     Nack,
 )
 
-from miasma.bus import BusGuard
+from miasma.bus import BUS_FREQUENCY_HZ, BusGuard
 from miasma.multiplexer import PMSA003I_CHANNEL, Multiplexer, Route
 from miasma.sensors.common import SensorNotFoundError, SensorReadError
 from miasma.sensors.pmsa003i import (
@@ -316,8 +317,13 @@ def test_the_summary_gives_the_latest_pm2_5_the_error_code_the_counts_and_the_sl
     sensor = setup.build()
     setup.chip.queue_reads(REAL_TORN_FRAMES[0], Nack())
     sensor.read()
-    # The fake takes the Presto's 3.21 ms for a 32-byte read.
+    # The fake takes the Presto's 6.31 ms for a 32-byte read at 50 kHz.
     assert diagnostics.take_summary() == (
-        "PM2.5 260 ug/m3, error code 0x00, torn 1, no answer 1, recovered 1, slowest read 3206 us"
+        "PM2.5 260 ug/m3, error code 0x00, torn 1, no answer 1, recovered 1, slowest read 6310 us"
     )
     assert diagnostics.take_summary().endswith(", no read since the last summary")
+
+
+def test_the_fake_read_times_were_measured_at_the_bus_speed_in_use():
+    # The fake's read times come from the Presto at one bus speed. Change the speed, and measure them again.
+    assert MEASURED_AT_BUS_FREQUENCY_HZ == BUS_FREQUENCY_HZ
