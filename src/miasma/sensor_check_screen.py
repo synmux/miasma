@@ -2,8 +2,7 @@
 
 It lists the PCA9548 and every sensor behind it, one row each, with a status badge. Every badge reads "checking" in
 grey until its check finishes, then turns green for a module that answered and responded, and red for anything else:
-a missing board, a missing driver, a board that did not respond, or the PMSA003I, which has no code yet. The badge
-text says which. On the development Presto the checks took about 2 s in all on 2026-12-14, 566 ms of it for the
+a missing board, a missing driver, or a board that did not respond. The badge text says which. On the development Presto the checks took about 2 s in all on 2026-12-14, 566 ms of it for the
 SCD-41, so the screen fills in row by row. Each result also goes to the serial console with its reason.
 
 Once the last row shows its result, the screen holds for HOLD_DURATION_MS, or until a new touch.

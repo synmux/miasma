@@ -38,7 +38,7 @@ from miasma.multiplexer import (
     Route,
 )
 from miasma.sensors import as3935, as7343, bme690, ds3231, icp10125, lis3mdl, lsm6dsox, pmsa003i, scd41
-from miasma.sensors.common import DriverMissingError, SensorError, SensorNotFoundError, open_on_route
+from miasma.sensors.common import DriverMissingError, SensorError, SensorNotFoundError
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -54,8 +54,7 @@ PASSED = "OK"
 NOT_FOUND = "not found"
 DRIVER_MISSING = "no driver"
 NOT_RESPONDING = "no response"
-NO_CODE = "no code yet"
-OUTCOMES = (PASSED, NOT_FOUND, DRIVER_MISSING, NOT_RESPONDING, NO_CODE)
+OUTCOMES = (PASSED, NOT_FOUND, DRIVER_MISSING, NOT_RESPONDING)
 
 
 def outcome_for_error(error: SensorError) -> str:
@@ -82,7 +81,7 @@ class CheckResult:
 
     @property
     def passed(self) -> bool:
-        """True only when the module answered and responded. NO_CODE fails, because Miasma cannot use the module."""
+        """True only when the module answered and responded."""
         return self.outcome == PASSED
 
 
@@ -140,26 +139,6 @@ class SensorCheck(ModuleCheck):
         except SensorError as error:
             return CheckResult(self.name, NOT_RESPONDING, str(error))
         return CheckResult(self.name, PASSED, f"{self.name} answers and responds on {self.route}")
-
-
-class BoardWithoutCodeCheck(ModuleCheck):
-    """Looks for a board that Miasma has no wrapper for yet, by reading one byte from `address`. It never passes."""
-
-    def __init__(self, name: str, route: Route, address: int):
-        self.name = name
-        self.route = route
-        self.address = address
-
-    def run(self) -> CheckResult:
-        try:
-            open_on_route(self.route, self.name, lambda: self.route.i2c.readfrom(self.address, 1))
-        except SensorNotFoundError as error:
-            return CheckResult(self.name, NOT_FOUND, str(error))
-        return CheckResult(
-            self.name,
-            NO_CODE,
-            f"{self.name} answers at 0x{self.address:02x} on {self.route}, but Miasma has no code for it yet",
-        )
 
 
 def sensor_checks(

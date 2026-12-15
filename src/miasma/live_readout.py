@@ -39,7 +39,7 @@ import time
 
 from micropython import const
 
-from miasma.sensor_check import DRIVER_MISSING, NO_CODE, NOT_RESPONDING, outcome_for_error
+from miasma.sensor_check import DRIVER_MISSING, NOT_RESPONDING, outcome_for_error
 from miasma.sensors.common import SensorError
 
 TYPE_CHECKING = False
@@ -48,7 +48,6 @@ if TYPE_CHECKING:
 
     from miasma.bus import BusGuard
     from miasma.multiplexer import Route
-    from miasma.sensor_check import ModuleCheck
 
 STARTING = "starting"
 WAITING = "waiting"
@@ -59,7 +58,7 @@ STATUSES = (STARTING, WAITING, LIVE, FAILED)
 STARTING_TEXT = "starting"
 WAITING_TEXT = "waiting for first reading"
 
-# How long a failed row waits before it builds its sensor again, and how often a board without code is checked.
+# How long a failed row waits before it builds its sensor again.
 RETRY_INTERVAL_MS = const(10_000)
 # The longest the loop sleeps at once, so that a loop with a duration ends on time even when no row is due.
 LONGEST_IDLE_MS = const(1000)
@@ -238,28 +237,6 @@ class SensorRow(ReadoutRow):
         self.failure_count += 1
         self._show(FAILED, [outcome], message)
         self._run_again_after(retry_ms)
-
-
-class CheckRow(ReadoutRow):
-    """A row for a board that Miasma has no wrapper for yet. It runs the board's sensor check every RETRY_INTERVAL_MS
-    and shows the outcome, which is FAILED unless the check passes.
-
-    A check that finds its board counts in `success_count`, even with the outcome NO_CODE, so that the counts tell a
-    board that answers from one that does not.
-    """
-
-    def __init__(self, check: "ModuleCheck"):
-        super().__init__(check.name, 1)
-        self.check = check
-
-    def run(self):
-        result = self.check.run()
-        if result.passed or result.outcome == NO_CODE:
-            self.success_count += 1
-        else:
-            self.failure_count += 1
-        self._show(LIVE if result.passed else FAILED, [result.outcome], result.message)
-        self._run_again_after(RETRY_INTERVAL_MS)
 
 
 class LiveReadout:

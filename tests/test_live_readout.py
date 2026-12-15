@@ -28,16 +28,17 @@ from miasma.live_readout import (
     STARTING_TEXT,
     WAITING,
     WAITING_TEXT,
-    CheckRow,
     LiveReadout,
+    Probe,
     ReadoutRow,
     SensorRow,
     run_live_readout,
 )
 from miasma.multiplexer import DS3231_CHANNEL, Multiplexer, Route
 from miasma.readout_probes import SCD41_STALE_AFTER_MS, live_readout_rows
-from miasma.sensor_check import DRIVER_MISSING, NOT_FOUND, NOT_RESPONDING, CheckResult, ModuleCheck
+from miasma.sensor_check import DRIVER_MISSING, NOT_FOUND, NOT_RESPONDING
 from miasma.sensors.as3935 import POLL_INTERVAL_MS
+from miasma.sensors.common import SensorError, SensorNotFoundError
 from miasma.sensors.ds3231 import Ds3231
 
 # Long enough for every sensor to open and read, the SCD-41's first periodic measurement included.
@@ -506,42 +507,35 @@ def test_a_row_counts_its_readings_and_its_failures():
     assert row.failure_count == 3, row.failure_count
 
 
-class ScriptedCheck(ModuleCheck):
-    """A check that returns the next of `results` at each run, and the last one for ever after."""
+class ScriptedProbe(Probe):
+    """A probe whose `open()` raises the next of `errors` each time, and the last one for ever after."""
 
-    def __init__(self, results: "list[CheckResult]"):
-        self.name = "PMSA003I"
-        self.results = results
+    def __init__(self, errors: "list[SensorError]"):
+        super().__init__("BME690", 1000, 1)
+        self.errors = errors
 
-    def run(self) -> CheckResult:
-        return self.results.pop(0) if len(self.results) > 1 else self.results[0]
+    def open(self, route: Route):
+        raise self.errors.pop(0) if len(self.errors) > 1 else self.errors[0]
+
+    def sample(self) -> "list[str] | None":
+        raise AssertionError("a probe that never opens is never sampled")
+
+    def close(self):
+        pass
 
 
 def test_a_failure_is_announced_again_only_when_its_reason_changes():
-    row = CheckRow(
-        ScriptedCheck(
-            [
-                CheckResult("PMSA003I", NOT_FOUND, "PMSA003I not found on multiplexer channel 4: [Errno 5] EIO"),
-                CheckResult("PMSA003I", NOT_FOUND, "PMSA003I not found on multiplexer channel 4: [Errno 5] EIO"),
-                CheckResult(
-                    "PMSA003I", NOT_FOUND, "PMSA003I not found on multiplexer channel 4: [Errno 110] ETIMEDOUT"
-                ),
-                CheckResult(
-                    "PMSA003I", NOT_FOUND, "PMSA003I not found on multiplexer channel 4: [Errno 110] ETIMEDOUT"
-                ),
-            ]
-        )
-    )
+    timed_out = "BME690 not found on multiplexer channel 1: [Errno 110] ETIMEDOUT"
+    no_answer = "BME690 not found on multiplexer channel 1: [Errno 5] EIO"
+    errors: "list[SensorError]" = [
+        SensorNotFoundError(message) for message in (no_answer, no_answer, timed_out, timed_out)
+    ]
+    row = SensorRow(ScriptedProbe(errors), Route(FakeI2C()))
     announcements = []
     for _ in range(4):
         row.run()
         announcements.append(row.take_announcement())
-    assert announcements == [
-        "PMSA003I: not found: PMSA003I not found on multiplexer channel 4: [Errno 5] EIO",
-        None,
-        "PMSA003I: not found: PMSA003I not found on multiplexer channel 4: [Errno 110] ETIMEDOUT",
-        None,
-    ]
+    assert announcements == [f"BME690: not found: {no_answer}", None, f"BME690: not found: {timed_out}", None]
 
 
 def test_the_heartbeat_sums_up_every_row_the_bus_and_the_memory():
