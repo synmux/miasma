@@ -417,6 +417,8 @@ Each `read()` is one forced-mode cycle. The sensor measures temperature, pressur
 
 `gas_resistance_ohms` is `None` unless both `gas_valid` and `heater_stable` are True. A heater that never reaches its target needs a longer duration. Bosch says the plate needs about 20 ms to 30 ms to heat, and gives 200 °C to 400 °C as typical targets.
 
+The gas resistance falls when volatile organic compounds reach the heated plate. A Bosch Sensortec moderator describes it that way for reducing gases, and alcohols are reducing gases. On 2026-12-15 syn held a piece of paper wet with isopropyl alcohol next to the sensor, and the reading fell sharply. An earlier spray from the bottle seemed to raise it instead, which the moving air over the plate may explain. A reading on its own means little, since a new sensor drifts upwards as it settles and humidity changes its response. Detect changes against a baseline, and look for drops.
+
 The driver starts with the configuration from Bosch's forced-mode example, which oversamples temperature 2×, pressure 1×, and humidity 16×, with the IIR filter off. The binding's `configure()` has different defaults for the arguments you leave out, so the wrapper always passes every setting. The driver ignores errors from `configure()`, so a missing sensor shows up only at the next `read()`.
 
 The driver sets the ambient temperature in Bosch's API to a fixed 20 °C, which the API uses when it converts the heater's target temperature into a resistance, and the binding cannot change that. The plate's real temperature therefore drifts a little from its target as the room warms or cools.
@@ -467,6 +469,8 @@ The datasheet says to discard saturated results. A reading counts as saturated w
 ### AS3935
 
 `miasma.sensors.as3935` reads the ScioSense AS3935 lightning sensor on DFRobot's Gravity SEN0290 board, through DFRobot's MicroPython driver. The board's switches set its address to `0x01`, `0x02`, or `0x03`. The wrapper reports lightning with its distance and energy. It also reports disturbers, the man-made pulses that the chip rejects as not lightning, and noise, and it can power the chip down.
+
+Keep the board away from the Presto. Right up against it, the chip reported about 4.5 disturbers a second. On 2026-12-15 syn moved it away, and the disturbers stopped. Nobody has worked out which part of the Presto set them off, and the fix makes that unnecessary.
 
 | Name                                                                                                      | Kind     | Meaning                                                                                                                                          |
 | --------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -532,7 +536,7 @@ The calibration depends on the antenna's tuning, which only an oscilloscope on t
 The development Presto settled two questions on 2026-12-14. The rp2 port reaches the board at `0x03`, an address that I2C reserves, and both DONE bits rise when the calibration shows the SRCO. On 2026-12-15 it showed that reading the interrupt register clears a disturber event, as muman.ch and BiffoBear's CircuitPython driver report. A second read 3 ms after one that returned a disturber came back empty 69 times in 70. Two questions remain:
 
 - whether a read clears a lightning event in the same way, which needs a strike to test;
-- how long an unread event stays in the register. Disturbers arrive too often on the development Presto to measure it.
+- how long an unread event stays in the register.
 
 ### DS3231
 
@@ -768,9 +772,9 @@ The readout keeps the SCD-41 in periodic measurement, which averages 15 mA and d
 
 Every row but the PMSA003I's went live in that run, and again in a 60 s run of the whole application from the splash screen on 2026-12-15. The AS3935's polls came 250 ms to 251 ms apart. The longest reads took 178 ms for the AS7343 and 163 ms for the BME690. Redrawing one row with `partial_update()` took 2.9 ms, where a full `update()` took 24 ms. A screenshot reads the draw buffer, so it cannot show whether a partial update reached the panel. On the deployed build, syn saw the DS3231's seconds tick on the screen, which settles it.
 
-The AS3935 reports a steady stream of disturbers and nothing else. A disturber is a man-made pulse that the chip rejects as not lightning. In the 60 s run, 217 of 239 polls found one. Polling every 20 ms showed about 4.5 disturbers a second, 80 ms to 300 ms apart, each on one poll only. Each one the tally counts is therefore a separate event, though two that land between the same pair of polls count as one. Every one of the chip's detection settings is still at its default.
+For its first runs, the AS3935 sat right up against the Presto and reported a steady stream of disturbers and nothing else. A disturber is a man-made pulse that the chip rejects as not lightning. In the 60 s run, 217 of 239 polls found one. Polling every 20 ms showed about 4.5 disturbers a second, 80 ms to 300 ms apart, each on one poll only. Each one the tally counts is therefore a separate event, though two that land between the same pair of polls count as one. They came from the sensor's position, and they stopped when it moved away from the Presto.
 
-At that rate, a disturber often lands between a strike and the next poll. Nobody has tested whether it then replaces the unread strike in the register, so the disturbers may hide lightning as well as fill the count. TODO: find the source of the disturbers. Then raise the watchdog threshold or the spike rejection, or mask disturbers with `set_disturber_detection(False)`.
+Nobody has tested whether a disturber that lands between a strike and the next poll replaces the unread strike in the register. With the sensor away from the Presto, the question matters only if disturbers come back.
 
 `miasma.live_readout` runs the rows, and it imports nothing from the firmware's display modules, so the logic tests run it on the fake clock. `miasma.readout_probes` sets each sensor's schedule and the text of its row. `miasma.live_readout_screen` draws the rows. Each row sits on an opaque panel, so a change redraws only that panel and sends only its strip of the screen to the display. The screen redraws a row only when its status or its text changes. The text is ASCII, with `C` for degrees Celsius and `uT` for microtesla, because nobody has checked which other characters PicoGraphics' bitmap6 font draws.
 
