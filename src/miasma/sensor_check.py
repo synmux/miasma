@@ -5,7 +5,8 @@ behind it. `run()` on a check returns a `CheckResult` and never raises SensorErr
 the rest. A ValueError or another programming mistake still passes through, as everywhere else in Miasma.
 
 A sensor passes when its wrapper builds and then answers one quick operation that changes nothing it measures next.
-Building the wrapper resets the chip to the wrapper's settings, as the application does at every start.
+Building most wrappers resets the chip to the wrapper's settings, as the application does at every start. The
+AS7343's wrapper only stops the chip, and the DS3231's and the PMSA003I's only check that the board answers.
 
 | Sensor    | Operation after the wrapper builds                                                    |
 | --------- | ------------------------------------------------------------------------------------- |

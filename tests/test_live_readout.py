@@ -69,8 +69,7 @@ class ReadoutOnFakeBus:
         self.run_starts_ms = {row.name: [] for row in self.readout.rows}
         self.announcements = {row.name: [] for row in self.readout.rows}
         for row in self.readout.rows:
-            # Rows schedule each run from the start of the last, so the record keeps the starts. setattr, because the
-            # type checker refuses an assignment to a method.
+            # Rows schedule each run from the start of the last, so the record keeps the starts.
             row.run = self._recording_run(row)
 
     def _recording_run(self, row: ReadoutRow):

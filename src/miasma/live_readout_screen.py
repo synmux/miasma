@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 TITLE = "Live readout"
 
-# Sized for the full-resolution 480x480 framebuffer and 21 lines of readings.
+# Sized for the full-resolution 480x480 framebuffer and 22 lines of readings, which end at y = 464.
 MARGIN = const(12)
 TITLE_SCALE = const(3)
 VERSION_SCALE = const(2)

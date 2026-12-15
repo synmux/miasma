@@ -77,7 +77,7 @@ CALIBRATION_DISPLAY_MS = const(2)
 # The datasheet's TRCOCAL is at most 2 ms, so this allows ten times that before giving up.
 CALIBRATION_TIMEOUT_MS = const(20)
 CALIBRATION_POLL_MS = const(1)
-# An unread event clears after about 1 s, so poll at least twice a second.
+# SparkFun's library gives the host about 1 s to read a lightning event, so poll at least twice a second.
 POLL_INTERVAL_MS = const(500)
 
 _AFE_GAIN = const(0x00)

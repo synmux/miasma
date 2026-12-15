@@ -168,7 +168,8 @@ def test_the_as3935_lines_for_a_storm_overhead_and_a_strike_without_a_distance()
 
 
 def test_the_as3935_is_polled_well_inside_the_time_an_event_waits():
-    # An event clears after about 1 s. Half POLL_INTERVAL_MS leaves room for one blocking read of another sensor.
+    # SparkFun's library gives the host about 1 s to read a lightning event. Half POLL_INTERVAL_MS leaves room for one
+    # blocking read of another sensor.
     assert AS3935_INTERVAL_MS * 2 <= POLL_INTERVAL_MS
 
 

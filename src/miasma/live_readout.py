@@ -14,8 +14,8 @@ A row moves through four states:
 
 A row that fails drops its sensor and builds it again RETRY_INTERVAL_MS later. That covers a board that was missing at
 start-up and is plugged in later, a board that drops off the bus and comes back, and a chip that lost its settings in
-a power cut. Building the wrapper again resets the chip and sends its configuration. A missing driver is not retried,
-because the driver cannot appear without a restart.
+a power cut. Building the wrapper again repeats the first build, which resets the chip, sends its configuration, or
+both, depending on the chip. A missing driver is not retried, because the driver cannot appear without a restart.
 
 Each row runs when it falls due. A run is one blocking operation at most, so `LiveReadout` picks the next row after
 every run. Urgent rows go first, which keeps the AS3935's polls within one blocking read of their due time. Among the
@@ -67,7 +67,7 @@ HEARTBEAT_INTERVAL_MS = const(60_000)
 
 
 class Probe:
-    """What one row reads. Subclasses set the timing in the constructor and implement `open()` and `sample()`.
+    """What one row reads. Subclasses set the timing and implement `open()`, `sample()`, and `close()`.
 
     `interval_ms` is the time from the start of one reading to the start of the next. `first_reading_delay_ms` is the
     wait between building the sensor and its first reading. When `sample()` has nothing new, the row asks again

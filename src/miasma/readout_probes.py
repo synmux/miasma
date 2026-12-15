@@ -12,7 +12,7 @@ Each sensor gets the read rate that its driver and its datasheet call for, not a
 | PMSA003I  | 10 s           | A read can end in a NACK that holds SDA. Matches the check in the 2026-12-15 soak.     |
 | AS7343    | 2 s            | Each read blocks the loop for about 175 ms, so 2 s keeps that under a tenth of it.     |
 | DS3231    | 1 s, temp 64 s | The time shows seconds. The chip converts its temperature once every 64 s.             |
-| AS3935    | 250 ms         | An event waits about 1 s. Half POLL_INTERVAL_MS leaves room for another sensor's read. |
+| AS3935    | 250 ms         | SparkFun allows 1 s for a strike. Half POLL_INTERVAL_MS leaves room for another read.  |
 
 The SCD-41's first measurement comes 5 s after `start_periodic()`. Its row checks `ready()` again every
 SCD41_NOT_READY_RETRY_MS while a measurement is late, and fails after SCD41_STALE_AFTER_MS without one. That catches
