@@ -23,9 +23,11 @@ every run. Urgent rows go first, which keeps the AS3935's polls within one block
 rest, the row that fell due first goes first. A row schedules its next run from the start of the current one, so it
 never runs more often than its interval.
 
-The serial console gets two kinds of line. A row announces a change: its first reading, each failure with a new
-reason, and its recovery. Every HEARTBEAT_INTERVAL_MS the readout also sums itself up in one line, the heartbeat, so
-a log shows that Miasma was running and what each row was doing in the minute before anything went wrong:
+The serial console gets two kinds of line. A row announces a change: its first reading, each failure, and its recovery.
+A failure that repeats the last one stays quiet while the build keeps failing. It comes again after a retry whose build
+succeeds, as `ReadoutRow.take_announcement()` says. Every HEARTBEAT_INTERVAL_MS the readout also sums itself up in one
+line, the heartbeat, so a log shows that Miasma was running and what each row was doing in the minute before anything
+went wrong:
 
     heartbeat: ICP-10125 live 60/0, BME690 live 20/0, ...; PMSA003I: PM2.5 0 ug/m3, ...;
     bus SDA high, SCL high, freed 0, stuck 0; slowest run 143 ms by BME690; 512345 bytes free
