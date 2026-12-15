@@ -6,15 +6,24 @@ does that for one board. The sensor wrappers in `miasma.sensors` take a route an
 
 The PCA9548 keeps its channel mask across a MicroPython soft reset, so building a `Multiplexer` closes every channel.
 
-A missing multiplexer is not fatal. `Multiplexer.present` is then False, `select()` does nothing, and a board wired
-straight to the hub still answers on its route.
+A missing multiplexer is not fatal. `Multiplexer.present` is then False, and a board wired straight to the hub still
+answers on its route. Each `select()` looks for the multiplexer again, so one that a stuck bus hid at start-up, or
+that is plugged in later, comes back by itself.
+
+Give the multiplexer a `miasma.bus.BusGuard` and every `select()` first checks that no board holds SDA or SCL low,
+and clears the bus if one does. A route behind the multiplexer shares that guard, and a route on the hub takes its
+own. `miasma.bus` explains why a transfer must never start on a stuck bus.
 """
+
+import errno
 
 from micropython import const
 
+from miasma.bus import BusError
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from miasma.bus import I2CBus
+    from miasma.bus import BusGuard, I2CBus
 
 PCA9548_ADDRESS = const(0x70)
 CHANNEL_COUNT = const(8)
@@ -33,53 +42,140 @@ AS3935_CHANNEL = const(7)
 ALL_CHANNELS_CLOSED = const(0)
 
 
-class Multiplexer:
-    """A PCA9548 at `address` on `i2c`, or a stand-in that does nothing when no multiplexer answers there."""
+class MultiplexerError(BusError):
+    """A transfer to the PCA9548 failed, or its mask did not read back. `errno` holds the bus's error number, or EIO
+    for a mask that did not read back, and the message names the step that failed."""
 
-    def __init__(self, i2c: "I2CBus", address: int = PCA9548_ADDRESS):
+
+class Multiplexer:
+    """A PCA9548 at `address` on `i2c`, or a stand-in that opens no channel while no multiplexer answers there.
+
+    `guard` is the bus's BusGuard, or None to run without one, as some tests and `just set-clock` do.
+
+    `present` is True once the multiplexer has answered. While it is False, `probe_error` holds the error from the
+    last attempt to find it, which tells a multiplexer that is not there (EIO) from a bus that is stuck.
+    """
+
+    def __init__(self, i2c: "I2CBus", address: int = PCA9548_ADDRESS, guard: "BusGuard | None" = None):
         self.i2c = i2c
         self.address = address
+        self.guard = guard
+        self.present = False
+        self.probe_error: "OSError | None" = None
         try:
-            self._write_mask(ALL_CHANNELS_CLOSED)
-        except OSError:
-            self.present = False
+            self._set_mask(ALL_CHANNELS_CLOSED)
+        except OSError as error:
+            self.probe_error = error
         else:
             self.present = True
 
     def _write_mask(self, channel_mask: int):
-        self.i2c.writeto(self.address, bytes([channel_mask]))
-        read_back = self.i2c.readfrom(self.address, 1)[0]
+        """Write the mask and read it back, once. Raises MultiplexerError."""
+        step = "writing"
+        try:
+            self.i2c.writeto(self.address, bytes([channel_mask]))
+            step = "reading back"
+            read_back = self.i2c.readfrom(self.address, 1)[0]
+        except OSError as error:
+            error_number = error.errno
+            raise MultiplexerError(
+                error_number if isinstance(error_number, int) else errno.EIO,
+                f"PCA9548 at 0x{self.address:02x} failed while {step} mask 0x{channel_mask:02x}: {error}",
+            ) from None
         if read_back != channel_mask:
-            raise OSError(f"PCA9548 at 0x{self.address:02x} reads back 0x{read_back:02x}, not 0x{channel_mask:02x}")
+            raise MultiplexerError(
+                errno.EIO, f"PCA9548 at 0x{self.address:02x} reads back 0x{read_back:02x}, not 0x{channel_mask:02x}"
+            )
+
+    def _set_mask(self, channel_mask: int):
+        """Check the bus's wires, then write the mask. After a timeout, clear the bus and try once more.
+
+        Raises BusStuckError if a board holds a wire low, and MultiplexerError if the PCA9548 does not take the mask.
+        """
+        guard = self.guard
+        if guard is not None:
+            guard.ensure_idle()
+        try:
+            self._write_mask(channel_mask)
+        except MultiplexerError as error:
+            if guard is None or error.errno != errno.ETIMEDOUT:
+                raise
+            # A timeout means the bus stuck after the wires were checked, as when the board on the channel that just
+            # opened holds one. The clear also starts the I2C controller again.
+            guard.recover("after the PCA9548 timed out")
+            self._write_mask(channel_mask)
 
     def select(self, channel: int):
-        """Open `channel` and close every other one. Raises OSError if the multiplexer stops answering or fails to
-        switch, and ValueError for a channel outside 0 to 7."""
+        """Open `channel` and close every other one.
+
+        Raises ValueError for a channel outside 0 to 7. Raises OSError if a board holds the bus, if a multiplexer
+        that answered before stops answering or fails to switch, or if the transfer times out. Returns without
+        opening anything while no multiplexer answers at all, so that a board on the hub can still be reached.
+        """
         if not 0 <= channel < CHANNEL_COUNT:
             raise ValueError(f"the PCA9548 has channels 0 to {CHANNEL_COUNT - 1}, not {channel}")
         if self.present:
-            self._write_mask(1 << channel)
+            self._set_mask(1 << channel)
+            return
+        try:
+            self._set_mask(1 << channel)
+        except OSError as error:
+            self.probe_error = error
+            # A stuck bus and a timeout both say the bus itself is in trouble, and no driver may start a transfer on
+            # such a bus. Any other failure means the multiplexer is still missing.
+            if not isinstance(error, MultiplexerError) or error.errno == errno.ETIMEDOUT:
+                raise
+            return
+        self.present = True
+        self.probe_error = None
 
     def close_all(self):
         """Close every channel, leaving only the boards on the hub reachable."""
         if self.present:
-            self._write_mask(ALL_CHANNELS_CLOSED)
+            self._set_mask(ALL_CHANNELS_CLOSED)
 
 
 class Route:
-    """How to reach one board: the bus, plus the multiplexer channel in front of the board if it has one."""
+    """How to reach one board: the bus, plus the multiplexer channel in front of the board if it has one.
 
-    def __init__(self, i2c: "I2CBus", multiplexer: "Multiplexer | None" = None, channel: "int | None" = None):
+    A route behind the multiplexer uses the multiplexer's guard. Pass `guard` only for a board on the hub.
+    """
+
+    def __init__(
+        self,
+        i2c: "I2CBus",
+        multiplexer: "Multiplexer | None" = None,
+        channel: "int | None" = None,
+        guard: "BusGuard | None" = None,
+    ):
         if (multiplexer is None) != (channel is None):
             raise ValueError("a route needs both a multiplexer and a channel, or neither")
+        if multiplexer is not None and guard is not None:
+            raise ValueError("a route behind a multiplexer uses the multiplexer's guard, so pass no guard of its own")
         self.i2c = i2c
         self.multiplexer = multiplexer
         self.channel = channel
+        self.guard = guard if multiplexer is None else multiplexer.guard
 
     def select(self):
-        """Make the board reachable. Call it before every access, since another route may have switched channels."""
+        """Make the board reachable, after checking that no board holds the bus. Call it before every access, since
+        another route may have switched channels. Raises OSError if the bus is stuck or the multiplexer fails."""
         if self.multiplexer is not None and self.channel is not None:
             self.multiplexer.select(self.channel)
+        elif self.guard is not None:
+            self.guard.ensure_idle()
+
+    def announce_untimed(self, sensor_name: str, action: str):
+        """Tell the guard that an operation is about to start in a driver with no timeout, so that the serial console
+        names it before it can hang."""
+        if self.guard is not None:
+            self.guard.announce_untimed(sensor_name, action, self)
+
+    def note(self, sensor_name: str, action: str, error: "Exception | None" = None):
+        """Tell the guard which operation just ran on this route, and the error it raised if it failed, so that a
+        report of a stuck bus can name the last operation."""
+        if self.guard is not None:
+            self.guard.note_operation(sensor_name, action, self, error)
 
     def __str__(self) -> str:
         if self.channel is None:

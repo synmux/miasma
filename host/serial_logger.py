@@ -12,6 +12,10 @@ The Presto's USB port disappears while it reboots, so a reboot shows in the log 
 port returns, then the new boot's own lines, starting with its boot count. A port that is missing when the logger
 starts gives one WAITING line, and the logger keeps trying to open it. While the logger holds the port, mpremote
 cannot use it, so stop the logger before any recipe that talks to the Presto.
+
+A Presto that hangs can stop in the middle of a line. MicroPython sends a line's text and its ending separately, and
+only while its scheduler runs, so a hang straight after a print can keep the ending back for good. When a read brings
+no bytes, the logger therefore writes the text it holds as a line of its own, marked as unfinished.
 """
 
 import argparse
@@ -30,6 +34,8 @@ READ_SIZE = 4096
 # How long one read waits for data, which is also how often the logger checks whether its time is up.
 READ_TIMEOUT_SECONDS = 1.0
 REOPEN_INTERVAL_SECONDS = 1.0
+# Added to a line whose text arrived but whose ending had not, one whole read later.
+UNFINISHED_LINE_MARK = " [line unfinished: the Presto then sent nothing for a second]"
 
 
 class SerialPort(Protocol):
@@ -47,10 +53,18 @@ class LineAssembler:
 
     def __init__(self):
         self._pending = b""
+        self._ending_already_handled = False
 
     def feed(self, chunk: bytes) -> "list[str]":
         """Add `chunk` and return every line that it completes."""
         self._pending += chunk
+        if self._ending_already_handled and self._pending:
+            # `flush()` handed over a line without its ending. If the ending comes now, it is not an empty line.
+            self._pending = self._pending.removeprefix(b"\r")
+            if not self._pending:
+                return []
+            self._pending = self._pending.removeprefix(b"\n")
+            self._ending_already_handled = False
         lines = []
         while b"\n" in self._pending:
             raw_line, self._pending = self._pending.split(b"\n", 1)
@@ -58,11 +72,12 @@ class LineAssembler:
         return lines
 
     def flush(self) -> "str | None":
-        """Return the unfinished line, if any, and forget it."""
+        """Return the unfinished line, if any, and forget it. If its ending arrives later, `feed()` drops it."""
         if not self._pending:
             return None
         line = _decode(self._pending)
         self._pending = b""
+        self._ending_already_handled = True
         return line
 
 
@@ -95,6 +110,10 @@ def run_logger(
     `open_port()` raises OSError, which includes pyserial's SerialException, or PortNotFoundError while the Presto is
     away, and `wait(seconds)` passes the time between tries. A KeyboardInterrupt closes the port and goes to the
     caller, after the unfinished line.
+
+    A read that brings no bytes means the Presto sent nothing for the port's whole timeout. Text still waiting for its
+    line ending then goes to `write_line` with UNFINISHED_LINE_MARK, so a Presto that hangs in the middle of a line
+    still gets that line into the log.
     """
     port_lost = False
     waiting_reported = False
@@ -113,8 +132,13 @@ def run_logger(
         assembler = LineAssembler()
         try:
             while keep_going():
-                for line in assembler.feed(port.read(READ_SIZE)):
+                chunk = port.read(READ_SIZE)
+                for line in assembler.feed(chunk):
                     write_line(line)
+                if not chunk:
+                    stalled_line = assembler.flush()
+                    if stalled_line is not None:
+                        write_line(stalled_line + UNFINISHED_LINE_MARK)
         except OSError as error:
             _write_unfinished_line(assembler, write_line)
             write_line(f"PORT LOST: {_describe(error)}")

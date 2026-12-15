@@ -15,6 +15,7 @@ As UI code, this module has no logic tests. Check its layout on the device, as A
 from micropython import const
 
 from miasma import VERSION
+from miasma.console import log
 from miasma.live_readout import FAILED, LIVE, LiveReadout, ReadoutRow, run_live_readout
 from miasma.screen import (
     BACKGROUND_RGB,
@@ -109,6 +110,10 @@ def _draw_row(display: "PicoGraphics", layout: ReadoutLayout, pens: Pens, row_in
     display.remove_clip()
 
 
+def _log_heartbeat(heartbeat: str):
+    log(f"live readout: {heartbeat}")
+
+
 def show_live_readout(
     presto: "Presto",
     png: "PNG",
@@ -117,7 +122,8 @@ def show_live_readout(
     duration_ms: "int | None" = None,
 ):
     """Draw the live readout, then keep each row up to date as `readout` runs it. Runs forever unless `duration_ms`
-    is given, as for a screenshot under `just run`.
+    is given, as for a screenshot under `just run`. Each row's announcements go to the serial console, and so does
+    the readout's heartbeat, once a minute.
 
     Pass `wait_for_release` as True when a touch ended the screen before, so that the finger lifts before this screen
     runs. The readout takes no input yet, but any control added to it must start after that wait.
@@ -141,7 +147,7 @@ def show_live_readout(
         _draw_row(display, layout, pens, row_index, row)
         row.mark_drawn()
     presto.update()
-    print(f"Miasma {VERSION}: live readout drawn")
+    log("live readout: drawn")
 
     if wait_for_release:
         wait_for_touch_release(presto)
@@ -149,7 +155,7 @@ def show_live_readout(
     def after_run(row: ReadoutRow):
         announcement = row.take_announcement()
         if announcement is not None:
-            print(f"Miasma: live readout: {announcement}")
+            log(f"live readout: {announcement}")
         if not row.needs_drawing:
             return
         row_index = rows.index(row)
@@ -157,4 +163,4 @@ def show_live_readout(
         row.mark_drawn()
         presto.partial_update(0, layout.panel_tops[row_index], width, layout.panel_heights[row_index])
 
-    run_live_readout(readout, after_run, duration_ms)
+    run_live_readout(readout, after_run, duration_ms, _log_heartbeat)

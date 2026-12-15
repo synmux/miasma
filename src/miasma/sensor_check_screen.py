@@ -14,6 +14,7 @@ changes without redrawing the wallpaper behind it.
 
 from micropython import const
 
+from miasma.console import log
 from miasma.screen import (
     BACKGROUND_RGB,
     FAILED_RGB,
@@ -102,12 +103,12 @@ def show_sensor_check(presto: "Presto", png: "PNG", checks: "list[ModuleCheck]")
     passed_count = 0
     for row_index, check in enumerate(checks):
         result = check.run()
-        print(f"Miasma: sensor check: {result.name}: {result.outcome}: {result.message}")
+        log(f"sensor check: {result.name}: {result.outcome}: {result.message}")
         if result.passed:
             passed_count += 1
         _draw_row(display, layout, row_index, result.name, result.outcome, PASSED_RGB if result.passed else FAILED_RGB)
         presto.update()
-    print(f"Miasma: sensor check: {passed_count} of {len(checks)} modules OK")
+    log(f"sensor check: {passed_count} of {len(checks)} modules OK")
 
     display.set_pen(display.create_pen(*TEXT_RGB))
     display.text(FOOTER, MARGIN, presto.height - MARGIN - FOOTER_SCALE * FONT_HEIGHT, width, FOOTER_SCALE)

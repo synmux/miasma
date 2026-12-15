@@ -8,6 +8,8 @@ import time
 
 from micropython import const
 
+from miasma.console import log
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Protocol
@@ -79,7 +81,7 @@ def draw_centred_png(display: "PicoGraphics", png: "PNG", image_path: str, width
         png.open_RAM(image_data)
         png.decode((width - png.get_width()) // 2, (height - png.get_height()) // 2)
     except OSError as error:
-        print(f"Miasma: could not draw {image_path}: {error}")
+        log(f"could not draw {image_path}: {error}")
         return False
     return True
 

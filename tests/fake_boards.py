@@ -8,7 +8,7 @@ from fake_as3935 import FakeAs3935
 from fake_as7343 import FakeAs7343
 from fake_bme690 import FakeBme690
 from fake_ds3231 import FakeDs3231
-from fake_i2c import FakeDevice, FakeMultiplexer
+from fake_i2c import EIO, FakeDevice, FakeMultiplexer
 from fake_icp10125 import FakeIcp10125
 from fake_lis3mdl import FakeLis3mdl
 from fake_lsm6dsox import FakeLsm6dsox
@@ -72,3 +72,28 @@ def make_boards() -> "dict[str, FakeDevice]":
 
 def without(boards: "dict[str, FakeDevice]", *names: str) -> "dict[str, FakeDevice]":
     return {name: board for name, board in boards.items() if name not in names}
+
+
+class JammingPmsa003i(FakeDevice):
+    """A PMSA003I that can fail one read and leave a wire held, which is what the overnight run of 2026-12-15 looked
+    like from the Presto: an EIO from the PMSA003I, then a timeout from every other board.
+
+    Call `jam_on_next_read(holder)` with a model from tests/fake_bus_lines.py. The next read then raises OSError(EIO)
+    and adds `holder` to `lines`. Nobody knows which wire the real board held, so the tests try both.
+    """
+
+    def __init__(self, lines):
+        super().__init__(PMSA003I_ADDRESS, channel=PMSA003I_CHANNEL)
+        self.lines = lines
+        self._holder = None
+
+    def jam_on_next_read(self, holder):
+        self._holder = holder
+
+    def handle_read(self, count: int) -> bytes:
+        holder = self._holder
+        if holder is not None:
+            self._holder = None
+            self.lines.boards.append(holder)
+            raise OSError(EIO)
+        return super().handle_read(count)

@@ -16,6 +16,8 @@ previous count in place.
 import errno
 import os
 
+from miasma.console import log
+
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
@@ -60,23 +62,23 @@ def count_restart(path: str = RESTARTS_PATH) -> int:
 def count_boot(
     path: str = RESTARTS_PATH,
     working_directory: "str | None" = None,
-    report: "Callable[[str], None]" = print,
+    report: "Callable[[str], object]" = log,
 ) -> "int | None":
     """Count this boot in `path` and report the new count, if main.py runs from the flash root.
 
     Returns the new count, or None when nothing was counted. A failure is reported, not raised, because the count must
-    never stop Miasma from starting. `working_directory` defaults to `os.getcwd()`, and `report` to `print`, which
-    writes to the serial console.
+    never stop Miasma from starting. `working_directory` defaults to `os.getcwd()`, and `report` to
+    `miasma.console.log`, which writes to the serial console.
     """
     if working_directory is None:
         working_directory = os.getcwd()
     if working_directory != FLASH_ROOT:
-        report(f"Miasma: boot not counted in {path}, because Miasma runs from {working_directory}, not from flash")
+        report(f"boot not counted in {path}, because Miasma runs from {working_directory}, not from flash")
         return None
     try:
         count = count_restart(path)
     except (OSError, ValueError) as error:
-        report(f"Miasma: could not count this boot in {path}: {type(error).__name__}: {error}")
+        report(f"could not count this boot in {path}: {type(error).__name__}: {error}")
         return None
-    report(f"Miasma: boot {count} counted in {path}")
+    report(f"boot {count} counted in {path}")
     return count

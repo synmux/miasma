@@ -136,7 +136,8 @@ class Bme690:
             + _OVERSAMPLING_CYCLES[OVERSAMPLING_1X]
             + _OVERSAMPLING_CYCLES[OVERSAMPLING_16X]
         )
-        self._driver = open_on_route(route, SENSOR_NAME, lambda: _build_driver(route.i2c, address))
+        # Every call into the firmware driver is untimed: it has no timeout, so the route announces it first.
+        self._driver = open_on_route(route, SENSOR_NAME, lambda: _build_driver(route.i2c, address), untimed=True)
 
     def configure(
         self,
@@ -166,6 +167,7 @@ class Bme690:
                 os_temp=temperature_oversampling,
                 os_humidity=humidity_oversampling,
             ),
+            untimed=True,
         )
         self._oversampling_cycles = (
             _OVERSAMPLING_CYCLES[temperature_oversampling]
@@ -206,6 +208,7 @@ class Bme690:
             SENSOR_NAME,
             "reading",
             lambda: self._driver.read(heater_temp=heater_temperature_c, heater_duration=heater_duration_ms),
+            untimed=True,
         )
         gas_valid = bool(status & STATUS_GAS_VALID)
         heater_stable = bool(status & STATUS_HEATER_STABLE)

@@ -7,6 +7,11 @@ out-of-range setting, pass through unchanged.
 Pimoroni's firmware drivers raise RuntimeError when a breakout does not answer, and `machine.I2C` raises OSError, so
 both count as sensor failures. The new error's message carries the original one. The raises use `from None` because
 MicroPython prints a warning for `raise ... from error`, since it does not support exception chaining.
+
+`route.select()` runs before every operation. With a bus guard on the route, it raises while a board holds SDA or SCL
+low, so no driver starts a transfer on a stuck bus. That matters most for Pimoroni's C drivers, which have no timeout
+and would never return. After each operation the route hears how it ended, and the guard names the last one when it
+reports a stuck bus.
 """
 
 TYPE_CHECKING = False
@@ -17,6 +22,10 @@ if TYPE_CHECKING:
     from miasma.multiplexer import Route
 
     DriverResult = TypeVar("DriverResult")
+
+
+# What `open_on_route` calls its operation when it tells the route about it.
+OPENING = "opening"
 
 
 class SensorError(Exception):
@@ -35,33 +44,50 @@ class SensorReadError(SensorError):
     """The sensor was there once, but an operation on it failed or returned data that failed its checks."""
 
 
-def open_on_route(route: "Route", sensor_name: str, open_driver: "Callable[[], DriverResult]") -> "DriverResult":
+def open_on_route(
+    route: "Route", sensor_name: str, open_driver: "Callable[[], DriverResult]", untimed: bool = False
+) -> "DriverResult":
     """Select `route`, then call `open_driver()` and return what it builds.
 
     Raises DriverMissingError if the driver module will not import, and SensorNotFoundError if the bus or the driver
-    reports a failure.
+    reports a failure. Tells the route how the operation ended, for the bus guard's reports.
+
+    Pass `untimed=True` when `open_driver` calls a driver whose transfers have no timeout, as Pimoroni's C drivers do.
+    The route then announces the call on the serial console before it starts, because such a call never returns if
+    the bus sticks during it.
     """
     try:
         route.select()
-        return open_driver()
+        if untimed:
+            route.announce_untimed(sensor_name, OPENING)
+        driver = open_driver()
     except ImportError as error:
         raise DriverMissingError(f"{sensor_name} driver is not installed: {error}") from None
     except (OSError, RuntimeError) as error:
+        route.note(sensor_name, OPENING, error)
         raise SensorNotFoundError(f"{sensor_name} not found on {route}: {error}") from None
+    route.note(sensor_name, OPENING)
+    return driver
 
 
 def run_on_route(
-    route: "Route", sensor_name: str, action: str, operation: "Callable[[], DriverResult]"
+    route: "Route", sensor_name: str, action: str, operation: "Callable[[], DriverResult]", untimed: bool = False
 ) -> "DriverResult":
     """Select `route`, then call `operation()` and return its result. `action` names the step in the error message.
 
-    Raises SensorReadError if the bus, the multiplexer, or the driver reports a failure.
+    Raises SensorReadError if the bus, the multiplexer, or the driver reports a failure. Tells the route how the
+    operation ended, for the bus guard's reports. Pass `untimed=True` as for `open_on_route`.
     """
     try:
         route.select()
-        return operation()
+        if untimed:
+            route.announce_untimed(sensor_name, action)
+        result = operation()
     except (OSError, RuntimeError) as error:
+        route.note(sensor_name, action, error)
         raise SensorReadError(f"{sensor_name} failed while {action} on {route}: {error}") from None
+    route.note(sensor_name, action)
+    return result
 
 
 def read_register(i2c: "I2CBus", address: int, register: int) -> int:

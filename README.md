@@ -239,66 +239,148 @@ A wait that must last a minimum time, such as a conversion time, belongs in `tim
 Every wrapper waits with `sleep_us()` where a wait must last a minimum time. Poll loops, which have deadlines, and the AS7343's first wait, which a poll follows, keep `sleep_ms()`.
 
 ```python
-from miasma.bus import open_qwst_bus
+from miasma.bus import open_guarded_qwst_bus
 from miasma.multiplexer import SCD41_CHANNEL, Multiplexer, Route
 from miasma.sensors.common import SensorError
 
-i2c = open_qwst_bus()
-multiplexer = Multiplexer(i2c)
+i2c, guard = open_guarded_qwst_bus()
+multiplexer = Multiplexer(i2c, guard=guard)
 scd41_route = Route(i2c, multiplexer, SCD41_CHANNEL)
 ```
 
+The guard watches the bus's two wires, as "A stuck bus" below explains. `open_qwst_bus()`, `Multiplexer(i2c)`, and `Route(i2c)` still work without one, and `just set-clock` uses them that way.
+
 ### Bus
 
-`miasma.bus` opens the Presto's Qw/ST bus.
+`miasma.bus` opens the Presto's Qw/ST bus, and guards it against a board that holds one of its two wires low.
 
-| Name               | Kind     | Meaning                                                                                |
-| ------------------ | -------- | -------------------------------------------------------------------------------------- |
-| `QWST_I2C_ID`      | constant | `0`, the RP2350's I2C0                                                                 |
-| `QWST_SDA_PIN`     | constant | `40`                                                                                   |
-| `QWST_SCL_PIN`     | constant | `41`                                                                                   |
-| `BUS_FREQUENCY_HZ` | constant | `100_000`. The AS3935 allows 400 kHz only when it is alone on the bus.                 |
-| `open_qwst_bus()`  | function | Returns a hardware `machine.I2C` on those pins. Open it once and share it.             |
-| `I2CBus`           | protocol | The `machine.I2C` methods that the wrappers call. It exists only for the type checker. |
+| Name                                                                                         | Kind       | Meaning                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `QWST_I2C_ID`                                                                                | constant   | `0`, the RP2350's I2C0                                                                                                                                                                                         |
+| `QWST_SDA_PIN`                                                                               | constant   | `40`                                                                                                                                                                                                           |
+| `QWST_SCL_PIN`                                                                               | constant   | `41`                                                                                                                                                                                                           |
+| `BUS_FREQUENCY_HZ`                                                                           | constant   | `100_000`. The AS3935 allows 400 kHz only when it is alone on the bus.                                                                                                                                         |
+| `BUS_CLEAR_PULSES`                                                                           | constant   | `9`, the most clock pulses that one bus clear sends                                                                                                                                                            |
+| `BUS_CLEAR_STEP_US`                                                                          | constant   | `5`, the wait between two edges of a bus clear, in microseconds                                                                                                                                                |
+| `CLOCK_STRETCH_TIMEOUT_US`                                                                   | constant   | `50_000`, how long a bus clear waits for a board to let go of SCL. `machine.I2C` waits as long before it raises `ETIMEDOUT`.                                                                                   |
+| `open_qwst_bus()`                                                                            | function   | Returns a hardware `machine.I2C` on those pins. Every call returns the same object and starts the I2C controller again.                                                                                        |
+| `open_guarded_qwst_bus(report=log)`                                                          | function   | Opens the bus, builds a `BusGuard`, clears the bus once, and returns the bus and the guard. The application starts this way.                                                                                   |
+| `BusGuard(sda_pin=QWST_SDA_PIN, scl_pin=QWST_SCL_PIN, reopen_bus=open_qwst_bus, report=log)` | class      | Reads the two wires through their pins and clears the bus when a board holds one. `report` takes each message for the serial console.                                                                          |
+| `BusGuard.lines()`                                                                           | method     | Returns the levels of SDA and SCL, `1` for high and `0` for low.                                                                                                                                               |
+| `BusGuard.ensure_idle()`                                                                     | method     | Returns when both wires are high, and calls `recover()` when one is low. Every route calls it before every transfer.                                                                                           |
+| `BusGuard.recover(reason)`                                                                   | method     | Clears the bus, and raises `BusStuckError` if a wire is still low.                                                                                                                                             |
+| `BusGuard.clear(reason)`                                                                     | method     | Runs one bus clear, reports it on the serial console, and returns True if both wires are high afterwards. `reason` says when it ran, as in `"at start-up"`.                                                    |
+| `BusGuard.note_operation(sensor_name, action, route, error=None)`                            | method     | Records the operation that just ran, so that the next report can name it. Clears the bus at once if the operation timed out, or failed and left a wire low.                                                    |
+| `BusGuard.announce_untimed(sensor_name, action, route)`                                      | method     | Reports an operation that is about to start in a driver with no timeout, as in `bus: no-timeout call: BME690 reading on multiplexer channel 1`, then calls `drain()` so that the line leaves the Presto first. |
+| `BusGuard.status_text()`                                                                     | method     | Returns the levels and the counts for the heartbeat, as in `bus SDA high, SCL high, freed 0, stuck 0`.                                                                                                         |
+| `BusGuard.freed_count`, `BusGuard.stuck_count`                                               | attributes | How many clears freed a stuck bus, and how many left it stuck                                                                                                                                                  |
+| `line_levels_text(sda_level, scl_level)`                                                     | function   | Describes the two levels, as in `SDA low, SCL high`                                                                                                                                                            |
+| `BusError(error_number, message)`                                                            | exception  | An `OSError` that keeps its number in `errno` and reads as its message. MicroPython prints a plain `OSError(110, "text")` as `(110, 'text')`.                                                                  |
+| `BusStuckError`                                                                              | exception  | A board holds a wire low, and a bus clear did not free it. It subclasses `BusError`, its `errno` is `ETIMEDOUT`, and its message names the levels.                                                             |
+| `I2CBus`                                                                                     | protocol   | The `machine.I2C` methods that the wrappers call. It exists only for the type checker.                                                                                                                         |
 
 Pimoroni's breakout drivers accept a hardware `machine.I2C` and reject a `SoftI2C`. Each one builds its own I2C object on the same pins, which re-initialises I2C0 at the bus frequency and turns on the RP2350's internal pull-ups on GPIO 40 and 41. pimoroni-pico v1.29.0 gives that object no finaliser, so a driver that fails to build leaves the shared bus working.
+
+#### A stuck bus
+
+An I2C bus has two wires, SDA for data and SCL for the clock. Both rest high, and any board can pull one low. A board that stops part-way through a transfer can keep holding a wire, and then no transfer to any board can start.
+
+A bus stuck that way in the overnight soak test of 2026-12-15, and `logs/20261215T013205.log` recorded it:
+
+| Time     | What the log shows                                                                                                                              |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 02:34:58 | The PMSA003I's check fails once with `EIO`, which means the board did not answer. It answers again 10 s later.                                  |
+| 03:30:59 | The PMSA003I's check fails with `EIO` again. Within the same second, every other sensor fails with `ETIMEDOUT`.                                 |
+| 03:31:09 | Every retry times out, and every row reads `not found`. The log then says nothing for eight hours, because a row announced a failure only once. |
+| 11:33:43 | syn presses the reset button. The new boot finds no PCA9548. The ICP-10125 times out, and the sensor check then stops at the BME690.            |
+| 11:34:12 | syn unplugs the Presto 14 s later. After power returns, every module but the PMSA003I passes its check.                                         |
+
+The log has no `PORT LOST` between 01:32 and 11:33, so the RP2350 never reset by itself that night.
+
+`ETIMEDOUT` is what `machine.I2C` raises when it has waited 50 ms for a wire that stays low, so a board held SDA or SCL from 03:30:59 on. The PMSA003I is the suspect, because its failure came first both times and its channel was the open one. Another project that uses this sensor [reports](https://github.com/roepkefeller/air-quality-sensor) that it sometimes holds the data wire low. The log cannot show which wire was held or which board held it, and it cannot show why. A dip in the 3.3 V rail, which "Power" above describes, is one possible cause, and a fault in the sensor's own firmware is another.
+
+Three facts explain why the fault lasted until the power went off:
+
+- A board behind the PCA9548 shares the Presto's wires while its channel is open. The multiplexer cannot be told to close that channel, because the command travels over the same wires.
+- The reset button resets only the RP2350. The boards keep their power, so the stuck board keeps holding the wire, and the PCA9548 keeps its channel open. The PCA9548's RESET pin is not wired.
+- Pimoroni's C drivers, which the BME690 and the SCD-41 use, call the pico-sdk's `i2c_write_blocking` and `i2c_read_blocking`. Those have no timeout, so on a stuck bus they never return, and Ctrl-C cannot stop them. After the reset, the multiplexer looked absent, `select()` therefore did nothing, and the BME690's driver started a transfer that could not end.
+
+Miasma now does four things about it:
+
+1. A `BusGuard` reads both wires through their pins before every transfer. The read works while the I2C controller owns the pins, and it took 19 µs on the development Presto.
+2. When a wire is low, the guard runs the bus clear from section 3.1.16 of the [I2C specification](https://www.nxp.com/docs/en/user-guide/UM10204.pdf). It takes the two pins from the I2C controller and sends up to nine clock pulses. After each pulse it tries a STOP, the signal that ends a transfer. When the pulses are done, it gives the pins back. A board that was cut off while sending a byte lets go of SDA within nine pulses.
+3. When the clear fails, the guard refuses the transfer with `BusStuckError`. The sensor's row reads `not found` or `no response`, no driver runs, and Miasma keeps going. Each row tries again 10 s later, so the readout recovers by itself once the board lets go.
+4. The guard also clears the bus once at start-up, straight after an operation that times out or fails with a wire left low, and after a transfer to the PCA9548 times out. `Multiplexer.select()` now looks for a multiplexer that did not answer at start-up, and it raises on a timeout instead of doing nothing.
+
+Every clear puts one line on the serial console. The first line below is from the development Presto's start-up on 2026-12-15. The second is from the logic tests, which model a PMSA003I that leaves SDA held, so it shows what a freed bus looks like and has no timestamp:
+
+```plaintext
+Miasma [     22.695] bus: clear at start-up: was SDA high, SCL high; 1 clock pulse; now SDA high, SCL high: idle; no operation before it
+bus: clear after a failed operation: was SDA low, SCL high; 6 clock pulses; now SDA high, SCL high: freed; last operation 0 ms earlier: PMSA003I opening on multiplexer channel 4: failed: [Errno 5] EIO
+```
+
+A line gives the level of each wire before and after, the number of pulses, and the last operation that reached the bus, which is the one to suspect. The guard reports a bus that stays stuck once, then counts it in the heartbeat's `stuck` figure. It reports again when the bus frees itself or when a different wire is held.
+
+The fix has limits:
+
+- No clock pulse can be sent while a board holds SCL, and a board that never lets go of SDA ignores the pulses. Software cannot free either. Unplug the Presto.
+- A bus that sticks in the middle of a C driver's own transfer still hangs Miasma, because nothing can interrupt the driver. A hung Presto reports nothing, so the guard announces each call into such a driver before it starts, as in `bus: no-timeout call: BME690 reading on multiplexer channel 1`. After a hang, that announcement is the last line in the log, and it names the operation that hung. The guard waits 5 ms after each one, because a blocked driver also stops the Presto's USB serial port, as "Serial console" below measures. The BME690 and the SCD-41 together print about 0.7 of these lines a second. Only a watchdog, a timer that resets the chip unless code feeds it, can end that, and the one in "Over-the-air updates" is not built.
+- Nobody has seen the guard free a real stuck bus. The logic tests run it against models of a stuck board in `tests/fake_bus_lines.py`. On the development Presto on 2026-12-15, a clear of the healthy bus took 3.5 ms, and drivers built before it read their sensors after it. The whole application then ran under `just run` from the splash screen to the readout's first heartbeat.
+
+The next stuck bus will show which wire is held and whether the pulses free it. If SCL is the one, the cure is hardware, and syn has not chosen any:
+
+- A signal to the RESET pins of the PCA9548 and the PMSA003I ends the fault, as long as it does not travel over the bus. An I2C GPIO expander cannot send it, because its own command needs the bus that is stuck. The RP2350's only spare pin is GPIO 0, on a bare test pad.
+- An expander could still prevent the fault, if the PMSA003I turns out to cause it, by holding the sensor asleep between readings. "PMSA003I sleep mode" above covers that.
+- Leaving every multiplexer channel open, or replacing the multiplexer with passive hubs, does not help. Every address on the bill of materials is unique, so the boards can share one bus, but a stuck board then holds that bus all the time, and the PMSA003I sees every other board's traffic.
 
 ### Multiplexer
 
 `miasma.multiplexer` drives the PCA9548 and holds the channel map.
 
-| Name                                                                                                                                           | Kind      | Meaning                                                                                                                                                              |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PCA9548_ADDRESS`                                                                                                                              | constant  | `0x70`                                                                                                                                                               |
-| `CHANNEL_COUNT`                                                                                                                                | constant  | `8`                                                                                                                                                                  |
-| `ALL_CHANNELS_CLOSED`                                                                                                                          | constant  | `0`, the channel mask that closes every channel                                                                                                                      |
-| `ICP10125_CHANNEL`, `BME690_CHANNEL`, `SCD41_CHANNEL`, `IMU_CHANNEL`, `PMSA003I_CHANNEL`, `AS7343_CHANNEL`, `DS3231_CHANNEL`, `AS3935_CHANNEL` | constant  | `0` to `7` in that order, the channel map as wired. The 9-DoF board's two chips share `IMU_CHANNEL`. This module is the one place to change when the wiring changes. |
-| `Multiplexer(i2c, address=PCA9548_ADDRESS)`                                                                                                    | class     | Closes every channel on construction because the PCA9548 keeps its mask across a soft reset.                                                                         |
-| `Multiplexer.present`                                                                                                                          | attribute | False when nothing answered at `address`. `select()` and `close_all()` then do nothing, so a board wired straight to the hub still works.                            |
-| `Multiplexer.select(channel)`                                                                                                                  | method    | Opens one channel, closes the rest, and reads the mask back. Raises `OSError` if the mask does not stick, and `ValueError` outside 0 to 7.                           |
-| `Multiplexer.close_all()`                                                                                                                      | method    | Closes every channel.                                                                                                                                                |
-| `Route(i2c, multiplexer=None, channel=None)`                                                                                                   | class     | How to reach one board. Pass both a multiplexer and a channel for a board behind the PCA9548, or neither for a board on the hub.                                     |
-| `Route.select()`                                                                                                                               | method    | Opens the board's channel. The wrappers call it before every access.                                                                                                 |
-| `Route.i2c`                                                                                                                                    | attribute | The shared bus.                                                                                                                                                      |
+| Name                                                                                                                                           | Kind      | Meaning                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PCA9548_ADDRESS`                                                                                                                              | constant  | `0x70`                                                                                                                                                                                                                       |
+| `CHANNEL_COUNT`                                                                                                                                | constant  | `8`                                                                                                                                                                                                                          |
+| `ALL_CHANNELS_CLOSED`                                                                                                                          | constant  | `0`, the channel mask that closes every channel                                                                                                                                                                              |
+| `ICP10125_CHANNEL`, `BME690_CHANNEL`, `SCD41_CHANNEL`, `IMU_CHANNEL`, `PMSA003I_CHANNEL`, `AS7343_CHANNEL`, `DS3231_CHANNEL`, `AS3935_CHANNEL` | constant  | `0` to `7` in that order, the channel map as wired. The 9-DoF board's two chips share `IMU_CHANNEL`. This module is the one place to change when the wiring changes.                                                         |
+| `Multiplexer(i2c, address=PCA9548_ADDRESS, guard=None)`                                                                                        | class     | Closes every channel on construction because the PCA9548 keeps its mask across a soft reset. With a `BusGuard`, every `select()` first checks the bus's wires.                                                               |
+| `Multiplexer.present`                                                                                                                          | attribute | False until the multiplexer answers at `address`. A board wired straight to the hub still works without it.                                                                                                                  |
+| `Multiplexer.probe_error`                                                                                                                      | attribute | While `present` is False, the error from the last search for the multiplexer. `EIO` means that nothing answered, and `BusStuckError` or `ETIMEDOUT` that the bus is stuck. None once it is found.                            |
+| `Multiplexer.guard`                                                                                                                            | attribute | The `BusGuard`, or None                                                                                                                                                                                                      |
+| `Multiplexer.select(channel)`                                                                                                                  | method    | Opens one channel, closes the rest, and reads the mask back. After a timeout it clears the bus and tries once more. Raises `OSError` if the bus is stuck or the mask does not stick, and `ValueError` outside 0 to 7.        |
+| `Multiplexer.close_all()`                                                                                                                      | method    | Closes every channel. Does nothing while `present` is False.                                                                                                                                                                 |
+| `MultiplexerError`                                                                                                                             | exception | A transfer to the PCA9548 failed, or its mask did not read back. It subclasses `BusError`, and its message names the step, as in `failed while reading back mask 0x10`.                                                      |
+| `Route(i2c, multiplexer=None, channel=None, guard=None)`                                                                                       | class     | How to reach one board. Pass both a multiplexer and a channel for a board behind the PCA9548, or neither for a board on the hub. A route behind the multiplexer uses its guard, so pass `guard` only for a board on the hub. |
+| `Route.select()`                                                                                                                               | method    | Checks the bus's wires and opens the board's channel. The wrappers call it before every access.                                                                                                                              |
+| `Route.note(sensor_name, action, error=None)`                                                                                                  | method    | Tells the guard which operation just ran, and the error it raised if it failed. `open_on_route` and `run_on_route` call it.                                                                                                  |
+| `Route.announce_untimed(sensor_name, action)`                                                                                                  | method    | Tells the guard that an operation is about to start in a driver with no timeout. The two helpers call it when given `untimed=True`.                                                                                          |
+| `Route.i2c`, `Route.guard`                                                                                                                     | attribute | The shared bus, and the `BusGuard` or None                                                                                                                                                                                   |
+
+While no multiplexer has answered, `select()` looks for it again at every call. When nothing answers at `address`, it returns without opening a channel, as before. When the transfer times out, or the guard finds a wire held, it raises, because a stuck bus is not a missing multiplexer, and a driver must not start on one.
 
 ### Errors
 
 `miasma.sensors.common` holds the errors that every wrapper raises, the two helpers that raise them, and the register helpers that several wrappers share.
 
-| Name                                                  | Kind      | Meaning                                                                                                                                             |
-| ----------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SensorError`                                         | exception | The base class. Catch it to keep the application running.                                                                                           |
-| `SensorNotFoundError`                                 | exception | A sensor class could not be built because nothing answered or the driver rejected the board.                                                        |
-| `DriverMissingError`                                  | exception | The driver module is not on the device. It subclasses `SensorNotFoundError`.                                                                        |
-| `SensorReadError`                                     | exception | An operation on a sensor failed, or its data failed a check.                                                                                        |
-| `open_on_route(route, sensor_name, open_driver)`      | function  | Selects the route, then returns `open_driver()`. Converts `ImportError`, `OSError`, and `RuntimeError` into the errors above.                       |
-| `run_on_route(route, sensor_name, action, operation)` | function  | Selects the route, then returns `operation()`. Converts `OSError` and `RuntimeError` into `SensorReadError`.                                        |
-| `read_register(i2c, address, register)`               | function  | Reads one byte from a register                                                                                                                      |
-| `write_register(i2c, address, register, value)`       | function  | Writes one byte, from 0 to 255, to a register                                                                                                       |
-| `ensure_awake(route, sensor_name, asleep, action)`    | function  | Raises `SensorReadError`, naming the refused `action`, when `asleep` is true                                                                        |
-| `check_settings(i2c, address, register, expected)`    | function  | Reads back as many bytes as `expected` holds and raises `RuntimeError` if they differ, as they do after a power cut. Call it inside `run_on_route`. |
+| Name                                                                 | Kind      | Meaning                                                                                                                                             |
+| -------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SensorError`                                                        | exception | The base class. Catch it to keep the application running.                                                                                           |
+| `SensorNotFoundError`                                                | exception | A sensor class could not be built because nothing answered or the driver rejected the board.                                                        |
+| `DriverMissingError`                                                 | exception | The driver module is not on the device. It subclasses `SensorNotFoundError`.                                                                        |
+| `SensorReadError`                                                    | exception | An operation on a sensor failed, or its data failed a check.                                                                                        |
+| `open_on_route(route, sensor_name, open_driver, untimed=False)`      | function  | Selects the route, then returns `open_driver()`. Converts `ImportError`, `OSError`, and `RuntimeError` into the errors above.                       |
+| `run_on_route(route, sensor_name, action, operation, untimed=False)` | function  | Selects the route, then returns `operation()`. Converts `OSError` and `RuntimeError` into `SensorReadError`.                                        |
+| `OPENING`                                                            | constant  | `"opening"`, the name that `open_on_route` gives its operation when it tells the route about it                                                     |
+| `read_register(i2c, address, register)`                              | function  | Reads one byte from a register                                                                                                                      |
+| `write_register(i2c, address, register, value)`                      | function  | Writes one byte, from 0 to 255, to a register                                                                                                       |
+| `ensure_awake(route, sensor_name, asleep, action)`                   | function  | Raises `SensorReadError`, naming the refused `action`, when `asleep` is true                                                                        |
+| `check_settings(i2c, address, register, expected)`                   | function  | Reads back as many bytes as `expected` holds and raises `RuntimeError` if they differ, as they do after a power cut. Call it inside `run_on_route`. |
 
 Programming errors pass through. A `ValueError` for an out-of-range setting stays a `ValueError`.
+
+Both helpers select the route first, and with a `BusGuard` that select refuses a stuck bus, so a driver never starts a transfer on one. Afterwards they tell the route how the operation ended, with `Route.note()`, and the guard names the last operation when it reports a stuck bus. Keep every driver call inside one of the two helpers.
+
+Pass `untimed=True` for a call into a driver that has no timeout, which today means Pimoroni's C drivers for the BME690 and the SCD-41. The route then announces the call on the serial console before it starts, as "A stuck bus" above explains.
 
 ### SCD-41
 
@@ -700,7 +782,44 @@ The field is along the chip's axes, and it includes the offsets that the board a
 
 `src/main.py` counts the boot, as "Boot count" below explains, then calls `miasma.app.run()`, which first shows the splash screen, `images/splash.png`, for 10 seconds or until someone touches the screen. The sensor check screen follows and shows whether each module answers. It holds for 10 seconds after its last check finishes, or until someone touches the screen. Last comes the live readout over the wallpaper, `images/bg.png`. It shows the latest reading from every sensor and runs until the power goes off. It stands in for the real monitor.
 
+`run()` opens the bus with `open_guarded_qwst_bus()`, so the sensor check and the live readout both run behind a `BusGuard`. "A stuck bus" above explains what the guard does.
+
 A touch ends a screen only when it is a new press. A finger still on the glass from the screen before must lift first, so one touch skips one screen, and a finger left on the glass only lets the wait run out. A press counts only after the panel has read untouched for half a second, `RELEASE_SETTLE_MS`. When the touch controller fails to answer, the firmware's driver reports no touch for about 420 ms, and the half second covers that gap under a resting finger. A tap in a screen's first half second therefore does not count.
+
+### Serial console
+
+Everything Miasma reports goes to the serial console through `miasma.console.log()`, and `just logger` records it. Each line starts with `Miasma` and the time since Miasma started, in seconds to the millisecond:
+
+```plaintext
+Miasma [     11.236] boot not counted in /RESTARTS.txt, because Miasma runs from /remote, not from flash
+Miasma [     11.237] starting Miasma 0.1.0, reset cause 3
+Miasma [     22.695] bus: clear at start-up: was SDA high, SCL high; 1 clock pulse; now SDA high, SCL high: idle; no operation before it
+Miasma [     23.546] sensor check: PCA9548: OK: PCA9548 answers at 0x70
+Miasma [     23.598] sensor check: ICP-10125: OK: ICP-10125 answers and responds on multiplexer channel 0
+Miasma [     23.633] bus: no-timeout call: BME690 opening on multiplexer channel 1
+Miasma [     23.663] bus: no-timeout call: BME690 reading on multiplexer channel 1
+Miasma [     23.831] sensor check: BME690: OK: BME690 answers and responds on multiplexer channel 1
+```
+
+Those lines came from `just run` on the development Presto on 2026-12-15. Under `just run` the Presto imports every module over USB, which is why the first line comes 11 s in.
+
+`just logger` adds the computer's date and time as each line arrives. It collects lines for up to a second first, so lines printed a few milliseconds apart can carry the same time, and only Miasma's own stamp shows the order of events and the gaps between them. The stamp counts from the first import of `miasma.console`. It adds up the time between one line and the next, so it keeps counting past 12.4 days, where `time.ticks_ms()` wraps.
+
+The start-up line gives the version and `machine.reset_cause()` as a number. The `3` above is the rp2 port's watchdog reset, which is how `just reset` restarts the chip. "The watchdog" below explains how little the rp2 port tells apart, so read the number beside the boot count.
+
+| Name                        | Kind     | Meaning                                                                                           |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `log(message, write=print)` | function | Writes `message` to the serial console behind the stamp                                           |
+| `stamp(message)`            | function | Returns the stamped line                                                                          |
+| `running_ms()`              | function | Returns how long Miasma has run, in milliseconds. It never wraps.                                 |
+| `drain()`                   | function | Waits `CONSOLE_DRAIN_MS` in `time.sleep_ms()`, so that the lines already written leave the Presto |
+| `CONSOLE_DRAIN_MS`          | constant | 5 ms                                                                                              |
+
+Write to the console only through `log()`, never with a bare `print()`.
+
+A line has not left the Presto when `log()` returns. MicroPython hands the bytes to its USB stack, and the rp2 port runs that stack from its scheduler, between bytecodes and inside `time.sleep_ms()`. Code that blocks without going back to the scheduler keeps the line in the Presto, and a C driver waiting on a stuck bus blocks for good. Call `drain()` after `log()` and before any call that may never return, as `BusGuard.announce_untimed()` does.
+
+On 2026-12-15 a reader on the computer timed each byte from the development Presto as it arrived, to about 10 ms. Only a line before a long driver call can show a delay, and two calls are long enough: a BME690 reading, at about 160 ms, and the building of the SCD-41's driver, at about 530 ms. Without the wait, all 7 announcements before those calls arrived only when the call returned. With a 2 ms wait, all 17 arrived within 6 ms of their stamps, and with the 5 ms that Miasma uses, all 26 did. A real hang has not tested the wait, because nothing has made the bus stick since.
 
 ### Sensor check
 
@@ -714,7 +833,7 @@ The sensor check screen lists the PCA9548 and the nine sensors behind it, one ro
 | `no response` | red    | The wrapper's one operation raised `SensorError`, or building the wrapper raised one other than those above.   |
 | `no code yet` | red    | The board answers, but Miasma has no wrapper for it. Only the PMSA003I shows this, until its driver is ported. |
 
-Every result also goes to the serial console, with the error message behind a red badge, so `just run` shows why a check failed. On 2026-12-14 the development Presto passed every check except the PMSA003I's, which read `no code yet`. The checks took about 2 s in all, 566 ms of it for the SCD-41.
+Every result also goes to the serial console, with the error message behind a red badge, so `just run` shows why a check failed. While a board holds the bus, every row reads `not found`, and each message names the wire, as in `the Qw/ST bus is stuck with SDA high, SCL low`. The PCA9548's message ends with the error from the last search for it, which tells a missing multiplexer from a stuck bus. On 2026-12-14 the development Presto passed every check except the PMSA003I's, which read `no code yet`. The checks took about 2 s in all, 566 ms of it for the SCD-41.
 
 A sensor passes when its wrapper is built and then completes one short operation. That operation changes nothing that the sensor measures next. Building a wrapper resets the chip to the wrapper's settings, as the application does at every start.
 
@@ -737,7 +856,7 @@ A sensor passes when its wrapper is built and then completes one short operation
 | -------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sensor_checks(i2c, multiplexer)`                                    | function  | Returns one check per row, in screen order. Nothing touches the bus until a check runs.                                                       |
 | `ModuleCheck`                                                        | class     | The base class. Each check has a `name`, and `run()` returns a `CheckResult` and never raises `SensorError`.                                  |
-| `MultiplexerCheck(multiplexer)`                                      | class     | Passes when `multiplexer.present` is True                                                                                                     |
+| `MultiplexerCheck(multiplexer)`                                      | class     | Passes when `multiplexer.present` is True. A failure's message ends with `multiplexer.probe_error`.                                           |
 | `SensorCheck(name, route, open_sensor, exercise)`                    | class     | Builds the wrapper with `open_sensor(route)`, then calls `exercise(sensor)` once. Pass the wrapper class and one of its methods.              |
 | `BoardWithoutCodeCheck(name, route, address)`                        | class     | Reads one byte from `address` on `route`. Never passes.                                                                                       |
 | `outcome_for_error(error)`                                           | function  | Returns the outcome that a `SensorError` from a wrapper means. The live readout uses it too.                                                  |
@@ -752,7 +871,17 @@ A sensor passes when its wrapper is built and then completes one short operation
 
 ### Live readout
 
-The live readout gives each of the nine sensors behind the PCA9548 multiplexer a row, in channel order. Each row shows the sensor's name on the left and its latest reading on the right. A sensor's name is green while readings arrive, and its row is grey while the sensor starts up. A missing sensor, or one that stops responding, turns its whole row red, with the sensor check's label for the failure, which is `not found`, `no driver`, or `no response`. The PMSA003I's row stays red with `no code yet` until its driver is ported. The serial console gets each failure once, with its reason, and each recovery.
+The live readout gives each of the nine sensors behind the PCA9548 multiplexer a row, in channel order. Each row shows the sensor's name on the left and its latest reading on the right. A sensor's name is green while readings arrive, and its row is grey while the sensor starts up. A missing sensor, or one that stops responding, turns its whole row red, with the sensor check's label for the failure, which is `not found`, `no driver`, or `no response`. The PMSA003I's row stays red with `no code yet` until its driver is ported.
+
+The serial console gets each failure with its reason, once for as long as the reason stays the same, and each recovery. Every minute it also gets a heartbeat, one line that sums up the readout:
+
+```plaintext
+Miasma [     96.939] live readout: heartbeat: ICP-10125 live 60/0, BME690 live 20/0, SCD-41 live 11/0, LSM6DSOX live 59/0, LIS3MDL live 59/0, PMSA003I no code yet 6/0, AS7343 live 30/0, DS3231 live 59/0, AS3935 live 238/0; bus SDA high, SCL high, freed 0, stuck 0; slowest run 580 ms by SCD-41; 6406336 bytes free
+```
+
+Each row gives its state, or the label of its failure, then its counts of readings and failures since start-up. The PMSA003I's row counts a check that found the board as a reading. The bus part gives the level of each wire and how many bus clears freed the bus or left it stuck. The slowest run is the longest single run of a row since the last heartbeat, and the last figure is the free memory. The development Presto printed that line on 2026-12-15. It covers the readout's first minute, when building the SCD-41's wrapper was the slowest run.
+
+The heartbeat shows that Miasma was running, and what each row was doing, in the minute before a fault. On 2026-12-15 the log said nothing for eight hours after the bus stuck.
 
 Each sensor is read on its own schedule, at the rate that its driver and datasheet call for:
 
@@ -782,18 +911,18 @@ Nobody has tested whether a disturber that lands between a strike and the next p
 
 `miasma.live_readout` runs the rows, and it imports nothing from the firmware's display modules, so the logic tests run it on the fake clock. `miasma.readout_probes` sets each sensor's schedule and the text of its row. `miasma.live_readout_screen` draws the rows. Each row sits on an opaque panel, so a change redraws only that panel and sends only its strip of the screen to the display. The screen redraws a row only when its status or its text changes. The text is ASCII, with `C` for degrees Celsius and `uT` for microtesla, because nobody has checked which other characters PicoGraphics' bitmap6 font draws.
 
-| Name                                                                          | Kind      | Meaning                                                                                                                                           |
-| ----------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `live_readout_rows(i2c, multiplexer)`                                         | function  | In `miasma.readout_probes`. Returns one row per sensor, in screen order. Nothing touches the bus until a row runs.                                |
-| `LiveReadout(rows)`                                                           | class     | The rows, with `next_due_row()`, which picks the row to run next, and `ms_until_next_due()`                                                       |
-| `run_live_readout(readout, after_run, duration_ms=None)`                      | function  | Runs each row as it falls due, and calls `after_run(row)` after every run. Runs forever unless `duration_ms` is given.                            |
-| `ReadoutRow`                                                                  | class     | The base class: `name`, `line_count`, `status`, `lines`, `message`, `due_ms`, `needs_drawing`, `run()`, `mark_drawn()`, and `take_announcement()` |
-| `SensorRow(probe, route)`                                                     | class     | A row that reads a sensor through a `Probe`, and builds the sensor again after a failure                                                          |
-| `CheckRow(check)`                                                             | class     | A row that runs a `ModuleCheck` every `RETRY_INTERVAL_MS`, for a board without a wrapper                                                          |
-| `Probe`                                                                       | class     | What a row reads: its timing, `open(route)`, `sample()`, and `close()`. `miasma.readout_probes` holds one for each sensor.                        |
-| `STARTING`, `WAITING`, `LIVE`, `FAILED`                                       | constants | A row's states, which `STATUSES` holds                                                                                                            |
-| `RETRY_INTERVAL_MS`, `LONGEST_IDLE_MS`                                        | constants | `10_000`, the wait before a failed row builds its sensor again, and `1000`, the longest the loop sleeps at once                                   |
-| `show_live_readout(presto, png, readout, wait_for_release, duration_ms=None)` | function  | In `miasma.live_readout_screen`. Draws the screen and keeps it up to date. Runs forever unless `duration_ms` is given, as for a screenshot.       |
+| Name                                                                          | Kind      | Meaning                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `live_readout_rows(i2c, multiplexer)`                                         | function  | In `miasma.readout_probes`. Returns one row per sensor, in screen order. Nothing touches the bus until a row runs.                                                                                                                                              |
+| `LiveReadout(rows, guard=None)`                                               | class     | The rows, with `next_due_row()`, which picks the row to run next, `ms_until_next_due()`, `note_run(row, duration_ms)`, and `take_heartbeat()`, which returns the heartbeat line and starts the slowest run afresh. The guard supplies the heartbeat's bus part. |
+| `run_live_readout(readout, after_run, duration_ms=None, heartbeat=None)`      | function  | Runs each row as it falls due, and calls `after_run(row)` after every run. Calls `heartbeat(text)` every `HEARTBEAT_INTERVAL_MS` when `heartbeat` is given. Runs forever unless `duration_ms` is given.                                                         |
+| `ReadoutRow`                                                                  | class     | The base class: `name`, `line_count`, `status`, `lines`, `message`, `due_ms`, `needs_drawing`, `success_count`, `failure_count`, `run()`, `mark_drawn()`, `take_announcement()`, and `summary()`, the row's part of the heartbeat                               |
+| `SensorRow(probe, route)`                                                     | class     | A row that reads a sensor through a `Probe`, and builds the sensor again after a failure                                                                                                                                                                        |
+| `CheckRow(check)`                                                             | class     | A row that runs a `ModuleCheck` every `RETRY_INTERVAL_MS`, for a board without a wrapper                                                                                                                                                                        |
+| `Probe`                                                                       | class     | What a row reads: its timing, `open(route)`, `sample()`, and `close()`. `miasma.readout_probes` holds one for each sensor.                                                                                                                                      |
+| `STARTING`, `WAITING`, `LIVE`, `FAILED`                                       | constants | A row's states, which `STATUSES` holds                                                                                                                                                                                                                          |
+| `RETRY_INTERVAL_MS`, `LONGEST_IDLE_MS`, `HEARTBEAT_INTERVAL_MS`               | constants | `10_000`, the wait before a failed row builds its sensor again, `1000`, the longest the loop sleeps at once, and `60_000`, the time between heartbeats                                                                                                          |
+| `show_live_readout(presto, png, readout, wait_for_release, duration_ms=None)` | function  | In `miasma.live_readout_screen`. Draws the screen and keeps it up to date. Runs forever unless `duration_ms` is given, as for a screenshot.                                                                                                                     |
 
 ### Boot count
 
@@ -805,12 +934,12 @@ The new count goes to `/RESTARTS.txt.new` first, and a rename then puts that fil
 
 The design in "Over-the-air updates" moves the count into its boot stage, because a release there no longer runs from `/`.
 
-| Name                                                                   | Kind      | Meaning                                                                                                                                                   |
-| ---------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `count_boot(path=RESTARTS_PATH, working_directory=None, report=print)` | function  | Counts this boot when the working directory is `FLASH_ROOT`, and reports the result. Returns the new count, or None if nothing was counted. Never raises. |
-| `count_restart(path=RESTARTS_PATH)`                                    | function  | Adds one to the count in `path` and returns it. Raises ValueError for a bad file and OSError when the file system fails.                                  |
-| `read_restart_count(path)`                                             | function  | Returns the saved count, or 0 when the file does not exist                                                                                                |
-| `RESTARTS_PATH`, `FLASH_ROOT`, `TEMPORARY_SUFFIX`                      | constants | `/RESTARTS.txt`, `/`, and `.new`                                                                                                                          |
+| Name                                                                 | Kind      | Meaning                                                                                                                                                   |
+| -------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `count_boot(path=RESTARTS_PATH, working_directory=None, report=log)` | function  | Counts this boot when the working directory is `FLASH_ROOT`, and reports the result. Returns the new count, or None if nothing was counted. Never raises. |
+| `count_restart(path=RESTARTS_PATH)`                                  | function  | Adds one to the count in `path` and returns it. Raises ValueError for a bad file and OSError when the file system fails.                                  |
+| `read_restart_count(path)`                                           | function  | Returns the saved count, or 0 when the file does not exist                                                                                                |
+| `RESTARTS_PATH`, `FLASH_ROOT`, `TEMPORARY_SUFFIX`                    | constants | `/RESTARTS.txt`, `/`, and `.new`                                                                                                                          |
 
 ## Over-the-air updates
 
@@ -1056,7 +1185,8 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   ├── miasma/                # the application package
 │   │   ├── __init__.py        # VERSION
 │   │   ├── app.py             # the application: splash, sensor check, then the live readout
-│   │   ├── bus.py             # opens the Qw/ST I2C bus
+│   │   ├── bus.py             # opens the Qw/ST I2C bus, and frees it when a board holds a wire low
+│   │   ├── console.py         # stamps every line that goes to the serial console
 │   │   ├── live_readout.py    # runs each live readout row on its own schedule (see The application)
 │   │   ├── live_readout_screen.py  # draws the live readout, the main screen
 │   │   ├── multiplexer.py     # the PCA9548, the channel map, and routes to each board
@@ -1071,6 +1201,7 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 ├── tests/
 │   ├── run_tests.py           # runs the logic tests on the MicroPython Unix port
 │   ├── fake_i2c.py            # a fake Qw/ST bus, multiplexer, and boards
+│   ├── fake_bus_lines.py      # the bus's two wires, and models of a board that holds one low
 │   ├── fake_<chip>.py         # a model of one sensor chip, such as fake_scd41.py
 │   ├── fake_boards.py         # every board on the bus as wired, for tests that run every module
 │   ├── fake_clock.py          # moves the fake clock
@@ -1133,7 +1264,9 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 
 Use it to watch a soak test, a long unattended run that looks for crashes and resets. A crash does not reboot the Presto. Miasma prints a traceback and stops, so the screen freezes, and only the console shows why. The boot stage in "Over-the-air updates" turns a crash into a reboot, once it is built.
 
-A reboot, such as one after a brownout, a dip in the supply voltage, makes the Presto's USB port disappear for a moment. The log shows `PORT LOST`, then `PORT OPEN` when the port returns, then the new boot's count and its sensor check. On 2026-12-15 a reset during a trial run showed that sequence, with the port back within a second. The log has gaps while this computer sleeps, and the boot count in `/RESTARTS.txt` still counts any reboot during them.
+A reboot, such as one after a brownout, a dip in the supply voltage, makes the Presto's USB port disappear for a moment. The log shows `PORT LOST`, then `PORT OPEN` when the port returns, then the new boot's count and its sensor check. Miasma's own stamp starts again from zero there, as "Serial console" above describes. On 2026-12-15 a reset during a trial run showed that sequence, with the port back within a second. The log has gaps while this computer sleeps, and the boot count in `/RESTARTS.txt` still counts any reboot during them.
+
+A Presto that hangs can stop in the middle of a line, because MicroPython sends a line's text and its ending separately. When the Presto then sends nothing for a second, the logger writes the text it holds as a line that ends with `[line unfinished: the Presto then sent nothing for a second]`.
 
 While the logger holds the port, mpremote cannot use it, so stop the logger before any other recipe that talks to the Presto. Another program that opens the port while the logger runs can also take output away from the logger. In the trial, the REPL's reply to the reset never reached the log.
 
@@ -1247,15 +1380,16 @@ The firmware changes only over USB. "Over-the-air updates" covers Miasma's own f
 
 ## Troubleshooting
 
-| Symptom                                                                                | Fix                                                                                                                               |
-| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| mpremote reports `failed to access` the port, `(it may be in use by another program)`  | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry.                 |
-| mpremote reports `could not enter raw repl`                                            | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.                         |
-| More than one serial device is connected                                               | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                                           |
-| The editor accepts `import subprocess`                                                 | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright.                                      |
-| The editor cannot resolve `machine` or `presto`                                        | `typings/` is missing. Run `just stubs`.                                                                                          |
-| A recipe run straight after `just reset` or `just set-clock` fails to reach the Presto | The Presto is still reconnecting over USB after its reset. Wait a few seconds and retry.                                          |
-| `just run` stops with `UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89`       | Code on the Presto opened a binary file in text mode over the `/remote` mount. Open it with `"rb"`, as `draw_centred_png()` does. |
+| Symptom                                                                                | Fix                                                                                                                                |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| mpremote reports `failed to access` the port, `(it may be in use by another program)`  | Another program holds the port, usually MicroPico in Visual Studio Code. Run **MicroPico: Disconnect** and retry.                  |
+| mpremote reports `could not enter raw repl`                                            | The running program is ignoring Ctrl-C, perhaps in a tight loop. Press **RESET** on the Presto and retry.                          |
+| More than one serial device is connected                                               | Set `PRESTO_PORT`, as described in [Device workflow](#device-workflow).                                                            |
+| The editor accepts `import subprocess`                                                 | The editor is running Pylance, or `.venv` is missing. Run `just setup` and use basedpyright.                                       |
+| The editor cannot resolve `machine` or `presto`                                        | `typings/` is missing. Run `just stubs`.                                                                                           |
+| A recipe run straight after `just reset` or `just set-clock` fails to reach the Presto | The Presto is still reconnecting over USB after its reset. Wait a few seconds and retry.                                           |
+| `just run` stops with `UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89`       | Code on the Presto opened a binary file in text mode over the `/remote` mount. Open it with `"rb"`, as `draw_centred_png()` does.  |
+| Every sensor row is red, and the console shows `bus: clear ... still stuck`            | A board holds the I2C bus. Keep the log, then unplug the Presto's USB-C power and plug it back in. The reset button does not help. |
 
 ## Licence
 

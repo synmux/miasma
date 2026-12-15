@@ -21,6 +21,9 @@ Building the wrapper resets the chip to the wrapper's settings, as the applicati
 The PCA9548 passes when `Multiplexer.present` is True. The PMSA003I has no wrapper yet, so its check reads one byte
 to see whether the board answers, and it never passes: it reports NO_CODE when the board answers and NOT_FOUND when
 it does not.
+
+While a board holds the bus's SDA or SCL wire low, every check reports NOT_FOUND and names the wire in its message.
+No driver runs on such a bus, because the route refuses first. `miasma.bus` explains why that matters.
 """
 
 from micropython import const
@@ -98,7 +101,8 @@ class ModuleCheck:
 
 
 class MultiplexerCheck(ModuleCheck):
-    """Passes when `multiplexer` answered when it was built. Without it, nothing behind it can be reached."""
+    """Passes when `multiplexer` has answered. Without it, nothing behind it can be reached. The message of a failure
+    ends with the error from the last attempt to find it, which says whether the bus was stuck."""
 
     def __init__(self, multiplexer: "Multiplexer"):
         self.name = MULTIPLEXER_NAME
@@ -109,7 +113,10 @@ class MultiplexerCheck(ModuleCheck):
         if self.multiplexer.present:
             return CheckResult(self.name, PASSED, f"{self.name} answers at 0x{address:02x}")
         return CheckResult(
-            self.name, NOT_FOUND, f"{self.name} not found at 0x{address:02x}, so the boards behind it are unreachable"
+            self.name,
+            NOT_FOUND,
+            f"{self.name} not found at 0x{address:02x}, so the boards behind it are unreachable: "
+            f"{self.multiplexer.probe_error}",
         )
 
 

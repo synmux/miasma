@@ -1,8 +1,13 @@
 """Tests for miasma.multiplexer: the PCA9548 helper and the routes to boards behind it."""
 
-from fake_i2c import FakeDevice, FakeI2C, FakeMultiplexer
+import errno
 
-from miasma.multiplexer import CHANNEL_COUNT, Multiplexer, Route
+from assertions import expect_error
+from fake_bus_lines import BoardHoldingClock, BoardStuckSending, BusLines
+from fake_i2c import EIO, FakeDevice, FakeI2C, FakeMultiplexer
+
+from miasma.bus import BusGuard, BusStuckError
+from miasma.multiplexer import CHANNEL_COUNT, Multiplexer, MultiplexerError, Route
 
 SENSOR_ADDRESS = 0x62
 
@@ -106,3 +111,207 @@ def test_a_route_describes_where_its_board_sits():
     bus = FakeI2C(FakeMultiplexer())
     assert str(Route(bus)) == "the hub"
     assert str(Route(bus, Multiplexer(bus), 4)) == "multiplexer channel 4"
+
+
+class FailingMultiplexer(FakeMultiplexer):
+    """A PCA9548 whose next `write_failures` writes and `read_failures` reads raise OSError(`error_number`)."""
+
+    def __init__(self, error_number: int = EIO):
+        super().__init__()
+        self.error_number = error_number
+        self.write_failures = 0
+        self.read_failures = 0
+
+    def handle_write(self, data: bytes):
+        if self.write_failures > 0:
+            self.write_failures -= 1
+            raise OSError(self.error_number)
+        super().handle_write(data)
+
+    def handle_read(self, count: int) -> bytes:
+        if self.read_failures > 0:
+            self.read_failures -= 1
+            raise OSError(self.error_number)
+        return super().handle_read(count)
+
+
+class GuardedBus:
+    """A fake bus holding `devices`, with wires that `boards` hold, a guard, and a multiplexer built with it."""
+
+    def __init__(self, devices: "tuple[FakeDevice, ...]", *boards):
+        self.lines = BusLines(*boards)
+        self.lines.connect()
+        self.reports = []
+        self.guard = BusGuard(report=self.reports.append)
+        self.bus = FakeI2C(*devices, lines=self.lines)
+        self.multiplexer = Multiplexer(self.bus, guard=self.guard)
+
+
+def test_a_failed_mask_names_the_step_that_failed_and_keeps_the_error_number():
+    fake_multiplexer = FailingMultiplexer()
+    multiplexer = Multiplexer(FakeI2C(fake_multiplexer))
+    fake_multiplexer.write_failures = 1
+    error = expect_error(MultiplexerError, lambda: multiplexer.select(2))
+    assert isinstance(error, OSError)
+    assert error.errno == EIO
+    assert str(error).startswith("PCA9548 at 0x70 failed while writing mask 0x04: "), str(error)
+    fake_multiplexer.read_failures = 1
+    error = expect_error(MultiplexerError, lambda: multiplexer.select(2))
+    assert str(error).startswith("PCA9548 at 0x70 failed while reading back mask 0x04: "), str(error)
+
+
+def test_select_clears_a_stuck_bus_and_then_opens_the_channel():
+    fake_multiplexer = FakeMultiplexer()
+    guarded = GuardedBus((fake_multiplexer,))
+    guarded.lines.boards.append(BoardStuckSending([0, 0, 0]))
+    guarded.multiplexer.select(2)
+    assert fake_multiplexer.channel_mask == 0b0000_0100
+    assert guarded.guard.freed_count == 1
+    assert guarded.lines.pins_on_i2c
+
+
+def test_select_raises_and_leaves_the_mask_alone_while_a_wire_stays_low():
+    fake_multiplexer = FakeMultiplexer()
+    guarded = GuardedBus((fake_multiplexer,))
+    guarded.lines.boards.append(BoardHoldingClock())
+    expect_error(BusStuckError, lambda: guarded.multiplexer.select(2))
+    assert fake_multiplexer.mask_writes == [0]
+
+
+def test_a_timeout_on_idle_wires_gets_one_bus_clear_and_one_more_try():
+    fake_multiplexer = FailingMultiplexer(errno.ETIMEDOUT)
+    guarded = GuardedBus((fake_multiplexer,))
+    fake_multiplexer.write_failures = 1
+    guarded.multiplexer.select(5)
+    assert fake_multiplexer.channel_mask == 0b0010_0000
+    assert guarded.lines.clock_pulses == 1
+    assert len(guarded.reports) == 1
+    assert guarded.reports[0].startswith("bus: clear after the PCA9548 timed out: was SDA high, SCL high; ")
+
+
+def test_a_timeout_after_the_bus_clear_is_raised():
+    fake_multiplexer = FailingMultiplexer(errno.ETIMEDOUT)
+    guarded = GuardedBus((fake_multiplexer,))
+    fake_multiplexer.read_failures = 2
+    error = expect_error(MultiplexerError, lambda: guarded.multiplexer.select(5))
+    assert isinstance(error, MultiplexerError)
+    assert error.errno == errno.ETIMEDOUT
+    assert "reading back mask 0x20" in str(error)
+    assert guarded.lines.clock_pulses == 1
+
+
+class JammingMultiplexer(FakeMultiplexer):
+    """A PCA9548 whose channel 4 leads to a board that holds a wire, so opening that channel sticks the whole bus."""
+
+    def __init__(self, lines: BusLines, holder):
+        super().__init__()
+        self.lines = lines
+        self.holder = holder
+
+    def handle_write(self, data: bytes):
+        super().handle_write(data)
+        if data[-1] == 1 << 4 and self.holder not in self.lines.boards:
+            self.lines.boards.append(self.holder)
+
+
+def test_a_board_that_sticks_the_bus_when_its_channel_opens_is_cleared_through_the_open_channel():
+    lines = BusLines()
+    lines.connect()
+    reports = []
+    guard = BusGuard(report=reports.append)
+    fake_multiplexer = JammingMultiplexer(lines, BoardStuckSending([0, 0, 0, 0]))
+    multiplexer = Multiplexer(FakeI2C(fake_multiplexer, lines=lines), guard=guard)
+    multiplexer.select(4)
+    assert fake_multiplexer.channel_mask == 0b0001_0000
+    assert lines.idle()
+    assert reports[0].startswith("bus: clear after the PCA9548 timed out: was SDA low, SCL high; 4 clock pulses; ")
+
+
+def test_a_board_that_holds_the_bus_for_good_once_its_channel_opens_raises_bus_stuck():
+    lines = BusLines()
+    lines.connect()
+    guard = BusGuard(report=lambda message: None)
+    fake_multiplexer = JammingMultiplexer(lines, BoardHoldingClock())
+    multiplexer = Multiplexer(FakeI2C(fake_multiplexer, lines=lines), guard=guard)
+    error = expect_error(BusStuckError, lambda: multiplexer.select(4))
+    assert "SDA high, SCL low" in str(error)
+    # Nothing can close the channel now, because that command needs the bus.
+    assert fake_multiplexer.channel_mask == 0b0001_0000
+    expect_error(BusStuckError, lambda: multiplexer.select(0))
+    assert guard.stuck_count == 2
+
+
+def test_an_error_that_is_not_a_timeout_gets_no_bus_clear():
+    fake_multiplexer = FailingMultiplexer(EIO)
+    guarded = GuardedBus((fake_multiplexer,))
+    fake_multiplexer.write_failures = 1
+    expect_error(MultiplexerError, lambda: guarded.multiplexer.select(5))
+    assert guarded.lines.clock_pulses == 0
+
+
+def test_a_multiplexer_that_a_stuck_bus_hid_at_start_up_is_found_once_the_bus_is_free():
+    fake_multiplexer = FakeMultiplexer()
+    clock_holder = BoardHoldingClock()
+    guarded = GuardedBus((fake_multiplexer,), clock_holder)
+    assert not guarded.multiplexer.present
+    expect_error(BusStuckError, lambda: guarded.multiplexer.select(3))
+    assert isinstance(guarded.multiplexer.probe_error, BusStuckError)
+    guarded.lines.boards.remove(clock_holder)
+    guarded.multiplexer.select(3)
+    assert guarded.multiplexer.present
+    assert guarded.multiplexer.probe_error is None
+    assert fake_multiplexer.channel_mask == 0b0000_1000
+
+
+def test_a_multiplexer_plugged_in_later_is_found():
+    bus = FakeI2C()
+    multiplexer = Multiplexer(bus)
+    assert not multiplexer.present
+    assert isinstance(multiplexer.probe_error, MultiplexerError)
+    assert multiplexer.probe_error.errno == EIO
+    multiplexer.select(6)
+    assert not multiplexer.present
+    fake_multiplexer = FakeMultiplexer()
+    bus.devices.append(fake_multiplexer)
+    multiplexer.select(6)
+    assert multiplexer.present
+    assert fake_multiplexer.channel_mask == 0b0100_0000
+
+
+def test_a_timeout_where_no_multiplexer_answered_before_is_raised_not_taken_for_a_missing_multiplexer():
+    # A timeout means a stuck bus. Returning as if the multiplexer were only missing would let a driver that has no
+    # timeout start a transfer on it.
+    fake_multiplexer = FailingMultiplexer(errno.ETIMEDOUT)
+    fake_multiplexer.write_failures = 100
+    multiplexer = Multiplexer(FakeI2C(fake_multiplexer))
+    assert not multiplexer.present
+    error = expect_error(MultiplexerError, lambda: multiplexer.select(1))
+    assert isinstance(error, MultiplexerError)
+    assert error.errno == errno.ETIMEDOUT
+    assert multiplexer.probe_error is error
+
+
+def test_a_route_on_the_hub_checks_the_wires_before_its_board_is_used():
+    lines = BusLines(BoardHoldingClock())
+    lines.connect()
+    guard = BusGuard(report=lambda message: None)
+    route = Route(FakeI2C(FakeDevice(SENSOR_ADDRESS), lines=lines), guard=guard)
+    expect_error(BusStuckError, route.select)
+    assert route.guard is guard
+
+
+def test_a_route_behind_the_multiplexer_uses_the_multiplexers_guard():
+    guarded = GuardedBus((FakeMultiplexer(),))
+    assert Route(guarded.bus, guarded.multiplexer, 4).guard is guarded.guard
+    expect_error(ValueError, lambda: Route(guarded.bus, guarded.multiplexer, 4, guarded.guard))
+    assert Route(FakeI2C()).guard is None
+
+
+def test_a_route_passes_each_operation_to_its_guard():
+    guarded = GuardedBus((FakeMultiplexer(),))
+    route = Route(guarded.bus, guarded.multiplexer, 4)
+    route.note("PMSA003I", "opening", OSError("no answer"))
+    guarded.lines.boards.append(BoardStuckSending([0]))
+    guarded.guard.ensure_idle()
+    assert "PMSA003I opening on multiplexer channel 4: failed: no answer" in guarded.reports[0]
+    Route(FakeI2C()).note("SCD-41", "reading")

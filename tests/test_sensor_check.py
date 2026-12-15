@@ -6,9 +6,11 @@ checks in screen order, as the sensor check screen does.
 
 from fake_as7343 import FakeAs7343
 from fake_boards import DRIVER_MODULES, NAMES_WITH_CODE, SCREEN_ORDER, SENSOR_NAMES, make_boards, without
+from fake_bus_lines import BoardHoldingClock, BoardHoldingData, BoardStuckSending, BusLines
 from fake_i2c import FakeDevice, FakeI2C, FakeMultiplexer
 from missing_module import call_without_module
 
+from miasma.bus import BusGuard
 from miasma.multiplexer import BME690_CHANNEL, Multiplexer, Route
 from miasma.sensor_check import (
     DRIVER_MISSING,
@@ -144,3 +146,74 @@ def test_each_sensor_error_maps_to_the_outcome_its_row_shows():
     assert outcome_for_error(SensorNotFoundError("nothing answered")) == NOT_FOUND
     assert outcome_for_error(SensorReadError("the read failed")) == NOT_RESPONDING
     assert outcome_for_error(SensorError("something else failed")) == NOT_RESPONDING
+
+
+def run_checks_on_wires(holder, with_guard: bool = True, clear_at_start_up: bool = True) -> "dict[str, CheckResult]":
+    """Run every check, in screen order, on a full bus whose wires `holder` holds, as after the reset button was
+    pressed on 2026-12-15. With a guard, start as the application does, with one bus clear."""
+    lines = BusLines(holder)
+    lines.connect()
+    bus = FakeI2C(*make_boards().values(), lines=lines)
+    guard = BusGuard(report=lambda message: None) if with_guard else None
+    if guard is not None and clear_at_start_up:
+        guard.clear("at start-up")
+    results = {}
+    for check in sensor_checks(bus, Multiplexer(bus, guard=guard)):
+        results[check.name] = check.run()
+    return results
+
+
+def test_a_bus_stuck_at_start_up_fails_every_check_and_reaches_no_firmware_driver():
+    # The BME690 and the SCD-41 use Pimoroni's C drivers, which never return on a stuck bus. The fake bindings raise
+    # FirmwareDriverHangError there, which no check catches, so this test fails if a check lets one start.
+    for holder, levels in ((BoardHoldingClock(), "SDA high, SCL low"), (BoardHoldingData(), "SDA low, SCL high")):
+        results = run_checks_on_wires(holder)
+        for name in SCREEN_ORDER:
+            assert results[name].outcome == NOT_FOUND, f"{name} with {levels}: {results[name].outcome}"
+            assert levels in results[name].message, f"{name}: {results[name].message}"
+
+
+def test_a_stuck_bus_reaches_no_firmware_driver_even_without_a_guard():
+    for holder in (BoardHoldingClock(), BoardHoldingData()):
+        results = run_checks_on_wires(holder, with_guard=False)
+        for name in SCREEN_ORDER:
+            assert results[name].outcome == NOT_FOUND, f"{name}: {results[name].outcome}"
+        assert "ETIMEDOUT" in results["BME690"].message, results["BME690"].message
+
+
+def test_a_board_cut_off_mid_byte_by_a_reset_is_freed_at_start_up_and_every_module_passes():
+    results = run_checks_on_wires(BoardStuckSending([0, 0, 0, 0, 0]))
+    for name in ("PCA9548",) + NAMES_WITH_CODE:
+        assert results[name].outcome == PASSED, f"{name}: {results[name].message}"
+
+
+def test_the_first_check_frees_a_bus_that_nothing_cleared_at_start_up():
+    results = run_checks_on_wires(BoardStuckSending([0, 0, 0, 0, 0]), clear_at_start_up=False)
+    for name in ("PCA9548",) + NAMES_WITH_CODE:
+        assert results[name].outcome == PASSED, f"{name}: {results[name].message}"
+
+
+def test_only_the_drivers_without_a_timeout_announce_their_calls():
+    # The BME690 and the SCD-41 use Pimoroni's C drivers. If the bus sticks inside one, the driver never returns, and
+    # its announcement is then the last line in the log.
+    lines = BusLines()
+    lines.connect()
+    reports = []
+    guard = BusGuard(report=reports.append)
+    guard.clear("at start-up")
+    bus = FakeI2C(*make_boards().values(), lines=lines)
+    for check in sensor_checks(bus, Multiplexer(bus, guard=guard)):
+        assert check.run().outcome in (PASSED, NO_CODE), check.name
+    announced = [report[len("bus: no-timeout call: ") :] for report in reports if "no-timeout call" in report]
+    assert announced == [
+        "BME690 opening on multiplexer channel 1",
+        "BME690 reading on multiplexer channel 1",
+        "SCD-41 opening on multiplexer channel 2",
+        "SCD-41 reading the temperature offset on multiplexer channel 2",
+    ], announced
+
+
+def test_a_missing_multiplexer_says_why_it_was_not_found():
+    results = run_checks(without(make_boards(), "PCA9548"))
+    assert results["PCA9548"].outcome == NOT_FOUND
+    assert "EIO" in results["PCA9548"].message, results["PCA9548"].message

@@ -4,7 +4,13 @@ FakeI2C has the method set of `machine.I2C` that Miasma and the drivers use. A b
 a board on the hub always is, and a board behind the multiplexer is only while the multiplexer has its channel open.
 An address nobody answers raises OSError(EIO), as rp2's `machine.I2C` does, and two reachable boards at one address
 fail the test, because on the real bus their replies would collide.
+
+Give the bus a fake_bus_lines.BusLines to model its two wires. While a board holds one low, every `machine.I2C`
+method raises OSError(ETIMEDOUT), as rp2's does after its 50 ms timeout. Pimoroni's C drivers have no timeout, so on
+the Presto they would never return, and `device_for_firmware_driver()` raises FirmwareDriverHangError in their place.
 """
+
+import errno
 
 import uctypes
 
@@ -70,11 +76,37 @@ class FakeMultiplexer(FakeDevice):
         return bytes([self.channel_mask]) * count
 
 
-class FakeI2C:
-    """The bus. Pass every board, the multiplexer included, to the constructor."""
+class FirmwareDriverHangError(Exception):
+    """A Pimoroni C driver touched a stuck bus. On the Presto it would wait for ever, because pimoroni-pico v1.29.0's
+    `common/pimoroni_i2c.cpp` calls the pico-sdk's `i2c_write_blocking` and `i2c_read_blocking`, which have no
+    timeout. No wrapper catches this, so it fails the test."""
 
-    def __init__(self, *devices: FakeDevice):
+
+class FakeI2C:
+    """The bus. Pass every board, the multiplexer included, to the constructor, and `lines` to model the wires."""
+
+    def __init__(self, *devices: FakeDevice, lines=None):
         self.devices = list(devices)
+        self.lines = lines
+
+    def _wires_are_stuck(self) -> bool:
+        lines = self.lines
+        if lines is None:
+            return False
+        if not lines.pins_on_i2c:
+            raise AssertionError("a transfer started while the bus pins were GPIOs, before the bus was reopened")
+        return not lines.idle()
+
+    def _wait_for_the_wires(self):
+        """What every `machine.I2C` transfer does first: time out if a board holds a wire low."""
+        if self._wires_are_stuck():
+            raise OSError(errno.ETIMEDOUT)
+
+    def device_for_firmware_driver(self, address: int) -> FakeDevice:
+        """The board that a Pimoroni C driver reaches at `address`. The fake firmware drivers call this."""
+        if self._wires_are_stuck():
+            raise FirmwareDriverHangError(f"a firmware driver reached for 0x{address:02x} on a stuck bus")
+        return self.device_at(address)
 
     def _multiplexer(self) -> "FakeMultiplexer | None":
         for device in self.devices:
@@ -97,6 +129,7 @@ class FakeI2C:
         return answering[0]
 
     def scan(self) -> "list[int]":
+        self._wait_for_the_wires()
         found = []
         for address in range(FIRST_SCANNED_ADDRESS, LAST_SCANNED_ADDRESS + 1):
             try:
@@ -107,10 +140,12 @@ class FakeI2C:
         return found
 
     def writeto(self, address: int, buffer: bytes, stop: bool = True) -> int:
+        self._wait_for_the_wires()
         self.device_at(address).handle_write(bytes(buffer))
         return len(buffer)
 
     def readfrom(self, address: int, count: int, stop: bool = True) -> bytes:
+        self._wait_for_the_wires()
         return self.device_at(address).handle_read(count)
 
     def readfrom_into(self, address: int, buffer: "bytearray | memoryview", stop: bool = True):
@@ -120,9 +155,11 @@ class FakeI2C:
             target[index] = value
 
     def writeto_mem(self, address: int, register: int, buffer: bytes, addrsize: int = 8):
+        self._wait_for_the_wires()
         self.device_at(address).write_registers(register, bytes(buffer))
 
     def readfrom_mem(self, address: int, register: int, count: int, addrsize: int = 8) -> bytes:
+        self._wait_for_the_wires()
         return self.device_at(address).read_registers(register, count)
 
     def readfrom_mem_into(self, address: int, register: int, buffer: "bytearray | memoryview", addrsize: int = 8):

@@ -89,7 +89,7 @@ def test_count_boot_counts_and_reports_when_main_runs_from_the_flash_root():
     assert count_boot(path, FLASH_ROOT, reports.append) == 1
     assert count_boot(path, FLASH_ROOT, reports.append) == 2
     assert read_text(path) == "2\n"
-    assert reports == [f"Miasma: boot 1 counted in {path}", f"Miasma: boot 2 counted in {path}"]
+    assert reports == [f"boot 1 counted in {path}", f"boot 2 counted in {path}"]
 
 
 def test_count_boot_writes_nothing_under_just_run_which_runs_from_the_remote_mount():
@@ -98,7 +98,7 @@ def test_count_boot_writes_nothing_under_just_run_which_runs_from_the_remote_mou
     reports = []
     assert count_boot(path, "/remote", reports.append) is None
     assert os.listdir(folder) == []
-    assert reports == [f"Miasma: boot not counted in {path}, because Miasma runs from /remote, not from flash"]
+    assert reports == [f"boot not counted in {path}, because Miasma runs from /remote, not from flash"]
 
 
 def test_count_boot_reports_a_bad_file_instead_of_raising_and_leaves_it_alone():
@@ -108,7 +108,7 @@ def test_count_boot_reports_a_bad_file_instead_of_raising_and_leaves_it_alone():
     assert count_boot(path, FLASH_ROOT, reports.append) is None
     assert read_text(path) == "banana\n"
     assert len(reports) == 1
-    assert reports[0].startswith(f"Miasma: could not count this boot in {path}: ValueError: ")
+    assert reports[0].startswith(f"could not count this boot in {path}: ValueError: ")
 
 
 def test_count_boot_reports_a_file_system_error_instead_of_raising():
@@ -116,4 +116,4 @@ def test_count_boot_reports_a_file_system_error_instead_of_raising():
     reports = []
     assert count_boot(path, FLASH_ROOT, reports.append) is None
     assert len(reports) == 1
-    assert reports[0].startswith(f"Miasma: could not count this boot in {path}: OSError: ")
+    assert reports[0].startswith(f"could not count this boot in {path}: OSError: ")

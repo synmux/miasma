@@ -21,19 +21,31 @@ Each row runs when it falls due. A run is one blocking operation at most, so `Li
 every run. Urgent rows go first, which keeps the AS3935's polls within one blocking read of their due time. Among the
 rest, the row that fell due first goes first. A row schedules its next run from the start of the current one, so it
 never runs more often than its interval.
+
+The serial console gets two kinds of line. A row announces a change: its first reading, each failure with a new
+reason, and its recovery. Every HEARTBEAT_INTERVAL_MS the readout also sums itself up in one line, the heartbeat, so
+a log shows that Miasma was running and what each row was doing in the minute before anything went wrong:
+
+    heartbeat: ICP-10125 live 60/0, BME690 live 20/0, ...; bus SDA high, SCL high, freed 0, stuck 0;
+    slowest run 143 ms by BME690; 512345 bytes free
+
+Each row gives its state, or the outcome of its failure, then its counts of readings and failures since start-up.
+The bus part comes from the BusGuard, and the slowest run is the longest single `run()` since the last heartbeat.
 """
 
+import gc
 import time
 
 from micropython import const
 
-from miasma.sensor_check import DRIVER_MISSING, NOT_RESPONDING, outcome_for_error
+from miasma.sensor_check import DRIVER_MISSING, NO_CODE, NOT_RESPONDING, outcome_for_error
 from miasma.sensors.common import SensorError
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
 
+    from miasma.bus import BusGuard
     from miasma.multiplexer import Route
     from miasma.sensor_check import ModuleCheck
 
@@ -50,6 +62,8 @@ WAITING_TEXT = "waiting for first reading"
 RETRY_INTERVAL_MS = const(10_000)
 # The longest the loop sleeps at once, so that a loop with a duration ends on time even when no row is due.
 LONGEST_IDLE_MS = const(1000)
+# How often the readout sums itself up on the serial console.
+HEARTBEAT_INTERVAL_MS = const(60_000)
 
 
 class Probe:
@@ -98,6 +112,7 @@ class ReadoutRow:
 
     `due_ms` is the `time.ticks_ms()` value at which the row next runs, or None if it never runs again.
     `needs_drawing` is True from a change in what the row shows until the screen calls `mark_drawn()`.
+    `success_count` counts the runs that got a reading, and `failure_count` the runs that failed, since start-up.
     """
 
     def __init__(self, name: str, line_count: int, urgent: bool = False):
@@ -109,6 +124,8 @@ class ReadoutRow:
         self.message = ""
         self.due_ms = time.ticks_ms()
         self.needs_drawing = True
+        self.success_count = 0
+        self.failure_count = 0
         self._announcement: "str | None" = None
 
     def run(self):
@@ -118,14 +135,20 @@ class ReadoutRow:
         self.needs_drawing = False
 
     def take_announcement(self) -> "str | None":
-        """Return what changed for the serial console, once, or None. A row announces each failure once, however often
-        it retries, and announces when readings start again."""
+        """Return what changed for the serial console, once, or None. A row announces a failure once for as long as
+        its outcome and its reason stay the same, however often it retries, and announces when readings start again."""
         announcement = self._announcement
         self._announcement = None
         return announcement
 
+    def summary(self) -> str:
+        """Return the row's part of the heartbeat: its name, its state or the outcome of its failure, and its counts
+        of readings and failures, as in "BME690 live 20/0"."""
+        state = self.lines[0] if self.status == FAILED else self.status
+        return f"{self.name} {state} {self.success_count}/{self.failure_count}"
+
     def _show(self, status: str, lines: "list[str]", message: str = ""):
-        if status != self.status or (status == FAILED and lines != self.lines):
+        if status != self.status or (status == FAILED and (lines != self.lines or message != self.message)):
             if status == FAILED:
                 self._announcement = f"{self.name}: {lines[0]}: {message}"
             elif status == LIVE:
@@ -192,19 +215,25 @@ class SensorRow(ReadoutRow):
             self._run_again_after(self.probe.not_ready_retry_ms, started_ms)
             return
         self._last_reading_ms = started_ms
+        self.success_count += 1
         self._show(LIVE, lines)
         self._run_again_after(self.probe.interval_ms, started_ms)
 
     def _fail(self, outcome: str, message: str, retry_ms: "int | None"):
         self.probe.close()
         self._open = False
+        self.failure_count += 1
         self._show(FAILED, [outcome], message)
         self._run_again_after(retry_ms)
 
 
 class CheckRow(ReadoutRow):
     """A row for a board that Miasma has no wrapper for yet. It runs the board's sensor check every RETRY_INTERVAL_MS
-    and shows the outcome, which is FAILED unless the check passes."""
+    and shows the outcome, which is FAILED unless the check passes.
+
+    A check that finds its board counts in `success_count`, even with the outcome NO_CODE, so that the counts tell a
+    board that answers from one that does not.
+    """
 
     def __init__(self, check: "ModuleCheck"):
         super().__init__(check.name, 1)
@@ -212,15 +241,46 @@ class CheckRow(ReadoutRow):
 
     def run(self):
         result = self.check.run()
+        if result.passed or result.outcome == NO_CODE:
+            self.success_count += 1
+        else:
+            self.failure_count += 1
         self._show(LIVE if result.passed else FAILED, [result.outcome], result.message)
         self._run_again_after(RETRY_INTERVAL_MS)
 
 
 class LiveReadout:
-    """The rows of the live readout, in screen order, and the choice of which one runs next."""
+    """The rows of the live readout, in screen order, and the choice of which one runs next.
 
-    def __init__(self, rows: "list[ReadoutRow]"):
+    `guard` is the bus's BusGuard, whose view of the wires goes into the heartbeat, or None to leave that part out.
+    """
+
+    def __init__(self, rows: "list[ReadoutRow]", guard: "BusGuard | None" = None):
         self.rows = rows
+        self.guard = guard
+        self._slowest_run_ms = 0
+        self._slowest_row_name: "str | None" = None
+
+    def note_run(self, row: ReadoutRow, duration_ms: int):
+        """Record how long a run of `row` took, for the heartbeat. `run_live_readout` calls this after every run."""
+        if self._slowest_row_name is None or duration_ms > self._slowest_run_ms:
+            self._slowest_run_ms = duration_ms
+            self._slowest_row_name = row.name
+
+    def take_heartbeat(self) -> str:
+        """Return one line that sums up every row, the bus, the slowest run since the last heartbeat, and the free
+        memory, then start looking for the slowest run afresh."""
+        parts = ["heartbeat: " + ", ".join([row.summary() for row in self.rows])]
+        if self.guard is not None:
+            parts.append(self.guard.status_text())
+        if self._slowest_row_name is None:
+            parts.append("no run")
+        else:
+            parts.append(f"slowest run {self._slowest_run_ms} ms by {self._slowest_row_name}")
+        parts.append(f"{gc.mem_free()} bytes free")
+        self._slowest_run_ms = 0
+        self._slowest_row_name = None
+        return "; ".join(parts)
 
     def next_due_row(self) -> "ReadoutRow | None":
         """Return the row that should run now, or None if none is due. An urgent row goes before any other, and
@@ -255,22 +315,37 @@ def _runs_before(row: ReadoutRow, chosen: ReadoutRow) -> bool:
 
 
 def run_live_readout(
-    readout: LiveReadout, after_run: "Callable[[ReadoutRow], object]", duration_ms: "int | None" = None
+    readout: LiveReadout,
+    after_run: "Callable[[ReadoutRow], object]",
+    duration_ms: "int | None" = None,
+    heartbeat: "Callable[[str], object] | None" = None,
 ):
     """Run each row as it falls due, and call `after_run(row)` after every run, so that the screen can draw a row
     whose text changed. Sleep while no row is due. Runs forever when `duration_ms` is None, and otherwise returns once
-    that long has passed."""
+    that long has passed.
+
+    Every HEARTBEAT_INTERVAL_MS, call `heartbeat` with `readout.take_heartbeat()`, unless `heartbeat` is None.
+    """
     started_ms = time.ticks_ms()
+    next_heartbeat_ms = time.ticks_add(started_ms, HEARTBEAT_INTERVAL_MS)
     while True:
-        elapsed_ms = time.ticks_diff(time.ticks_ms(), started_ms)
+        now_ms = time.ticks_ms()
+        if heartbeat is not None and time.ticks_diff(now_ms, next_heartbeat_ms) >= 0:
+            heartbeat(readout.take_heartbeat())
+            next_heartbeat_ms = time.ticks_add(next_heartbeat_ms, HEARTBEAT_INTERVAL_MS)
+        elapsed_ms = time.ticks_diff(now_ms, started_ms)
         if duration_ms is not None and elapsed_ms >= duration_ms:
             return
         row = readout.next_due_row()
         if row is not None:
+            run_started_ms = time.ticks_ms()
             row.run()
+            readout.note_run(row, time.ticks_diff(time.ticks_ms(), run_started_ms))
             after_run(row)
             continue
         idle_ms = readout.ms_until_next_due()
         if duration_ms is not None:
             idle_ms = min(idle_ms, duration_ms - elapsed_ms)
+        if heartbeat is not None:
+            idle_ms = min(idle_ms, max(0, time.ticks_diff(next_heartbeat_ms, now_ms)))
         time.sleep_ms(idle_ms)

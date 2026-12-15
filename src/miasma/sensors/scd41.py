@@ -106,7 +106,8 @@ class Scd41:
         self._discard_next_single_shot = True
         open_on_route(route, SENSOR_NAME, self._send_wake_up)
         time.sleep_us(WAKE_UP_DURATION_MS * 1000)
-        self._driver = open_on_route(route, SENSOR_NAME, lambda: _build_driver(route.i2c))
+        # Every call into the firmware driver is untimed: it has no timeout, so the route announces it first.
+        self._driver = open_on_route(route, SENSOR_NAME, lambda: _build_driver(route.i2c), untimed=True)
 
     def _send(self, command: bytes):
         self.route.i2c.writeto(SCD41_ADDRESS, command)
@@ -117,8 +118,10 @@ class Scd41:
         except OSError:
             pass  # The SCD4x never acknowledges wake_up. Anything else waiting for it fails on the next command.
 
-    def _run(self, action: str, operation):
-        return run_on_route(self.route, SENSOR_NAME, action, operation)
+    def _run(self, action: str, operation, untimed: bool = True):
+        """Run `operation` on the route. Most operations call the firmware driver, which has no timeout, so the route
+        announces them first. Pass `untimed=False` for one that only sends a command through `machine.I2C`."""
+        return run_on_route(self.route, SENSOR_NAME, action, operation, untimed)
 
     def _refuse_during_single_shot(self, action: str):
         if self._single_shot_running():
@@ -154,7 +157,7 @@ class Scd41:
     def start_single_shot(self):
         """Start one measurement, ready 5 s later. The sensor must be idle, not measuring periodically."""
         self._refuse_unless_idle("starting a single-shot measurement")
-        self._run("starting a single-shot measurement", lambda: self._send(_MEASURE_SINGLE_SHOT_COMMAND))
+        self._run("starting a single-shot measurement", lambda: self._send(_MEASURE_SINGLE_SHOT_COMMAND), untimed=False)
         self._single_shot_started_ms = time.ticks_ms()
 
     def _single_shot_running(self) -> bool:
@@ -203,7 +206,7 @@ class Scd41:
         self._refuse_during_single_shot("powering down")
         if self._measuring_periodically:
             self.stop_periodic()
-        self._run("powering down", lambda: self._send(_POWER_DOWN_COMMAND))
+        self._run("powering down", lambda: self._send(_POWER_DOWN_COMMAND), untimed=False)
         time.sleep_us(POWER_DOWN_DURATION_MS * 1000)
         self._single_shot_started_ms = None
 

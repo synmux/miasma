@@ -12,6 +12,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from serial_logger import (
+    UNFINISHED_LINE_MARK,
     LineAssembler,
     log_file_name,
     main,
@@ -84,6 +85,30 @@ class LineAssemblerTest(unittest.TestCase):
     def test_bytes_that_are_not_utf_8_are_replaced_instead_of_raising(self):
         self.assertEqual(LineAssembler().feed(b"bad \xff byte\n"), ["bad \ufffd byte"])
 
+    def test_the_late_ending_of_a_line_already_flushed_adds_no_empty_line(self):
+        assembler = LineAssembler()
+        self.assertEqual(assembler.feed(b"bus: no-timeout call: BME690 reading"), [])
+        self.assertEqual(assembler.flush(), "bus: no-timeout call: BME690 reading")
+        self.assertEqual(assembler.feed(b"\r\nthe next line\r\n"), ["the next line"])
+
+    def test_a_late_ending_that_arrives_in_two_chunks_is_dropped_whole(self):
+        assembler = LineAssembler()
+        assembler.feed(b"cut short")
+        assembler.flush()
+        self.assertEqual(assembler.feed(b"\r"), [])
+        self.assertEqual(assembler.feed(b"\nthe next line\n"), ["the next line"])
+
+    def test_text_that_follows_a_flushed_line_starts_a_line_of_its_own(self):
+        assembler = LineAssembler()
+        assembler.feed(b"cut sh")
+        assembler.flush()
+        self.assertEqual(assembler.feed(b"ort\r\n\r\nafter an empty line\r\n"), ["ort", "", "after an empty line"])
+
+    def test_nothing_is_dropped_without_a_flush(self):
+        assembler = LineAssembler()
+        self.assertIsNone(assembler.flush())
+        self.assertEqual(assembler.feed(b"\r\nfirst\r\n"), ["", "first"])
+
 
 class NamingTest(unittest.TestCase):
     def test_the_log_file_is_named_by_its_start_time(self):
@@ -141,6 +166,41 @@ class RunLoggerTest(unittest.TestCase):
                 "WAITING for the Presto: FileNotFoundError: [Errno 2] No such file or directory",
                 "PORT OPEN /dev/cu.usbmodem1101",
                 "hello",
+            ],
+        )
+
+    def test_a_line_the_presto_stops_in_the_middle_of_is_logged_once_after_a_read_with_no_bytes(self):
+        # A Presto that hangs straight after it prints can send a line's text and never its ending. Without this the
+        # text would wait, out of the log, until the port went away.
+        port = FakeSerialPort(
+            "/dev/cu.usbmodem1101", [b"Miasma [  7.134] sensor check: 9 of 10\r\nMiasma [  7.150] bus: no-timeout ca"]
+        )
+        self.run_logger_with(ScriptedOpener([port]), stop_after(5))
+        self.assertEqual(
+            self.lines,
+            [
+                "PORT OPEN /dev/cu.usbmodem1101",
+                "Miasma [  7.134] sensor check: 9 of 10",
+                "Miasma [  7.150] bus: no-timeout ca" + UNFINISHED_LINE_MARK,
+            ],
+        )
+
+    def test_a_line_split_across_two_reads_is_logged_whole_and_unmarked(self):
+        port = FakeSerialPort("/dev/cu.usbmodem1101", [b"half a li", b"ne\r\n"])
+        self.run_logger_with(ScriptedOpener([port]), stop_after(4))
+        self.assertEqual(self.lines, ["PORT OPEN /dev/cu.usbmodem1101", "half a line"])
+
+    def test_the_ending_of_a_stalled_line_that_arrives_later_adds_no_empty_line(self):
+        port = FakeSerialPort(
+            "/dev/cu.usbmodem1101", [b"live readout: BME690: reading", b"", b"\r\nlive readout: DS3231: reading\r\n"]
+        )
+        self.run_logger_with(ScriptedOpener([port]), stop_after(5))
+        self.assertEqual(
+            self.lines,
+            [
+                "PORT OPEN /dev/cu.usbmodem1101",
+                "live readout: BME690: reading" + UNFINISHED_LINE_MARK,
+                "live readout: DS3231: reading",
             ],
         )
 

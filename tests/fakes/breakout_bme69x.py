@@ -28,7 +28,7 @@ class BreakoutBME69X:
         self._address = as_c_int(address)
         self._measurement_index = 0
         try:
-            device = self._i2c.device_at(self._address)
+            device = self._i2c.device_for_firmware_driver(self._address)
         except OSError:
             raise RuntimeError("BreakoutBME69X: breakout not found when initialising") from None
         device.configure(FILTER_COEFF_OFF, STANDBY_TIME_OFF, OVERSAMPLING_16X, OVERSAMPLING_1X, OVERSAMPLING_2X)
@@ -43,7 +43,7 @@ class BreakoutBME69X:
     ):
         arguments = [as_c_int(value) for value in (filter, standby_time, os_humidity, os_pressure, os_temp)]
         try:
-            self._i2c.device_at(self._address).configure(*arguments)
+            self._i2c.device_for_firmware_driver(self._address).configure(*arguments)
         except OSError:
             pass  # The driver never checks bme69x_set_conf's result.
 
@@ -52,7 +52,7 @@ class BreakoutBME69X:
         heater_duration_ms = as_c_int(heater_duration)
         time.sleep_ms(heater_duration_ms)
         try:
-            device = self._i2c.device_at(self._address)
+            device = self._i2c.device_for_firmware_driver(self._address)
         except OSError:
             raise RuntimeError("BreakoutBME69X: failed read_forced") from None
         temperature, pressure, humidity, gas_resistance, status = device.read_forced(

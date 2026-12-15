@@ -7,7 +7,8 @@ does, and checks what each row shows, or when each row ran.
 import time
 
 from fake_as3935 import FakeAs3935
-from fake_boards import DRIVER_MODULES, NAMES_WITH_CODE, SENSOR_NAMES, make_boards, without
+from fake_boards import DRIVER_MODULES, NAMES_WITH_CODE, SENSOR_NAMES, JammingPmsa003i, make_boards, without
+from fake_bus_lines import BoardHoldingClock, BoardHoldingData, BoardStuckSending, BusLines
 from fake_ds3231 import FakeDs3231
 from fake_i2c import FakeDevice, FakeI2C
 from fake_lis3mdl import FakeLis3mdl
@@ -15,8 +16,10 @@ from fake_lsm6dsox import FakeLsm6dsox
 from fake_scd41 import FakeScd41
 from missing_module import call_without_module
 
+from miasma.bus import BusGuard
 from miasma.live_readout import (
     FAILED,
+    HEARTBEAT_INTERVAL_MS,
     LIVE,
     LONGEST_IDLE_MS,
     RETRY_INTERVAL_MS,
@@ -24,6 +27,7 @@ from miasma.live_readout import (
     STARTING_TEXT,
     WAITING,
     WAITING_TEXT,
+    CheckRow,
     LiveReadout,
     ReadoutRow,
     SensorRow,
@@ -31,7 +35,7 @@ from miasma.live_readout import (
 )
 from miasma.multiplexer import DS3231_CHANNEL, Multiplexer, Route
 from miasma.readout_probes import SCD41_STALE_AFTER_MS, live_readout_rows
-from miasma.sensor_check import DRIVER_MISSING, NO_CODE, NOT_FOUND, NOT_RESPONDING
+from miasma.sensor_check import DRIVER_MISSING, NO_CODE, NOT_FOUND, NOT_RESPONDING, CheckResult, ModuleCheck
 from miasma.sensors.as3935 import POLL_INTERVAL_MS
 from miasma.sensors.ds3231 import Ds3231
 
@@ -44,11 +48,19 @@ STEADY_AFTER_MS = 3_000
 class ReadoutOnFakeBus:
     """The live readout's rows on a fake bus holding `boards`, with a record of every run and announcement."""
 
-    def __init__(self, boards: "dict[str, FakeDevice]"):
+    def __init__(self, boards: "dict[str, FakeDevice]", lines: "BusLines | None" = None):
+        """Pass `lines` to model the bus's wires. The readout then runs with a bus guard, as the application does."""
         self.boards = boards
-        self.bus = FakeI2C(*boards.values())
-        self.multiplexer = Multiplexer(self.bus)
-        self.readout = LiveReadout(live_readout_rows(self.bus, self.multiplexer))
+        self.lines = lines
+        self.bus_reports = []
+        self.heartbeats = []
+        self.guard = None
+        if lines is not None:
+            lines.connect()
+            self.guard = BusGuard(report=self.bus_reports.append)
+        self.bus = FakeI2C(*boards.values(), lines=lines)
+        self.multiplexer = Multiplexer(self.bus, guard=self.guard)
+        self.readout = LiveReadout(live_readout_rows(self.bus, self.multiplexer), self.guard)
         self.started_ms = time.ticks_ms()
         self.run_starts_ms = {row.name: [] for row in self.readout.rows}
         self.announcements = {row.name: [] for row in self.readout.rows}
@@ -68,7 +80,12 @@ class ReadoutOnFakeBus:
         return recording_run
 
     def run_for(self, duration_ms: int):
-        run_live_readout(self.readout, self._record, duration_ms)
+        run_live_readout(self.readout, self._record, duration_ms, self.heartbeats.append)
+
+    def clear_reports(self) -> "list[str]":
+        """What the guard reported about bus clears, without its announcements of calls into drivers that have no
+        timeout."""
+        return [report for report in self.bus_reports if "no-timeout call" not in report]
 
     def _record(self, row: ReadoutRow):
         announcement = row.take_announcement()
@@ -375,3 +392,194 @@ def test_with_no_row_due_ever_the_loop_sleeps_for_the_longest_idle_time():
     readout = LiveReadout([finished, ScriptedRow("far off", 60_000)])
     assert readout.next_due_row() is None
     assert readout.ms_until_next_due() == LONGEST_IDLE_MS
+
+
+def readout_with_a_jamming_pmsa003i() -> "tuple[ReadoutOnFakeBus, JammingPmsa003i]":
+    """Every board as wired, with wires, a guard, and a PMSA003I that can jam the bus. Every row is live on return."""
+    lines = BusLines()
+    boards = make_boards()
+    particle_sensor = JammingPmsa003i(lines)
+    boards["PMSA003I"] = particle_sensor
+    readout = ReadoutOnFakeBus(boards, lines)
+    readout.run_for(SETTLE_MS)
+    for name in NAMES_WITH_CODE:
+        assert readout.row(name).status == LIVE, f"{name}: {readout.row(name).message}"
+    for announcements in readout.announcements.values():
+        announcements.clear()
+    return readout, particle_sensor
+
+
+def test_a_pmsa003i_that_jams_the_data_wire_is_cleared_and_every_other_row_stays_live():
+    # The overnight run of 2026-12-15, if the board held SDA: its probe fails with EIO, and the bus is left stuck.
+    readout, particle_sensor = readout_with_a_jamming_pmsa003i()
+    particle_sensor.jam_on_next_read(BoardStuckSending([0, 0, 0, 0, 0, 0]))
+    readout.run_for(3 * RETRY_INTERVAL_MS)
+    for name in NAMES_WITH_CODE:
+        assert readout.row(name).status == LIVE, f"{name}: {readout.row(name).message}"
+        assert readout.row(name).failure_count == 0, name
+    assert readout.announcements["PMSA003I"][0].startswith("PMSA003I: not found: "), readout.announcements
+    assert readout.row("PMSA003I").lines == [NO_CODE]
+    assert len(readout.clear_reports()) == 1, readout.clear_reports()
+    report = readout.clear_reports()[0]
+    assert report.startswith("bus: clear after a failed operation: was SDA low, SCL high; 6 clock pulses; ")
+    assert "now SDA high, SCL high: freed" in report
+    assert report.endswith("PMSA003I opening on multiplexer channel 4: failed: [Errno 5] EIO")
+
+
+def test_a_bus_that_no_clear_can_free_fails_every_row_reaches_no_firmware_driver_and_recovers_when_it_lets_go():
+    # The same night, if the board held SCL, or held SDA for good. Pimoroni's C drivers must not run meanwhile: the
+    # fake bindings raise FirmwareDriverHangError on a stuck bus, which would end this test.
+    for holder, levels in ((BoardHoldingClock(), "SDA high, SCL low"), (BoardHoldingData(), "SDA low, SCL high")):
+        readout, particle_sensor = readout_with_a_jamming_pmsa003i()
+        particle_sensor.jam_on_next_read(holder)
+        readout.run_for(3 * RETRY_INTERVAL_MS)
+        for name in SENSOR_NAMES:
+            row = readout.row(name)
+            assert row.status == FAILED, f"{name} with {levels}: {row.status}"
+            assert row.failure_count >= 1, name
+        for name in NAMES_WITH_CODE:
+            assert levels in readout.row(name).message, f"{name}: {readout.row(name).message}"
+        # One report for the whole episode, naming the wire and the operation that came before.
+        assert len(readout.clear_reports()) == 1, readout.clear_reports()
+        assert f"now {levels}: still stuck" in readout.clear_reports()[0]
+        assert readout.clear_reports()[0].endswith("PMSA003I opening on multiplexer channel 4: failed: [Errno 5] EIO")
+        # No driver without a timeout was called, or even announced, while the bus was stuck.
+        announced_before = len(readout.bus_reports) - 1
+        assert readout.guard is not None
+        assert readout.guard.stuck_count > 1
+
+        readout.run_for(2 * RETRY_INTERVAL_MS)
+        assert len(readout.bus_reports) - 1 == announced_before, readout.bus_reports[-3:]
+        assert readout.lines is not None
+        readout.lines.boards.remove(holder)
+        readout.run_for(RETRY_INTERVAL_MS + SETTLE_MS)
+        for name in NAMES_WITH_CODE:
+            assert readout.row(name).status == LIVE, f"{name} after {levels}: {readout.row(name).message}"
+        assert readout.clear_reports()[1].startswith("bus: idle again without a clear, after ")
+
+
+def test_a_row_counts_its_readings_and_its_failures():
+    readout = ReadoutOnFakeBus(make_boards())
+    readout.run_for(SETTLE_MS)
+    row = readout.row("BME690")
+    readings_before = row.success_count
+    assert readings_before >= 1
+    assert row.failure_count == 0
+    gas_sensor = readout.boards["BME690"]
+    readout.bus.devices.remove(gas_sensor)
+    readout.run_for(2 * RETRY_INTERVAL_MS + 4_000)
+    assert row.success_count == readings_before
+    # The read that found the board gone, then two attempts to build it again.
+    assert row.failure_count == 3, row.failure_count
+
+
+def test_a_board_that_answers_without_code_counts_as_answering():
+    readout = ReadoutOnFakeBus(make_boards())
+    readout.run_for(2 * RETRY_INTERVAL_MS + 1_000)
+    row = readout.row("PMSA003I")
+    assert (row.success_count, row.failure_count) == (3, 0)
+    readout = ReadoutOnFakeBus(without(make_boards(), "PMSA003I"))
+    readout.run_for(2 * RETRY_INTERVAL_MS + 1_000)
+    row = readout.row("PMSA003I")
+    assert (row.success_count, row.failure_count) == (0, 3)
+
+
+class ScriptedCheck(ModuleCheck):
+    """A check that returns the next of `results` at each run, and the last one for ever after."""
+
+    def __init__(self, results: "list[CheckResult]"):
+        self.name = "PMSA003I"
+        self.results = results
+
+    def run(self) -> CheckResult:
+        return self.results.pop(0) if len(self.results) > 1 else self.results[0]
+
+
+def test_a_failure_is_announced_again_only_when_its_reason_changes():
+    row = CheckRow(
+        ScriptedCheck(
+            [
+                CheckResult("PMSA003I", NOT_FOUND, "PMSA003I not found on multiplexer channel 4: [Errno 5] EIO"),
+                CheckResult("PMSA003I", NOT_FOUND, "PMSA003I not found on multiplexer channel 4: [Errno 5] EIO"),
+                CheckResult(
+                    "PMSA003I", NOT_FOUND, "PMSA003I not found on multiplexer channel 4: [Errno 110] ETIMEDOUT"
+                ),
+                CheckResult(
+                    "PMSA003I", NOT_FOUND, "PMSA003I not found on multiplexer channel 4: [Errno 110] ETIMEDOUT"
+                ),
+            ]
+        )
+    )
+    announcements = []
+    for _ in range(4):
+        row.run()
+        announcements.append(row.take_announcement())
+    assert announcements == [
+        "PMSA003I: not found: PMSA003I not found on multiplexer channel 4: [Errno 5] EIO",
+        None,
+        "PMSA003I: not found: PMSA003I not found on multiplexer channel 4: [Errno 110] ETIMEDOUT",
+        None,
+    ]
+
+
+def test_the_heartbeat_sums_up_every_row_the_bus_and_the_memory():
+    readout = ReadoutOnFakeBus(make_boards(), BusLines())
+    readout.run_for(HEARTBEAT_INTERVAL_MS - 1)
+    assert readout.heartbeats == []
+    readout = ReadoutOnFakeBus(make_boards(), BusLines())
+    readout.run_for(HEARTBEAT_INTERVAL_MS)
+    assert len(readout.heartbeats) == 1, readout.heartbeats
+    heartbeat = readout.heartbeats[0]
+    parts = heartbeat.split("; ")
+    assert parts[0].startswith("heartbeat: ICP-10125 live "), heartbeat
+    rows_text = parts[0][len("heartbeat: ") :].split(", ")
+    assert len(rows_text) == len(SENSOR_NAMES)
+    for name, row_text in zip(SENSOR_NAMES, rows_text):
+        row = readout.row(name)
+        state = "no code yet" if name == "PMSA003I" else "live"
+        assert row_text == f"{name} {state} {row.success_count}/{row.failure_count}", row_text
+        assert row.success_count >= 6, row_text
+    assert parts[1] == "bus SDA high, SCL high, freed 0, stuck 0", heartbeat
+    # The AS7343's read is the longest operation in the steady state, at one integration time for each six channels.
+    slowest_text, slowest_name = parts[2].split(" ms by ")
+    assert slowest_name == "AS7343", heartbeat
+    assert 100 < int(slowest_text[len("slowest run ") :]) < 250, heartbeat
+    assert parts[3].endswith(" bytes free"), heartbeat
+    assert int(parts[3].split(" ")[0]) > 0
+
+
+def test_the_heartbeat_repeats_every_interval_and_leaves_the_bus_out_without_a_guard():
+    readout = ReadoutOnFakeBus(make_boards())
+    readout.run_for(3 * HEARTBEAT_INTERVAL_MS)
+    assert len(readout.heartbeats) == 3
+    for heartbeat in readout.heartbeats:
+        assert "bus " not in heartbeat, heartbeat
+    # The AS3935 is polled every 250 ms, and a poll now and then waits behind another row's read.
+    polls = [int(heartbeat.split(", AS3935 live ")[1].split("/")[0]) for heartbeat in readout.heartbeats]
+    assert 230 <= polls[0] <= 240, polls
+    assert 3 * 230 <= polls[2] <= 3 * 240, polls
+    assert polls[0] < polls[1] < polls[2], polls
+
+
+def test_each_heartbeat_starts_its_slowest_run_afresh():
+    readout = ReadoutOnFakeBus(make_boards()).readout
+    assert "; no run; " in readout.take_heartbeat()
+    readout.note_run(readout.rows[0], 12)
+    readout.note_run(readout.rows[1], 143)
+    readout.note_run(readout.rows[2], 7)
+    assert "; slowest run 143 ms by BME690; " in readout.take_heartbeat()
+    readout.note_run(readout.rows[2], 7)
+    assert "; slowest run 7 ms by SCD-41; " in readout.take_heartbeat()
+    assert "; no run; " in readout.take_heartbeat()
+
+
+def test_the_heartbeat_names_a_failed_row_by_its_outcome():
+    readout = ReadoutOnFakeBus(without(make_boards(), "AS7343"))
+    readout.run_for(HEARTBEAT_INTERVAL_MS)
+    assert ", AS7343 not found 0/6, " in readout.heartbeats[0], readout.heartbeats[0]
+
+
+def test_no_heartbeat_is_built_when_nobody_takes_it():
+    readout = ReadoutOnFakeBus(make_boards())
+    run_live_readout(readout.readout, lambda row: None, HEARTBEAT_INTERVAL_MS + 1_000)
+    assert readout.heartbeats == []

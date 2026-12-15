@@ -26,7 +26,7 @@ class BreakoutSCD41:
             raise RuntimeError("BreakoutSCD41: breakout not found when initialising") from None
 
     def _device(self):
-        return self._i2c.device_at(SCD41_ADDRESS)
+        return self._i2c.device_for_firmware_driver(SCD41_ADDRESS)
 
     def _call(self, operation, failure_message: str):
         try:
