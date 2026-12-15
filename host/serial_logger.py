@@ -10,8 +10,8 @@ traceback and leaves the screen frozen, and only the console shows why.
 
 The Presto's USB port disappears while it reboots, so a reboot shows in the log as PORT LOST, then PORT OPEN when the
 port returns, then the new boot's own lines, starting with its boot count. A port that is missing when the logger starts
-gives one WAITING line, and the logger keeps trying to open it. A port that another program holds gives one PORT HELD
-line, at the start or after PORT LOST, and the logger keeps trying until it gets the port.
+gives one WAITING line, and the logger keeps trying to open it. A port that another program holds when the logger tries
+it gives one PORT HELD line, at the start or after PORT LOST, and the logger keeps trying until it gets the port.
 
 The logger locks the port, so a recipe that talks to the Presto fails to connect while the logger runs, instead of
 stopping Miasma in the middle of a soak test. Stop the logger before any such recipe. The lock lasts only while the port
@@ -130,11 +130,11 @@ def run_logger(
     """Copy each line from the port to `write_line` while `keep_going()` returns True.
 
     `open_port()` raises OSError, which includes pyserial's SerialException, or PortNotFoundError while the Presto is
-    away or another program holds its port, and `wait(seconds)` passes the time between tries. A missing port gives
-    one WAITING line at the start and none after PORT LOST, because every reboot removes the port for a moment. A
-    held port gives one PORT HELD line each time it starts to be held, after PORT LOST too, so a recipe that took the
-    port while the Presto rebooted shows in the log. A KeyboardInterrupt closes the port and goes to the
-    caller, after the unfinished line.
+    away or another program holds its port, and `wait(seconds)` passes the time between tries. A missing port gives one
+    WAITING line at the start and none after PORT LOST, because every reboot removes the port for a moment. A held port
+    gives one PORT HELD line each time a try finds it newly held, after PORT LOST too. The logger tries once a second,
+    so a program that takes the port and lets it go between two tries leaves no line. A KeyboardInterrupt closes the
+    port and goes to the caller, after the unfinished line.
 
     A read that brings no bytes means the Presto sent nothing for the port's whole timeout. Text still waiting for its
     line ending then goes to `write_line` with UNFINISHED_LINE_MARK, so a Presto that hangs in the middle of a line
