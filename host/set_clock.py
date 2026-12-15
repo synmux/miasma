@@ -29,12 +29,10 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
-import serial.tools.list_ports
 from mpremote.transport import TransportError, TransportExecError
 from mpremote.transport_serial import SerialTransport
+from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, choose_port, list_ports
 
-AUTO_PORT = "auto"
-BAUD_RATE = 115200
 LATENCY_SAMPLES = 15
 TARGET_MARGIN_SECONDS = 1.0
 # How far into a second the first write goes, to move the chip's tick away from where the second write lands. It
@@ -61,12 +59,6 @@ class ClockError(Exception):
     """Setting the clock failed in a way that you can act on, such as a DS3231 that ended up too far out."""
 
 
-class Port(Protocol):
-    device: str
-    vid: "int | None"
-    pid: "int | None"
-
-
 class Transport(Protocol):
     """The part of mpremote's SerialTransport that this script uses."""
 
@@ -87,16 +79,6 @@ class TimedRead:
         self.started_seconds = started_seconds
         self.reading = reading
         self.finished_seconds = finished_seconds
-
-
-def choose_port(requested: str, ports: "Sequence[Port]") -> str:
-    """Return `requested`, or for `auto` the first USB serial port in `ports`, as `mpremote connect auto` picks."""
-    if requested != AUTO_PORT:
-        return requested
-    for port in ports:
-        if port.vid is not None and port.pid is not None:
-            return port.device
-    raise ClockError("no USB serial device found. Is the Presto plugged in?")
 
 
 def next_target_second(now_seconds: float, margin_seconds: float) -> datetime:
@@ -233,7 +215,7 @@ def main(arguments: "Sequence[str]") -> int:
     parser.add_argument("--source", default="src", help="directory to mount on the Presto, holding miasma/")
     options = parser.parse_args(arguments)
     try:
-        port = choose_port(options.port, sorted(serial.tools.list_ports.comports()))
+        port = choose_port(options.port, list_ports())
         transport = SerialTransport(port, baudrate=BAUD_RATE)
         try:
             set_clock(transport, os.path.abspath(options.source), report=lambda message: print(message, flush=True))
@@ -242,7 +224,7 @@ def main(arguments: "Sequence[str]") -> int:
     except TransportExecError as error:
         print(f"set-clock: the Presto raised {describe_device_error(error)}", file=sys.stderr)
         return 1
-    except (ClockError, TransportError) as error:
+    except (ClockError, PortNotFoundError, TransportError) as error:
         print(f"set-clock: {error}", file=sys.stderr)
         return 1
     return 0

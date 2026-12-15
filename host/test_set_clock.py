@@ -13,12 +13,10 @@ from datetime import datetime, timezone
 
 from mpremote.transport import TransportExecError
 from set_clock import (
-    AUTO_PORT,
     CLEANUP_CODE,
     SETUP_CODE,
     ClockError,
     TimedRead,
-    choose_port,
     describe_device_error,
     next_target_second,
     rollover_offset,
@@ -46,13 +44,6 @@ class FakeHostClock:
 
     def advance(self, seconds: float):
         self.seconds += seconds
-
-
-class FakePort:
-    def __init__(self, device: str, vid: "int | None", pid: "int | None"):
-        self.device = device
-        self.vid = vid
-        self.pid = pid
 
 
 class FakeTransport:
@@ -142,19 +133,6 @@ class FakeTransport:
         if expression == "clock.temperature_celsius()":
             return 21.25
         raise AssertionError(f"unexpected expression {expression}")
-
-
-class ChoosePortTest(unittest.TestCase):
-    def test_auto_takes_the_first_usb_port(self):
-        ports = [FakePort("/dev/cu.Bluetooth", None, None), FakePort("/dev/cu.usbmodem1101", 0x2E8A, 0x0005)]
-        self.assertEqual(choose_port(AUTO_PORT, ports), "/dev/cu.usbmodem1101")
-
-    def test_a_named_port_is_used_as_given(self):
-        self.assertEqual(choose_port("/dev/cu.usbmodem2201", []), "/dev/cu.usbmodem2201")
-
-    def test_auto_without_a_usb_port_raises(self):
-        with self.assertRaisesRegex(ClockError, "no USB serial device"):
-            choose_port(AUTO_PORT, [FakePort("/dev/cu.Bluetooth", None, None)])
 
 
 class TargetSecondTest(unittest.TestCase):

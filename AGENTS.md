@@ -27,20 +27,21 @@ The design in README.md sets a hard requirement. The code must work when any or 
 
 Run every command through `just`. Recipes run under bash, so they work from fish.
 
-| Command              | Use                                                                                                                                         |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `just setup`         | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                           |
-| `just check`         | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit. |
-| `just fix`           | Apply ruff autofixes and formatting.                                                                                                        |
-| `just test`          | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                   |
-| `just test-host`     | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                    |
-| `just run [script]`  | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                     |
-| `just set-clock`     | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                   |
-| `just backup`        | Copy the device file system into an age-encrypted archive in `backups/`.                                                                    |
-| `just deploy`        | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                 |
-| `just reset`         | Hard-reset the Presto, which runs its `main.py`.                                                                                            |
-| `just restarts`      | Print the boot count in the device's `/RESTARTS.txt`, then reset the Presto so Miasma runs again. That reset counts one more boot.          |
-| `just mip <package>` | Install a micropython-lib or GitHub package into the device's `/lib`. It writes to flash.                                                   |
+| Command                   | Use                                                                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just setup`              | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                                  |
+| `just check`              | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit.        |
+| `just fix`                | Apply ruff autofixes and formatting.                                                                                                               |
+| `just test`               | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                          |
+| `just test-host`          | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                           |
+| `just run [script]`       | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                            |
+| `just set-clock`          | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                          |
+| `just backup`             | Copy the device file system into an age-encrypted archive in `backups/`.                                                                           |
+| `just deploy`             | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                        |
+| `just reset`              | Hard-reset the Presto, which runs its `main.py`.                                                                                                   |
+| `just restarts`           | Print the boot count in the device's `/RESTARTS.txt`, then reset the Presto so Miasma runs again. That reset counts one more boot.                 |
+| `just logger [--hours N]` | Copy the Presto's serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours. It only reads, so Miasma keeps running. |
+| `just mip <package>`      | Install a micropython-lib or GitHub package into the device's `/lib`. It writes to flash.                                                          |
 
 ## Device safety rules
 
@@ -183,6 +184,8 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 ## Host scripts
 
 - `host/` holds Python that runs on the computer, under the CPython in `.venv`, never on the Presto. `just typecheck` checks it against CPython through `host/pyrightconfig.json`, and `just test-host` runs its `unittest` tests. The root configuration in `pyproject.toml` ignores `host/`, so editors show no type errors there.
+- `host/presto_port.py` holds `AUTO_PORT`, `BAUD_RATE`, `PortNotFoundError`, `choose_port(requested, ports)`, and `list_ports()`, which find the Presto's port as `mpremote connect auto` does. Every host script that opens the port uses them.
+- `host/serial_logger.py` behind `just logger` never writes to the port, so Miasma keeps running. It logs `PORT LOST` and `PORT OPEN` around a reboot and reopens the port by itself. While it runs, mpremote cannot use the port, and a second program on the port can take output away from it, so ask syn to stop it before any recipe that talks to the Presto. syn runs it outside Claude Code.
 - Keep host code out of `src/`, `tools/`, and `tests/`, which the gate type-checks and compiles as MicroPython, and keep device code out of `host/`. ruff lets `host/` import `typing` at module level.
 
 ## Type stubs

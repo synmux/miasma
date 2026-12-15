@@ -178,6 +178,10 @@ restarts:
     fi
     exit "$reset_status"
 
+# Copy the Presto's serial console to logs/<start time>.log, timestamping each line, until Ctrl-C or --hours N. Read-only.
+logger *arguments:
+    uv run --frozen python host/serial_logger.py --port "{{ presto_port }}" {{ arguments }}
+
 # Install a micropython-lib or GitHub package into the Presto's /lib (writes to flash)
 mip package:
     {{ mpremote }} mip install {{ package }}
