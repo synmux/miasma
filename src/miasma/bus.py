@@ -26,15 +26,17 @@ keeps its channel open. That happened on 2026-12-15, and only unplugging the Pre
 pico-sdk's `i2c_write_blocking` and `i2c_read_blocking`, which have no timeout, so on a stuck bus they never return,
 and Ctrl-C cannot stop them.
 
-`BusGuard` reads the two wires through their pins, which costs a few microseconds, and `ensure_idle()` runs before
-every transfer, so no driver starts on a stuck bus. When a wire is low the guard runs the bus clear from section
-3.1.16 of the I2C specification (NXP UM10204): it takes the pins from the I2C controller, sends up to nine clock
-pulses with a STOP after each one, and gives the pins back. A board cut off while it sends a byte lets go of SDA
-within nine pulses. No pulse can be sent while a board holds SCL, and nothing the Presto can do frees that. The guard
-then raises BusStuckError, the sensors read as missing, and Miasma keeps running and tries again at each retry.
+`BusGuard` reads the two wires through their pins, which took 19 µs on the development Presto, and `ensure_idle()`
+runs each time a route is selected, before every operation, so no driver starts on a stuck bus. When a wire is low
+the guard runs the bus clear from section 3.1.16 of the I2C specification (NXP UM10204): it takes the pins from the
+I2C controller, sends up to nine clock pulses with a STOP after each one, and gives the pins back. A board cut off
+while it sends a byte lets go of SDA within nine pulses. No pulse can be sent while a board holds SCL, and nothing the
+Presto can do frees that. The guard then raises BusStuckError, the sensors read as missing, and Miasma keeps running
+and tries again at each retry.
 
-The guard reports every clear on the serial console with the level of each wire before and after, the number of
-pulses, and the last operation on the bus, which is the one to suspect.
+The guard reports each clear on the serial console with the level of each wire before and after, the number of
+pulses, and the last operation on the bus, which is the one to suspect. A clear that leaves the bus as stuck as the
+last report did is counted, not reported again.
 
 One hang remains. The guard checks the wires before a transfer, so a bus that sticks in the middle of a C driver's own
 transfer still stops Miasma for good, and a hung Presto reports nothing. The guard therefore announces each call into
@@ -166,7 +168,8 @@ class BusGuard:
 
     def ensure_idle(self):
         """Return if both wires are high, as they are between transfers. If one is low, clear the bus, and raise
-        BusStuckError if that does not free it. Call this before every transfer."""
+        BusStuckError if that does not free it. `Route.select()` calls this, through the multiplexer for a board behind
+        one, before every operation."""
         if self._sda() and self._scl():
             if self._reported_stuck_levels is not None:
                 failed_clears = self._failed_clears_in_a_row

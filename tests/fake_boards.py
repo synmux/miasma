@@ -1,4 +1,5 @@
-"""The full Qw/ST bus as wired, as models on a fake bus, for the tests that run every module at once.
+"""The PCA9548 and every sensor behind it as wired, as models on a fake bus, for the tests that run every module at
+once. The Qw/ST Pad on the hub is left out.
 
 `make_boards()` matches the wiring: the PCA9548 on the hub, and one board per multiplexer channel, with the 9-DoF
 board's two chips sharing IMU_CHANNEL. Tests take boards away with `without()`, or reach into one model to break it.
@@ -40,7 +41,8 @@ SCREEN_ORDER = (
 )
 SENSOR_NAMES = SCREEN_ORDER[1:]
 
-# The driver module each wrapper imports when it builds its sensor. The ICP-10125 and AS7343 wrappers need none.
+# The driver module each wrapper imports when it builds its sensor. The ICP-10125, AS7343, and PMSA003I wrappers need
+# none.
 DRIVER_MODULES = {
     "BME690": "breakout_bme69x",
     "SCD-41": "breakout_scd41",
@@ -52,8 +54,8 @@ DRIVER_MODULES = {
 
 
 def make_boards(lines=None) -> "dict[str, FakeDevice]":
-    """Every board on the bill of materials that sits on the Qw/ST bus, keyed by the name its row shows. Pass
-    `lines` to let the PMSA003I's model hold a wire after a NACK, as the real one did."""
+    """The PCA9548 and every sensor behind it, keyed by the name its row shows. The Qw/ST Pad on the hub is left
+    out. Pass `lines` to let the PMSA003I's model hold a wire after a NACK, as the real one did."""
     return {
         "PCA9548": FakeMultiplexer(),
         "ICP-10125": FakeIcp10125(channel=ICP10125_CHANNEL),
