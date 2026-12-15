@@ -26,8 +26,8 @@ saying whether settings survive them, so send the ambient pressure, altitude, an
 
 The wrapper keeps the sensor's mode rules itself, instead of trusting the sensor to refuse a command:
 
-- During periodic measurement, only `ready()`, `read()`, `stop_periodic()`, `set_ambient_pressure()`, and `sleep()`,
-  which stops the measurement first, go ahead.
+- During periodic measurement, only `ready()`, `read()`, `stop_periodic()`, `set_ambient_pressure()`, `wake()`,
+  and `sleep()`, which stops the measurement first, go ahead.
 - During the 5 s of a single shot, only `ready()` and `read()` go ahead, and they stay off the bus.
 
 A refused command sends nothing and raises SensorReadError.

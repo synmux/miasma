@@ -124,24 +124,24 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 `miasma.sensors.scd41`, through the firmware's `breakout_scd41`:
 
-- Constants: `SCD41_ADDRESS`, `SINGLE_SHOT_DURATION_MS`, `WAKE_UP_DURATION_MS`, `POWER_DOWN_DURATION_MS`, `MIN_AMBIENT_PRESSURE_HPA`, `MAX_AMBIENT_PRESSURE_HPA`, `MAX_ALTITUDE_M`, and `MAX_CO2_PPM`.
+- Constants: `SENSOR_NAME`, `SCD41_ADDRESS`, `SINGLE_SHOT_DURATION_MS`, `WAKE_UP_DURATION_MS`, `POWER_DOWN_DURATION_MS`, `MIN_AMBIENT_PRESSURE_HPA`, `MAX_AMBIENT_PRESSURE_HPA`, `MAX_ALTITUDE_M`, and `MAX_CO2_PPM`.
 - `ambient_pressure_hpa(pressure_pa) -> int`, and `Scd41Reading` with `co2_ppm`, `temperature_celsius`, and `relative_humidity_percent`.
 - `Scd41(route)`, with `start_periodic()`, `start_low_power_periodic()`, `stop_periodic()`, `start_single_shot()`, `ready()`, `read()`, `sleep()`, `wake()`, `set_ambient_pressure(pressure_pa)`, `set_altitude(altitude_m)`, `set_temperature_offset(offset_celsius)`, `temperature_offset()`, `set_automatic_self_calibration(enabled)`, `automatic_self_calibration()`, and `force_recalibration(target_co2_ppm)`.
-- `ready()` and `read()` never block. `ready()` discards the first single shot after construction or `wake()` and starts another. The driver's constructor reloads the saved settings, so send settings again after construction and after `wake()`.
+- `ready()` and `read()` never wait for a measurement, though on a guarded route each driver call waits 5 ms after its no-timeout announcement. After `sleep()` they raise `SensorReadError` until `wake()`. Construction blocks for about 560 ms, `stop_periodic()` for 500 ms, and `force_recalibration()` for 400 ms. Keep the last two out of the live readout, whose reads must stay under about 250 ms. `ready()` discards the first single shot after construction or `wake()` and starts another. The driver's constructor reloads the saved settings, so send settings again after construction and after `wake()`.
 
 `miasma.sensors.icp10125`, through the chip's own commands, without the firmware's `breakout_icp10125`:
 
-- Constants: `ICP10125_ADDRESS`, `ICP10125_PRODUCT_CODE`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, `MEASUREMENT_MODES`, and `CONVERSION_TIME_US`.
+- Constants: `SENSOR_NAME`, `ICP10125_ADDRESS`, `ICP10125_PRODUCT_CODE`, the modes `LOW_POWER`, `NORMAL`, `LOW_NOISE`, and `ULTRA_LOW_NOISE`, `MEASUREMENT_MODES`, and `CONVERSION_TIME_US`.
 - `crc8(data)`, `temperature_celsius(raw_temperature)`, and `pressure_pa(raw_pressure, raw_temperature, calibration_constants)`.
 - `Icp10125Reading` with `pressure_pa` and `temperature_celsius`, and `Icp10125(route, mode=NORMAL)` with `calibration_constants`, the `mode` property, `set_mode(mode)`, and `read()`.
-- `read()` blocks for 1.8 ms to 94.5 ms. The sensor idles between measurements, so it has no `sleep()` or `wake()`.
+- `read()` blocks for the mode's conversion time, 1.8 ms to 94.5 ms, plus its transfers. The sensor idles between measurements, so it has no `sleep()` or `wake()`.
 - Do not go back to `breakout_icp10125`. It drops `P_LMSB` from the pressure, reads the calibration words as unsigned, and ignores bus errors. "ICP-10125" in README.md has the measurements.
 
 `miasma.sensors.bme690`, through the firmware's `breakout_bme69x`:
 
-- Constants: `BME690_ADDRESS`, `BME690_ALTERNATE_ADDRESS`, `OVERSAMPLING_1X` to `OVERSAMPLING_16X` with `OVERSAMPLING_SETTINGS`, `FILTER_COEFF_OFF` to `FILTER_COEFF_127` with `FILTER_COEFFICIENTS`, `STANDBY_TIME_OFF`, `STATUS_GAS_VALID`, `STATUS_HEATER_STABLE`, and the heater defaults and limits.
+- Constants: `SENSOR_NAME`, `BME690_ADDRESS`, `BME690_ALTERNATE_ADDRESS`, `OVERSAMPLING_1X` to `OVERSAMPLING_16X` with `OVERSAMPLING_SETTINGS`, `FILTER_COEFF_OFF` to `FILTER_COEFF_127` with `FILTER_COEFFICIENTS`, `STANDBY_TIME_OFF`, `STATUS_GAS_VALID`, `STATUS_HEATER_STABLE`, and the heater defaults and limits.
 - `Bme690Reading` with `temperature_celsius`, `pressure_pa`, `relative_humidity_percent`, `gas_resistance_ohms`, `gas_valid`, and `heater_stable`.
-- `Bme690(route, address=BME690_ADDRESS)`, with `configure(temperature_oversampling, pressure_oversampling, humidity_oversampling, filter_coefficient)`, `set_heater(temperature_celsius, duration_ms)`, `read_duration_ms()`, and `read()`.
+- `Bme690(route, address=BME690_ADDRESS)`, with `configure(temperature_oversampling=OVERSAMPLING_2X, pressure_oversampling=OVERSAMPLING_1X, humidity_oversampling=OVERSAMPLING_16X, filter_coefficient=FILTER_COEFF_OFF)`, `set_heater(temperature_celsius, duration_ms)`, `read_duration_ms()`, and `read()`.
 - `read()` blocks for one forced-mode cycle, about 143 ms with the defaults, and the sensor then sleeps by itself. `gas_resistance_ohms` holds a value only when the gas measurement was valid and the heater stable, and is None otherwise. The resistance falls with reducing gases, such as the alcohol vapour of syn's test on 2026-12-15, and rises with oxidising gases, such as ozone and NOx. A detector should look for excursions from a baseline in both directions, and treat rises with care, because airflow and a new sensor's settling drift also raise the reading.
 - Pass every argument to the binding's `configure()`, whose defaults differ from the driver's start-up configuration.
 
