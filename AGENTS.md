@@ -234,20 +234,20 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 When syn asks for it, these rules hold.
 
-- Build in the order under "Before the Presto leaves" in README.md: Wi-Fi and network time, then the boot stage, then the updater, then the fire drills that it lists.
+- Build in the order under "Before the Presto leaves" in README.md: Wi-Fi and network time, then the boot stage, then the updater, then the fire drills that it lists, then a soak test of the boot stage and the factory release.
 - Never change a file in the release that is running. Build each new release in a `.partial` directory, check the SHA-256 of every file after reading it back from flash, and then rename the directory once.
 - No update ever replaces the boot stage, the device's `/main.py`. Keep it small, keep its interface to a release as small as it can be, and test every path through it, because nobody can fix a fault in it from a distance.
 - The boot stage resets the Presto on any exception from a release except `KeyboardInterrupt`. mpremote stops a program with Ctrl-C, so a boot stage that catches it locks every recipe out.
 - Only the boot stage reads or writes its state file. It writes a new file and renames it over the old one, as `count_boot()` does.
-- The manifest, the signed list that the Presto downloads, names every file of a release with its SHA-256, never the changes from another release. Its sequence only goes up, and a rejected sequence never runs again.
-- Check the manifest's HMAC-SHA256 before you use any field of it. The firmware's frozen `requests` sets `tls.CERT_NONE`, so HTTPS does not show who published a file. `mip` downloads through `requests`, so the same holds for `mip`.
+- The manifest, the signed list that the Presto downloads, names every file of a release with its SHA-256, never the changes from another release. Its sequence only goes up, and a rejected sequence never runs again. Refuse a manifest that names other firmware, and any path in it that is absolute, contains `..`, or names `secrets.py`.
+- Check the manifest's HMAC-SHA256 before you use any field of it. The firmware's frozen `requests` sets `tls.CERT_NONE`, so HTTPS does not show who published a file. The firmware's own `mip` downloads through `requests`, so the same holds for it. `just mip` runs mpremote's copy of `mip` on the computer instead.
 - The update key lives in the device's `secrets.py` and in syn's key store. The repository is public, so never put the key or `secrets.py` in the repository, a manifest, a blob, a log, or a test.
 - The boot stage confirms a release on trial only after the release has fetched a manifest and checked its signature with its own code. Roll back a release that cannot reach the update server, because no later update can fix it.
-- The RP2350's watchdog, a timer that resets the chip unless code feeds it, times out after 16,777 ms at most, and nothing can stop it. Feed it inside every wait that can last longer, and give every socket a shorter timeout.
+- The RP2350's watchdog, a timer that resets the chip unless code feeds it, times out after 16,777 ms at most, and nothing can stop it. Feed it often enough that no stretch between two feeds outlasts the timeout. That includes start-up, where the splash screen and the sensor check screen each wait up to 10 s today, with the sensor checks between them. Give every socket a timeout shorter than the watchdog's.
 - `machine.reset_cause()` cannot tell a hang from a crash or from a deliberate reset. `machine.reset()` reboots through the watchdog, and the rp2 port reports only power-on and watchdog. Nobody has checked what a power cut reads as on the Presto.
 - Under `just run`, the update check must not run and the watchdog must not start. On a Presto that the boot stage started, the watchdog may cut mpremote off after 16.7 seconds, which is untested, so the design has a service setting that leaves it off.
 - Keep downloads out of the main loop. Nobody has timed a fetch, and a download is unlikely to fit in the 250 ms between AS3935 polls, so the install runs at boot, before the sensors start. The only network call in the main loop is the manifest fetch, every few hours.
-- Never use `mip`, Senko, ugit, or any other library that overwrites files in place as the updater. "What MicroPython already has" in README.md lists what each one lacks.
+- Never use `mip`, Senko, ugit, or any other library that replaces the running files, one by one or by deleting them first, as the updater. "What MicroPython already has" in README.md lists what each one lacks.
 - The RP2350's own A/B partitions need a custom MicroPython build. Do not start one.
 - Test the logic on the Unix port. That covers the manifest checks, the HMAC against the test vectors in RFC 4231, every choice the boot stage makes, and an install interrupted at each step.
 - "Untested" in README.md lists what nobody has tried on the Presto. Test an item there before you write code that relies on it.
