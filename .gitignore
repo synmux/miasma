@@ -20,7 +20,8 @@ src/secrets.py
 .idea/
 
 # Serial console logs from `just logger`.
-/logs/
+# while we're soak testing, we'll commit these
+# /logs/
 
 # Anything unencrypted in the backups
 /backups/*
