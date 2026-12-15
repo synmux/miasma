@@ -1,9 +1,10 @@
 """The ScioSense AS3935 lightning sensor on DFRobot's Gravity SEN0290 board, through DFRobot's MicroPython driver.
 
 The board's IRQ line is not on its Gravity connector, so the wrapper polls the interrupt register. `poll()` returns
-the latest event, or None. The datasheet says only that reading the register drops the IRQ line, and the wrapper
-assumes the read also clears the event, as muman.ch and BiffoBear's CircuitPython driver report. TODO: confirm on the
-device that a second `poll()` after a strike returns None.
+the latest event, or None. The datasheet says only that reading the register drops the IRQ line, but the read also
+clears the event, as muman.ch and BiffoBear's CircuitPython driver report. On the development Presto on 2026-12-15, a
+second read 3 ms after one that returned a disturber came back empty 69 times in 70. TODO: confirm that a read clears a
+lightning event too, which needs a strike.
 
 An unread event does not wait. SparkFun's library gives the host about 1 s to read a lightning event and 1.5 s for a
 disturber, which matches the IRQ pulse that BiffoBear describes, so poll every POLL_INTERVAL_MS or sooner. improwis
@@ -263,7 +264,7 @@ class As3935:
     def poll(self) -> "As3935Event | None":
         """Return the latest event, or None if nothing happened since the last poll.
 
-        The read probably clears the event too, as the module docstring explains.
+        The read clears the event too, as the module docstring explains.
 
         Raises SensorReadError if the bus fails or the sensor is asleep.
         """

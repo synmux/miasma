@@ -493,7 +493,7 @@ The datasheet says to discard saturated results. A reading counts as saturated w
 | `As3935.set_tuning_capacitance(capacitance_pf)`                                                           | method   | Changes the antenna's tuning, and recalibrates the oscillators when the chip is awake                                                            |
 | `As3935.clear_statistics()`                                                                               | method   | Clears the strike history behind the distance estimate and the minimum strike count                                                              |
 
-The chip's interrupt pin (IRQ) is not on the board's Gravity connector, so the application polls. `poll()` reads the interrupt register and returns the event or `None`. The read probably clears the register as well, as the open questions at the end of this section explain. An event does not wait to be read. SparkFun's library gives the host about 1 s to read a lightning event and 1.5 s for a disturber, so poll every `POLL_INTERVAL_MS` or sooner:
+The chip's interrupt pin (IRQ) is not on the board's Gravity connector, so the application polls. `poll()` reads the interrupt register and returns the event or `None`. The read clears the register as well, which the development Presto confirmed for disturbers, as the end of this section explains. An event does not wait to be read. SparkFun's library gives the host about 1 s to read a lightning event and 1.5 s for a disturber, so poll every `POLL_INTERVAL_MS` or sooner:
 
 ```python
 from miasma.multiplexer import AS3935_CHANNEL
@@ -529,10 +529,10 @@ The datasheet revisions name different oscillators for the calibration to show. 
 
 The calibration depends on the antenna's tuning, which only an oscilloscope on the IRQ pin can measure. The wrapper uses 96 pF, as four of DFRobot's five examples do. DFRobot's MicroPython example uses 120 pF.
 
-The development Presto settled two questions on 2026-12-14. The rp2 port reaches the board at `0x03`, an address that I2C reserves, and both DONE bits rise when the calibration shows the SRCO. Two need a lightning or disturber event to test:
+The development Presto settled two questions on 2026-12-14. The rp2 port reaches the board at `0x03`, an address that I2C reserves, and both DONE bits rise when the calibration shows the SRCO. On 2026-12-15 it showed that reading the interrupt register clears a disturber event, as muman.ch and BiffoBear's CircuitPython driver report. A second read 3 ms after one that returned a disturber came back empty 69 times in 70. Two questions remain:
 
-- whether reading the interrupt register clears the event, as muman.ch and BiffoBear's CircuitPython driver report;
-- how long an unread event stays in the register.
+- whether a read clears a lightning event in the same way, which needs a strike to test;
+- how long an unread event stays in the register. Disturbers arrive too often on the development Presto to measure it.
 
 ### DS3231
 
@@ -760,15 +760,17 @@ Each sensor is read on its own schedule, at the rate that its driver and datashe
 | DS3231    | 1 s, temperature 64 s | the UTC time and the chip temperature           | The time shows seconds, and the chip converts its temperature once every 64 s.                    |
 | AS3935    | 250 ms                | storm distance, event counts, and latest strike | An unread event clears after about 1 s.                                                           |
 
-A row runs one blocking read at most, and then the loop picks the next row that is due. The AS3935 goes first whenever it is due, so a poll waits behind one other read at most. The other rows run in the order they fell due. Each row counts its next interval from the start of its last read, so no sensor is read more often than its interval.
+A row runs one blocking read at most, and then the loop picks the next row that is due. The AS3935 goes first whenever it is due, so a poll waits behind one other read at most. Building a wrapper takes longer, up to 564 ms for the SCD-41, so at start-up and after a failure one AS3935 poll can come up to 630 ms after the last. The other rows run in the order they fell due. Each row counts its next interval from the start of its last read, so no sensor is read more often than its interval.
 
 A row that fails drops its sensor and builds it again 10 s later, `RETRY_INTERVAL_MS`. Building the wrapper again resets the chip and writes its configuration. The rebuild brings back a board plugged in after start-up, a board that dropped off the bus and returned, and a chip that lost its settings in a power cut. A row whose driver is missing never retries, because only a restart can load the driver. An SCD-41 that lost power still answers but no longer measures, so its row also fails after 15 s without a new measurement, and the rebuild starts periodic measurement again.
 
 The readout keeps the SCD-41 in periodic measurement, which averages 15 mA and draws 175 mA during each measurement, beside the PMSA003I, which never stops. "Power" above explains why that pair can pass the 3.3 V regulator's rating. The development Presto ran the readout for 25 s on 2026-12-14 without a reset, which says nothing about the margin, so the measurement in "Power" is still due. If the rail proves too weak, `start_low_power_periodic()` measures every 30 s instead.
 
-In that run, every row but the PMSA003I's went live. The AS3935's polls came 250 ms to 251 ms apart. The longest reads took 178 ms for the AS7343 and 163 ms for the BME690. Redrawing one row with `partial_update()` took 2.9 ms, where a full `update()` took 24 ms.
+Every row but the PMSA003I's went live in that run, and again in a 60 s run of the whole application from the splash screen on 2026-12-15. The AS3935's polls came 250 ms to 251 ms apart. The longest reads took 178 ms for the AS7343 and 163 ms for the BME690. Redrawing one row with `partial_update()` took 2.9 ms, where a full `update()` took 24 ms.
 
-The AS3935 reported 40 disturbers in those 25 s and nothing else. A disturber is a man-made pulse that the chip rejects as not lightning. Every one of its detection settings is still at its default. TODO: find the source of the disturbers. Then raise the watchdog threshold or the spike rejection, or mask disturbers with `set_disturber_detection(False)`.
+The AS3935 reports a steady stream of disturbers and nothing else. A disturber is a man-made pulse that the chip rejects as not lightning. In the 60 s run, 217 of 239 polls found one. Polling every 20 ms showed about 4.5 disturbers a second, 80 ms to 300 ms apart, each on one poll only. Each one the tally counts is therefore a separate event, though two that land between the same pair of polls count as one. Every one of the chip's detection settings is still at its default.
+
+At that rate, a disturber often lands between a strike and the next poll. Nobody has tested whether it then replaces the unread strike in the register, so the disturbers may hide lightning as well as fill the count. TODO: find the source of the disturbers. Then raise the watchdog threshold or the spike rejection, or mask disturbers with `set_disturber_detection(False)`.
 
 `miasma.live_readout` runs the rows, and it imports nothing from the firmware's display modules, so the logic tests run it on the fake clock. `miasma.readout_probes` sets each sensor's schedule and the text of its row. `miasma.live_readout_screen` draws the rows. Each row sits on an opaque panel, so a change redraws only that panel and sends only its strip of the screen to the display. The screen redraws a row only when its status or its text changes. The text is ASCII, with `C` for degrees Celsius and `uT` for microtesla, because nobody has checked which other characters PicoGraphics' bitmap6 font draws.
 

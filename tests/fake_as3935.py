@@ -9,8 +9,8 @@ The model follows the datasheet:
   calibration. `calibration_lag_ms` later, the DONE bits in 0x3A and 0x3B go high, or the NOK bits when
   `calibration_fails`, or neither when `calibration_never_finishes`.
 - Only the top four bits of register 0x03 are writable. Its low four bits show the latest event, and reading the
-  register clears them. The datasheet says only that the read drops the IRQ line, so this is an assumption that a
-  device test must confirm.
+  register clears them. The datasheet says only that the read drops the IRQ line. The development Presto confirmed
+  the clear for disturbers on 2026-12-15, and a lightning event is still untested.
 - A powered-down chip detects nothing.
 
 With `rejects_writes` set, every write fails on the bus while reads still work, so the tests can show that the wrapper
