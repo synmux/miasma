@@ -48,6 +48,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 
 - Never run `just deploy`, `just mip`, `mpremote fs cp` to the device, or `mpremote fs rm` without explicit approval from syn in the current conversation. The development Presto boots Miasma from an earlier deploy, and it also holds `secrets.py`. `just deploy` no longer asks for confirmation, so that approval is the only check.
 - Run `just backup` before any write to the device's flash.
+- Never publish a release for a Presto to download without explicit approval from syn in the current conversation. Publishing writes to the flash of a device that nobody can reach, so it needs more care than `just deploy`. No recipe for it exists yet, as "Over-the-air updates" explains.
 - Never print, commit, or quote `secrets.py`. The archives in `backups/` are encrypted with age, and the repository tracks them. Never try to decrypt one.
 - Never import `_boot`, `_boot_fat`, `boot`, or `main` on the device to inspect them. `_boot*` runs file system mount-or-format code at import time.
 - After a device session, run `just reset` so the device's `main.py` runs again. The Presto takes a few seconds to reconnect over USB after `just reset` or `just set-clock`, so a recipe run straight afterwards can fail to reach it. Wait, then retry.
@@ -181,6 +182,31 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Readout text is ASCII, with `C` for degrees Celsius and `uT` for microtesla. bitmap6 draws every letter as a capital, and nobody has checked which characters outside ASCII it draws.
 - `miasma.live_readout_screen`: `show_live_readout(presto, png, readout, wait_for_release, duration_ms=None)`. Each row sits on an opaque panel, and a changed row is redrawn alone and sent with `presto.partial_update()`. Like the sensor check screen, it has no tests. Pass `duration_ms` to run it for a while under `just run`, then take a screenshot.
 - To see a screen without looking at the Presto, print `memoryview(presto.display)` over serial in base64 under `just run`, and decode it on the computer as 480×480 pixels of big-endian RGB565. Each pixel takes 16 bits, 5 for red, 6 for green, and 5 for blue. A screenshot shows the draw buffer, not the panel, so only syn can confirm that an update reached the glass. syn confirmed `partial_update()` on 2026-12-15.
+
+## Over-the-air updates
+
+"Over-the-air updates" in README.md holds the design for updating a Presto that nobody can reach, and the reasons for each part. None of it is built, and syn has not approved it. Write no update code, boot stage, release recipe, or server until syn asks for it in the current conversation. Change both files together when the design changes.
+
+When syn asks for it, these rules hold.
+
+- Build in the order under "Before the Presto leaves" in README.md: Wi-Fi and network time, then the boot stage, then the updater, then the fire drills that it lists.
+- Never change a file in the release that is running. Build each new release in a `.partial` directory, check the SHA-256 of every file after reading it back from flash, and then rename the directory once.
+- No update ever replaces the boot stage, the device's `/main.py`. Keep it small, keep its interface to a release as small as it can be, and test every path through it, because nobody can fix a fault in it from a distance.
+- The boot stage resets the Presto on any exception from a release except `KeyboardInterrupt`. mpremote stops a program with Ctrl-C, so a boot stage that catches it locks every recipe out.
+- Only the boot stage reads or writes its state file. It writes a new file and renames it over the old one, as `count_boot()` does.
+- The manifest, the signed list that the Presto downloads, names every file of a release with its SHA-256, never the changes from another release. Its sequence only goes up, and a rejected sequence never runs again.
+- Check the manifest's HMAC-SHA256 before you use any field of it. The firmware's frozen `requests` sets `tls.CERT_NONE`, so HTTPS does not show who published a file. `mip` downloads through `requests`, so the same holds for `mip`.
+- The update key lives in the device's `secrets.py` and in syn's key store. The repository is public, so never put the key or `secrets.py` in the repository, a manifest, a blob, a log, or a test.
+- The boot stage confirms a release on trial only after the release has fetched a manifest and checked its signature with its own code. Roll back a release that cannot reach the update server, because no later update can fix it.
+- The RP2350's watchdog, a timer that resets the chip unless code feeds it, times out after 16,777 ms at most, and nothing can stop it. Feed it inside every wait that can last longer, and give every socket a shorter timeout.
+- `machine.reset_cause()` cannot tell a hang from a crash or from a deliberate reset. `machine.reset()` reboots through the watchdog, and the rp2 port reports only power-on and watchdog. Nobody has checked what a power cut reads as on the Presto.
+- Under `just run`, the update check must not run and the watchdog must not start. On a Presto that the boot stage started, the watchdog may cut mpremote off after 16.7 seconds, which is untested, so the design has a service setting that leaves it off.
+- Keep downloads out of the main loop. Nobody has timed a fetch, and a download is unlikely to fit in the 250 ms between AS3935 polls, so the install runs at boot, before the sensors start. The only network call in the main loop is the manifest fetch, every few hours.
+- Never use `mip`, Senko, ugit, or any other library that overwrites files in place as the updater. "What MicroPython already has" in README.md lists what each one lacks.
+- The RP2350's own A/B partitions need a custom MicroPython build. Do not start one.
+- Test the logic on the Unix port. That covers the manifest checks, the HMAC against the test vectors in RFC 4231, every choice the boot stage makes, and an install interrupted at each step.
+- "Untested" in README.md lists what nobody has tried on the Presto. Test an item there before you write code that relies on it.
+- "Open decisions" in README.md lists what syn has yet to choose, such as the hosting. Ask syn, and do not choose for them.
 
 ## Host scripts
 
