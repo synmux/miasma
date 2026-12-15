@@ -33,22 +33,23 @@ The design in README.md sets a hard requirement. The code must work when any or 
 
 Run every command through `just`. Recipes run under bash, so they work from fish.
 
-| Command                   | Use                                                                                                                                                |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `just setup`              | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                                  |
-| `just check`              | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit.        |
-| `just fix`                | Apply ruff autofixes and formatting.                                                                                                               |
-| `just test`               | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                          |
-| `just test-host`          | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                           |
-| `just run [script]`       | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                            |
-| `just set-clock`          | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                          |
-| `just backup`             | Copy the device file system into an age-encrypted archive in `backups/`.                                                                           |
-| `just deploy`             | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                        |
-| `just cycle`              | Run `just backup`, then `just deploy`, as dependencies.                                                                                            |
-| `just reset`              | Hard-reset the Presto, which runs its `main.py`.                                                                                                   |
-| `just restarts`           | Print the boot count in the device's `/RESTARTS.txt`, then reset the Presto so Miasma runs again. That reset counts one more boot.                 |
-| `just logger [--hours N]` | Copy the Presto's serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours. It only reads, so Miasma keeps running. |
-| `just mip <package>`      | Install a micropython-lib or GitHub package into the device's `/lib`. It writes to flash.                                                          |
+| Command                   | Use                                                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just setup`              | Install `.venv` and `typings/`. Run it first in a fresh checkout.                                                                                             |
+| `just check`              | Runs the quality gate of ruff, basedpyright, an `mpy-cross` compile, the logic tests, and the host tests. It must pass before every commit.                   |
+| `just fix`                | Apply ruff autofixes and formatting.                                                                                                                          |
+| `just test`               | Run the logic tests on the MicroPython 1.29 Unix port (`brew install micropython`). `just check` runs it.                                                     |
+| `just test-host`          | Run the `unittest` tests for `host/` under the CPython in `.venv`. `just check` runs it.                                                                      |
+| `just run [script]`       | Run code on the Presto with `src/` mounted. It does not write to flash.                                                                                       |
+| `just set-clock`          | Set the DS3231 to this computer's clock, in UTC, check it, and reset the Presto. It writes the clock chip, not the flash.                                     |
+| `just backup`             | Copy the device file system into an age-encrypted archive in `backups/`.                                                                                      |
+| `just deploy`             | Write `src/` to flash and replace the device's `main.py`. It does not ask for confirmation.                                                                   |
+| `just cycle`              | Run `just backup`, then `just deploy`, as dependencies.                                                                                                       |
+| `just reset`              | Hard-reset the Presto, which runs its `main.py`.                                                                                                              |
+| `just restarts`           | Print the boot count in the device's `/RESTARTS.txt`, then reset the Presto so Miasma runs again. That reset counts one more boot.                            |
+| `just zero-restarts`      | Set the boot count in the device's `/RESTARTS.txt` to 0, then reset the Presto. The boot that follows writes 0 and does not count itself. It writes to flash. |
+| `just logger [--hours N]` | Copy the Presto's serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours. It only reads, so Miasma keeps running.            |
+| `just mip <package>`      | Install a micropython-lib or GitHub package into the device's `/lib`. It writes to flash.                                                                     |
 
 ## Device safety rules
 
@@ -60,6 +61,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Never import `_boot`, `_boot_fat`, `boot`, or `main` on the device to inspect them. `_boot*` runs file system mount-or-format code at import time.
 - After a device session, run `just reset` so the device's `main.py` runs again. The Presto takes a few seconds to reconnect over USB after `just reset` or `just set-clock`, so a recipe run straight afterwards can fail to reach it. Wait, then retry.
 - Run `just set-clock` only when syn asks for it in the current conversation, because it replaces the DS3231's time.
+- Run `just zero-restarts` only when syn asks for it in the current conversation, because it erases the boot count, which is the evidence of a brownout during a soak test. Make it the last device action before a soak, since any later reset counts a boot.
 - mpremote picks the first USB serial device. Set `PRESTO_PORT` when more than one is connected.
 - If mpremote reports `failed to access` the port, the MicroPico extension in syn's Visual Studio Code probably holds it. Ask syn to disconnect it. Never stop the editor or its processes.
 
@@ -201,6 +203,7 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 "The application" in README.md documents every name below in full. Change both files together when a signature changes.
 
 - `src/main.py` calls `miasma.restarts.count_boot()` before `miasma.app.run()`. It adds one to `/RESTARTS.txt` on the flash at every boot from flash, so syn can compare the count across a soak test and spot brownouts. It writes the new count to `/RESTARTS.txt.new` and renames that over the old file, which littlefs does in one step. It counts only when the working directory is the flash root, `/`, so `just run`, which runs from `/remote`, never writes to flash. It reports a failure on the serial console instead of raising, so the count can never stop Miasma from starting. `count_restart(path)` and `read_restart_count(path)` raise ValueError for a file that holds anything but a whole number of 0 or more, and leave that file alone. A scratch script that calls `miasma.app.run()` counts nothing either, because it runs from `/remote` too.
+- `just zero-restarts` runs `miasma.restarts.request_count_reset()` on the Presto through mpremote, which puts `RESET_REQUEST`, the word `reset`, in `/RESTARTS.txt`. The next boot from flash then writes 0, reports it, and does not count itself. Keep the word's writer in `miasma.restarts`, and never copy the word into the `justfile`, so a Presto running older code fails to import the function and keeps its count. Every write to the file goes through `replace_file_text()`.
 - `miasma.console`: `log(message, write=print)`, `stamp(message)`, `running_ms()`, `drain()`, and `CONSOLE_DRAIN_MS`. Every console line starts with `Miasma [seconds.milliseconds]`, counted from the first import of the module, and the count never wraps. `drain()` must wait in `time.sleep_ms()`, which runs the scheduler and so the USB stack. A `time.sleep_us()` of 1 ms or less only busy-waits, and sends nothing.
 - `miasma.app.run()` logs the version and `machine.reset_cause()`, then shows the splash screen, then the sensor check screen, then the live readout, which runs until the power goes off. It opens the bus with `open_guarded_qwst_bus()` and passes the guard to the `Multiplexer` and to `LiveReadout`. The sensor check screen holds for 10 seconds after its last check, or until a touch. The sensor check and the live readout share one `Multiplexer`, and each builds its own sensor wrappers.
 - `miasma.screen` holds what every screen shares: `draw_centred_png()`, `wait_for_timeout_or_touch()`, `wait_for_touch_release()`, `ReleaseTracker`, `TOUCH_POLL_INTERVAL_MS`, `RELEASE_SETTLE_MS`, `WALLPAPER_IMAGE_PATH`, `FONT`, `FONT_HEIGHT`, `BACKGROUND_RGB`, `TEXT_RGB`, and the status colours `PASSED_RGB`, `FAILED_RGB`, and `PENDING_RGB`. It must not import `presto` or `pngdec`, so that the logic tests can run the waits against a fake Presto.

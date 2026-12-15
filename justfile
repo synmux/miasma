@@ -181,6 +181,21 @@ restarts:
     fi
     exit "$reset_status"
 
+# Set the boot count in the Presto's RESTARTS.txt to 0, then reset it. That boot writes 0 and does not count itself.
+# Writes to flash. The Presto's own code writes the request, so a Presto that cannot read it fails with ImportError.
+zero-restarts:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    # Writing the request stops main.py, so reset even when the write failed, then report the first failure.
+    request_status=0
+    {{ mpremote }} exec "from miasma.restarts import request_count_reset; request_count_reset()" || request_status=$?
+    reset_status=0
+    {{ mpremote }} reset || reset_status=$?
+    if [ "$request_status" -ne 0 ]; then
+        exit "$request_status"
+    fi
+    exit "$reset_status"
+
 # Copy the Presto's serial console to logs/<start time>.log, timestamping each line, until Ctrl-C or --hours N. Read-only.
 logger *arguments:
     uv run --frozen python host/serial_logger.py --port "{{ presto_port }}" {{ arguments }}

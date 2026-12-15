@@ -993,6 +993,8 @@ Power-on, `just reset`, `just deploy`, and a soft reset at the REPL each add one
 
 The new count goes to `/RESTARTS.txt.new` first, and a rename then puts that file in place of the old one. The flash holds a littlefs file system, whose rename replaces a file in one step, so a power cut during the write leaves the previous count. A file that holds anything but a whole number stays as it is. Miasma reports the problem on the serial console and starts anyway, because the count must never stop it from starting.
 
+`just zero-restarts` sets the count to 0 before a soak test. It runs `request_count_reset()` on the Presto, which writes the word `reset` in place of the count, the same way, then resets the Presto. The boot that follows finds the word, writes 0, and reports `boot count in /RESTARTS.txt reset to 0, as requested; this boot is not counted`. The Presto then runs from flash with a count of 0, and its next boot counts 1. The word goes in through the Presto's own code, so a Presto running code from before the recipe fails with `ImportError` and keeps its count. A word left in the file, by a reset that never came, waits for the next boot from flash. `just run` leaves it there. `just restarts` prints `reset` while a reset waits.
+
 The design in "Over-the-air updates" moves the count into its boot stage, because a release there no longer runs from `/`.
 
 | Name                                                                 | Kind      | Meaning                                                                                                                                                   |
@@ -1000,7 +1002,10 @@ The design in "Over-the-air updates" moves the count into its boot stage, becaus
 | `count_boot(path=RESTARTS_PATH, working_directory=None, report=log)` | function  | Counts this boot when the working directory is `FLASH_ROOT`, and reports the result. Returns the new count, or None if nothing was counted. Never raises. |
 | `count_restart(path=RESTARTS_PATH)`                                  | function  | Adds one to the count in `path` and returns it. Raises ValueError for a bad file and OSError when the file system fails.                                  |
 | `read_restart_count(path)`                                           | function  | Returns the saved count, or 0 when the file does not exist                                                                                                |
-| `RESTARTS_PATH`, `FLASH_ROOT`, `TEMPORARY_SUFFIX`                    | constants | `/RESTARTS.txt`, `/`, and `.new`                                                                                                                          |
+| `request_count_reset(path=RESTARTS_PATH)`                            | function  | Puts `RESET_REQUEST` in `path`, so the next boot from flash sets the count to 0 and does not count itself. `just zero-restarts` calls it.                 |
+| `replace_file_text(path, text)`                                      | function  | Writes `text` to `path` + `TEMPORARY_SUFFIX`, then renames that file over `path`. Every write to `/RESTARTS.txt` goes through it.                         |
+| `read_saved_text(path)`                                              | function  | Returns what `path` holds, stripped, or None when the file does not exist                                                                                 |
+| `RESTARTS_PATH`, `FLASH_ROOT`, `TEMPORARY_SUFFIX`, `RESET_REQUEST`   | constants | `/RESTARTS.txt`, `/`, `.new`, and `reset`                                                                                                                 |
 
 ## Over-the-air updates
 
@@ -1315,6 +1320,7 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 | `just cycle`              | Runs `just backup`, then `just deploy`                                                                     | **yes**          |
 | `just reset`              | Hard-resets the device, which runs `boot.py` then `main.py`                                                | no               |
 | `just restarts`           | Prints the boot count in `/RESTARTS.txt`, then resets the device, which counts one more boot               | no               |
+| `just zero-restarts`      | Sets the boot count in `/RESTARTS.txt` to 0, then resets the device, which leaves the count at 0           | **yes**          |
 | `just logger [--hours N]` | Copies the serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours         | no               |
 | `just mip <package>`      | Installs a micropython-lib or GitHub package into `/lib`                                                   | **yes**          |
 
