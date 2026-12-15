@@ -75,7 +75,7 @@ def test_select_raises_when_the_mask_does_not_read_back():
     raise AssertionError("a mask that did not stick went unreported")
 
 
-def test_a_route_without_a_multiplexer_reaches_a_board_on_the_hub():
+def test_a_route_without_a_multiplexer_reaches_a_board_on_the_qwst_port():
     bus = FakeI2C(FakeDevice(SENSOR_ADDRESS))
     route = Route(bus)
     route.select()
@@ -109,7 +109,7 @@ def test_a_route_needs_both_a_multiplexer_and_a_channel_or_neither():
 
 def test_a_route_describes_where_its_board_sits():
     bus = FakeI2C(FakeMultiplexer())
-    assert str(Route(bus)) == "the hub"
+    assert str(Route(bus)) == "the Presto's Qw/ST port"
     assert str(Route(bus, Multiplexer(bus), 4)) == "multiplexer channel 4"
 
 
@@ -291,7 +291,7 @@ def test_a_timeout_where_no_multiplexer_answered_before_is_raised_not_taken_for_
     assert multiplexer.probe_error is error
 
 
-def test_a_route_on_the_hub_checks_the_wires_before_its_board_is_used():
+def test_a_route_on_the_qwst_port_checks_the_wires_before_its_board_is_used():
     lines = BusLines(BoardHoldingClock())
     lines.connect()
     guard = BusGuard(report=lambda message: None)

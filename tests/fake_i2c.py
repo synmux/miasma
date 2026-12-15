@@ -1,9 +1,9 @@
 """A register-level fake of the Qw/ST bus, the PCA9548 multiplexer, and the boards on it, for the logic tests.
 
 FakeI2C has the method set of `machine.I2C` that Miasma and the drivers use. A board answers only while it is reachable:
-a board on the hub always is, and a board behind the multiplexer is only while the multiplexer has its channel open.
-An address nobody answers raises OSError(EIO), as rp2's `machine.I2C` does, and two reachable boards at one address
-fail the test, because on the real bus their replies would collide.
+a board on the Presto's Qw/ST port always is, and a board behind the multiplexer is only while the multiplexer has its
+channel open. An address nobody answers raises OSError(EIO), as rp2's `machine.I2C` does, and two reachable boards at
+one address fail the test, because on the real bus their replies would collide.
 
 Give the bus a fake_bus_lines.BusLines to model its two wires. While a board holds one low, every `machine.I2C`
 method raises OSError(ETIMEDOUT), as rp2's does after its 50 ms timeout. Pimoroni's C drivers have no timeout, so on

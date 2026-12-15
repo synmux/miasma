@@ -1,8 +1,9 @@
 """The PCA9548 and every sensor behind it as wired, as models on a fake bus, for the tests that run every module at
-once. The Qw/ST Pad on the hub is left out.
+once.
 
-`make_boards()` matches the wiring: the PCA9548 on the hub, and one board per multiplexer channel, with the 9-DoF
-board's two chips sharing IMU_CHANNEL. Tests take boards away with `without()`, or reach into one model to break it.
+`make_boards()` matches the wiring: the PCA9548 on the Presto's Qw/ST port, and one board per multiplexer channel,
+with the 9-DoF board's two chips sharing IMU_CHANNEL. Tests take boards away with `without()`, or reach into one model
+to break it.
 """
 
 from fake_as3935 import FakeAs3935
@@ -54,8 +55,8 @@ DRIVER_MODULES = {
 
 
 def make_boards(lines=None) -> "dict[str, FakeDevice]":
-    """The PCA9548 and every sensor behind it, keyed by the name its row shows. The Qw/ST Pad on the hub is left
-    out. Pass `lines` to let the PMSA003I's model hold a wire after a NACK, as the real one did."""
+    """The PCA9548 and every sensor behind it, keyed by the name its row shows. Pass `lines` to let the PMSA003I's
+    model hold a wire after a NACK, as the real one did."""
     return {
         "PCA9548": FakeMultiplexer(),
         "ICP-10125": FakeIcp10125(channel=ICP10125_CHANNEL),

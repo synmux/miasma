@@ -6,13 +6,13 @@ does that for one board. The sensor wrappers in `miasma.sensors` take a route an
 
 The PCA9548 keeps its channel mask across a MicroPython soft reset, so building a `Multiplexer` closes every channel.
 
-A missing multiplexer is not fatal. `Multiplexer.present` is then False, and a board wired straight to the hub still
-answers on its route. Each `select()` looks for the multiplexer again, so one that a stuck bus hid at start-up, or
-that is plugged in later, comes back by itself.
+A missing multiplexer is not fatal. `Multiplexer.present` is then False, and a board wired straight to the Presto's
+Qw/ST port in its place still answers on its route. Each `select()` looks for the multiplexer again, so one that a
+stuck bus hid at start-up, or that is plugged in later, comes back by itself.
 
 Give the multiplexer a `miasma.bus.BusGuard` and every `select()` first checks that no board holds SDA or SCL low,
-and clears the bus if one does. A route behind the multiplexer shares that guard, and a route on the hub takes its
-own. `miasma.bus` explains why a transfer must never start on a stuck bus.
+and clears the bus if one does. A route behind the multiplexer shares that guard, and a route on the Presto's Qw/ST
+port takes its own. `miasma.bus` explains why a transfer must never start on a stuck bus.
 """
 
 import errno
@@ -110,7 +110,8 @@ class Multiplexer:
 
         Raises ValueError for a channel outside 0 to 7. Raises OSError if a board holds the bus, if a multiplexer
         that answered before stops answering or fails to switch, or if the transfer times out. Returns without
-        opening anything while no multiplexer answers at all, so that a board on the hub can still be reached.
+        opening anything while no multiplexer answers at all, so that a board wired straight to the Presto's Qw/ST port
+        can still be reached.
         """
         if not 0 <= channel < CHANNEL_COUNT:
             raise ValueError(f"the PCA9548 has channels 0 to {CHANNEL_COUNT - 1}, not {channel}")
@@ -130,7 +131,7 @@ class Multiplexer:
         self.probe_error = None
 
     def close_all(self):
-        """Close every channel, leaving only the boards on the hub reachable."""
+        """Close every channel, leaving only the boards on the Presto's Qw/ST port reachable."""
         if self.present:
             self._set_mask(ALL_CHANNELS_CLOSED)
 
@@ -138,7 +139,8 @@ class Multiplexer:
 class Route:
     """How to reach one board: the bus, plus the multiplexer channel in front of the board if it has one.
 
-    A route behind the multiplexer uses the multiplexer's guard. Pass `guard` only for a board on the hub.
+    A route behind the multiplexer uses the multiplexer's guard. Pass `guard` only for a board on the Presto's Qw/ST
+    port, ahead of the multiplexer.
     """
 
     def __init__(
@@ -179,5 +181,5 @@ class Route:
 
     def __str__(self) -> str:
         if self.channel is None:
-            return "the hub"
+            return "the Presto's Qw/ST port"
         return f"multiplexer channel {self.channel}"
