@@ -14,20 +14,18 @@ Building the wrapper resets the chip to the wrapper's settings, as the applicati
 | SCD-41    | `temperature_offset()`, because a measurement takes 5 s and a burst of 175 mA         |
 | LSM6DSOX  | `read()`                                                                              |
 | LIS3MDL   | `read()`, which takes the sample that construction waited for                         |
+| PMSA003I  | `read()`, one frame of 3.2 ms, after the one that construction read                   |
 | AS7343    | `read()`, one measurement of about 160 ms                                             |
 | DS3231    | `temperature_celsius()`, which answers even while the clock is unset                  |
 | AS3935    | `storm_distance_km()`, because `poll()` could swallow a real event                    |
 
-The PCA9548 passes when `Multiplexer.present` is True. The PMSA003I has no wrapper yet, so its check reads one byte
-to see whether the board answers, and it never passes: it reports NO_CODE when the board answers and NOT_FOUND when
-it does not.
+The PCA9548 passes when `Multiplexer.present` is True.
 
 While a board holds the bus's SDA or SCL wire low, every check reports NOT_FOUND and names the wire in its message.
 No driver runs on such a bus, because the route refuses first. `miasma.bus` explains why that matters.
 """
 
-from micropython import const
-
+from miasma.console import log
 from miasma.multiplexer import (
     AS3935_CHANNEL,
     AS7343_CHANNEL,
@@ -39,7 +37,7 @@ from miasma.multiplexer import (
     SCD41_CHANNEL,
     Route,
 )
-from miasma.sensors import as3935, as7343, bme690, ds3231, icp10125, lis3mdl, lsm6dsox, scd41
+from miasma.sensors import as3935, as7343, bme690, ds3231, icp10125, lis3mdl, lsm6dsox, pmsa003i, scd41
 from miasma.sensors.common import DriverMissingError, SensorError, SensorNotFoundError, open_on_route
 
 TYPE_CHECKING = False
@@ -50,9 +48,6 @@ if TYPE_CHECKING:
     from miasma.multiplexer import Multiplexer
 
 MULTIPLEXER_NAME = "PCA9548"
-PMSA003I_NAME = "PMSA003I"
-# TODO: move this to the PMSA003I's wrapper module once Adafruit's driver is ported.
-PMSA003I_ADDRESS = const(0x12)
 
 # What a check found. Each one is also the label that the sensor check screen shows.
 PASSED = "OK"
@@ -167,12 +162,20 @@ class BoardWithoutCodeCheck(ModuleCheck):
         )
 
 
-def sensor_checks(i2c: "I2CBus", multiplexer: "Multiplexer") -> "list[ModuleCheck]":
+def sensor_checks(
+    i2c: "I2CBus", multiplexer: "Multiplexer", report: "Callable[[str], object]" = log
+) -> "list[ModuleCheck]":
     """Return the check for each row of the sensor check screen, in screen order: the PCA9548, then each board
-    behind it in channel order. Nothing touches the bus until a check runs."""
+    behind it in channel order. Nothing touches the bus until a check runs. The PMSA003I's wrapper sends its failed
+    attempts and its version to `report`."""
 
     def channel(channel_number: int) -> Route:
         return Route(i2c, multiplexer, channel_number)
+
+    pmsa003i_diagnostics = pmsa003i.Pmsa003iDiagnostics(report)
+
+    def open_pmsa003i(route: Route) -> pmsa003i.Pmsa003i:
+        return pmsa003i.Pmsa003i(route, pmsa003i_diagnostics)
 
     return [
         MultiplexerCheck(multiplexer),
@@ -181,7 +184,7 @@ def sensor_checks(i2c: "I2CBus", multiplexer: "Multiplexer") -> "list[ModuleChec
         SensorCheck(scd41.SENSOR_NAME, channel(SCD41_CHANNEL), scd41.Scd41, scd41.Scd41.temperature_offset),
         SensorCheck(lsm6dsox.SENSOR_NAME, channel(IMU_CHANNEL), lsm6dsox.Lsm6dsox, lsm6dsox.Lsm6dsox.read),
         SensorCheck(lis3mdl.SENSOR_NAME, channel(IMU_CHANNEL), lis3mdl.Lis3mdl, lis3mdl.Lis3mdl.read),
-        BoardWithoutCodeCheck(PMSA003I_NAME, channel(PMSA003I_CHANNEL), PMSA003I_ADDRESS),
+        SensorCheck(pmsa003i.SENSOR_NAME, channel(PMSA003I_CHANNEL), open_pmsa003i, pmsa003i.Pmsa003i.read),
         SensorCheck(as7343.SENSOR_NAME, channel(AS7343_CHANNEL), as7343.As7343, as7343.As7343.read),
         SensorCheck(ds3231.SENSOR_NAME, channel(DS3231_CHANNEL), ds3231.Ds3231, ds3231.Ds3231.temperature_celsius),
         SensorCheck(as3935.SENSOR_NAME, channel(AS3935_CHANNEL), as3935.As3935, as3935.As3935.storm_distance_km),

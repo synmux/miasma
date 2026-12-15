@@ -26,11 +26,12 @@ The serial console gets two kinds of line. A row announces a change: its first r
 reason, and its recovery. Every HEARTBEAT_INTERVAL_MS the readout also sums itself up in one line, the heartbeat, so
 a log shows that Miasma was running and what each row was doing in the minute before anything went wrong:
 
-    heartbeat: ICP-10125 live 60/0, BME690 live 20/0, ...; bus SDA high, SCL high, freed 0, stuck 0;
-    slowest run 143 ms by BME690; 512345 bytes free
+    heartbeat: ICP-10125 live 60/0, BME690 live 20/0, ...; PMSA003I: PM2.5 0 ug/m3, ...;
+    bus SDA high, SCL high, freed 0, stuck 0; slowest run 143 ms by BME690; 512345 bytes free
 
 Each row gives its state, or the outcome of its failure, then its counts of readings and failures since start-up.
-The bus part comes from the BusGuard, and the slowest run is the longest single `run()` since the last heartbeat.
+A probe that keeps details of its own, as the PMSA003I's does, adds a part after the rows, named for its row. The bus
+part comes from the BusGuard, and the slowest run is the longest single `run()` since the last heartbeat.
 """
 
 import gc
@@ -106,6 +107,11 @@ class Probe:
         """Forget the sensor after a failure, so that the next `open()` builds it again."""
         raise NotImplementedError
 
+    def take_heartbeat_detail(self) -> "str | None":
+        """Return this probe's own part of the heartbeat, or None if it has none, and start afresh any figure that
+        covers the time since the last heartbeat."""
+        return None
+
 
 class ReadoutRow:
     """What one row of the live readout shows, and when it next needs to run. Subclasses implement `run()`.
@@ -147,6 +153,10 @@ class ReadoutRow:
         state = self.lines[0] if self.status == FAILED else self.status
         return f"{self.name} {state} {self.success_count}/{self.failure_count}"
 
+    def take_heartbeat_detail(self) -> "str | None":
+        """Return the row's own part of the heartbeat, which follows the summaries of every row, or None if it has none."""
+        return None
+
     def _show(self, status: str, lines: "list[str]", message: str = ""):
         if status != self.status or (status == FAILED and (lines != self.lines or message != self.message)):
             if status == FAILED:
@@ -177,6 +187,9 @@ class SensorRow(ReadoutRow):
         self.route = route
         self._open = False
         self._last_reading_ms = 0
+
+    def take_heartbeat_detail(self) -> "str | None":
+        return self.probe.take_heartbeat_detail()
 
     def run(self):
         if self._open:
@@ -268,9 +281,13 @@ class LiveReadout:
             self._slowest_row_name = row.name
 
     def take_heartbeat(self) -> str:
-        """Return one line that sums up every row, the bus, the slowest run since the last heartbeat, and the free
-        memory, then start looking for the slowest run afresh."""
+        """Return one line that sums up every row, any row's own details, the bus, the slowest run since the last
+        heartbeat, and the free memory, then start looking for the slowest run afresh."""
         parts = ["heartbeat: " + ", ".join([row.summary() for row in self.rows])]
+        for row in self.rows:
+            detail = row.take_heartbeat_detail()
+            if detail is not None:
+                parts.append(f"{row.name}: {detail}")
         if self.guard is not None:
             parts.append(self.guard.status_text())
         if self._slowest_row_name is None:

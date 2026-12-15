@@ -7,12 +7,13 @@ does, and checks what each row shows, or when each row ran.
 import time
 
 from fake_as3935 import FakeAs3935
-from fake_boards import DRIVER_MODULES, NAMES_WITH_CODE, SENSOR_NAMES, JammingPmsa003i, make_boards, without
+from fake_boards import DRIVER_MODULES, SENSOR_NAMES, make_boards, without
 from fake_bus_lines import BoardHoldingClock, BoardHoldingData, BoardStuckSending, BusLines
 from fake_ds3231 import FakeDs3231
 from fake_i2c import FakeDevice, FakeI2C
 from fake_lis3mdl import FakeLis3mdl
 from fake_lsm6dsox import FakeLsm6dsox
+from fake_pmsa003i import REAL_TORN_FRAMES, FakePmsa003i, Nack
 from fake_scd41 import FakeScd41
 from missing_module import call_without_module
 
@@ -35,7 +36,7 @@ from miasma.live_readout import (
 )
 from miasma.multiplexer import DS3231_CHANNEL, Multiplexer, Route
 from miasma.readout_probes import SCD41_STALE_AFTER_MS, live_readout_rows
-from miasma.sensor_check import DRIVER_MISSING, NO_CODE, NOT_FOUND, NOT_RESPONDING, CheckResult, ModuleCheck
+from miasma.sensor_check import DRIVER_MISSING, NOT_FOUND, NOT_RESPONDING, CheckResult, ModuleCheck
 from miasma.sensors.as3935 import POLL_INTERVAL_MS
 from miasma.sensors.ds3231 import Ds3231
 
@@ -54,13 +55,15 @@ class ReadoutOnFakeBus:
         self.lines = lines
         self.bus_reports = []
         self.heartbeats = []
+        # What the probes logged themselves, apart from the rows' announcements and the heartbeats.
+        self.logged = []
         self.guard = None
         if lines is not None:
             lines.connect()
             self.guard = BusGuard(report=self.bus_reports.append)
         self.bus = FakeI2C(*boards.values(), lines=lines)
         self.multiplexer = Multiplexer(self.bus, guard=self.guard)
-        self.readout = LiveReadout(live_readout_rows(self.bus, self.multiplexer), self.guard)
+        self.readout = LiveReadout(live_readout_rows(self.bus, self.multiplexer, self.logged.append), self.guard)
         self.started_ms = time.ticks_ms()
         self.run_starts_ms = {row.name: [] for row in self.readout.rows}
         self.announcements = {row.name: [] for row in self.readout.rows}
@@ -116,21 +119,42 @@ def test_every_row_starts_out_starting_and_needing_drawing():
         assert row.needs_drawing
 
 
-def test_with_every_board_attached_every_sensor_with_code_goes_live():
+def test_with_every_board_attached_every_sensor_goes_live():
     readout = ReadoutOnFakeBus(make_boards())
     readout.run_for(SETTLE_MS)
-    for name in NAMES_WITH_CODE:
+    for name in SENSOR_NAMES:
         row = readout.row(name)
         assert row.status == LIVE, f"{name}: {row.status} {row.lines} {row.message}"
         assert 1 <= len(row.lines) <= row.line_count, f"{name}: {row.lines}"
 
 
-def test_the_pmsa003i_shows_no_code_yet_as_a_failure():
+def test_the_pmsa003i_marks_its_readings_settling_for_30_s_after_it_opens():
     readout = ReadoutOnFakeBus(make_boards())
     readout.run_for(SETTLE_MS)
     row = readout.row("PMSA003I")
-    assert row.status == FAILED
-    assert row.lines == [NO_CODE]
+    assert row.status == LIVE
+    assert row.lines[0] == "PM1 0  PM2.5 0  PM10 0 ug/m3", row.lines
+    assert row.lines[1] in ("settling, 30 s left", "settling, 29 s left"), row.lines
+    assert "PMSA003I on multiplexer channel 4: opened; readings settle for 30 s" in readout.logged, readout.logged
+    readout.run_for(30_000 - SETTLE_MS + 1_000)
+    assert row.lines == ["PM1 0  PM2.5 0  PM10 0 ug/m3", ">0.3um 29  >2.5um 0 /0.1L"]
+    assert readout.logged.count("PMSA003I on multiplexer channel 4: settled") == 1, readout.logged
+    assert row.failure_count == 0
+
+
+def test_a_torn_frame_leaves_the_pmsa003i_row_live():
+    readout = ReadoutOnFakeBus(make_boards())
+    readout.run_for(SETTLE_MS)
+    particle_sensor = readout.boards["PMSA003I"]
+    assert isinstance(particle_sensor, FakePmsa003i)
+    particle_sensor.queue_reads(REAL_TORN_FRAMES[3], REAL_TORN_FRAMES[4])
+    readout.announcements["PMSA003I"].clear()
+    readout.run_for(RETRY_INTERVAL_MS)
+    row = readout.row("PMSA003I")
+    assert row.status == LIVE
+    assert row.failure_count == 0
+    assert readout.announcements["PMSA003I"] == []
+    assert "PMSA003I on multiplexer channel 4: good frame on attempt 3 of 3" in readout.logged
 
 
 def test_a_missing_pmsa003i_is_not_found():
@@ -157,7 +181,7 @@ def test_each_missing_board_fails_only_its_own_row():
         missing_row = readout.row(missing_name)
         assert missing_row.status == FAILED, missing_name
         assert missing_row.lines == [NOT_FOUND], f"{missing_name}: {missing_row.lines}"
-        for name in NAMES_WITH_CODE:
+        for name in SENSOR_NAMES:
             if name != missing_name:
                 row = readout.row(name)
                 assert row.status == LIVE, f"{name} without the {missing_name}: {row.lines} {row.message}"
@@ -229,7 +253,7 @@ def test_an_scd41_that_stops_measuring_goes_stale_then_restarts():
 
 
 def test_each_sensor_is_read_at_its_own_rate():
-    # The SCD-41 and the AS3935 have tests of their own below, and the PMSA003I has no sensor to read.
+    # The SCD-41 and the AS3935 have tests of their own below.
     duration_ms = 30_000
     readout = ReadoutOnFakeBus(make_boards())
     readout.run_for(duration_ms)
@@ -394,55 +418,64 @@ def test_with_no_row_due_ever_the_loop_sleeps_for_the_longest_idle_time():
     assert readout.ms_until_next_due() == LONGEST_IDLE_MS
 
 
-def readout_with_a_jamming_pmsa003i() -> "tuple[ReadoutOnFakeBus, JammingPmsa003i]":
-    """Every board as wired, with wires, a guard, and a PMSA003I that can jam the bus. Every row is live on return."""
+def readout_on_wires() -> "tuple[ReadoutOnFakeBus, FakePmsa003i]":
+    """Every board as wired, with wires and a guard, and the PMSA003I's model, which can leave a wire held after a NACK.
+    Every row is live on return."""
     lines = BusLines()
-    boards = make_boards()
-    particle_sensor = JammingPmsa003i(lines)
-    boards["PMSA003I"] = particle_sensor
-    readout = ReadoutOnFakeBus(boards, lines)
+    readout = ReadoutOnFakeBus(make_boards(lines), lines)
     readout.run_for(SETTLE_MS)
-    for name in NAMES_WITH_CODE:
+    for name in SENSOR_NAMES:
         assert readout.row(name).status == LIVE, f"{name}: {readout.row(name).message}"
     for announcements in readout.announcements.values():
         announcements.clear()
+    particle_sensor = readout.boards["PMSA003I"]
+    assert isinstance(particle_sensor, FakePmsa003i)
     return readout, particle_sensor
 
 
-def test_a_pmsa003i_that_jams_the_data_wire_is_cleared_and_every_other_row_stays_live():
-    # The overnight run of 2026-12-15, if the board held SDA: its probe fails with EIO, and the bus is left stuck.
-    readout, particle_sensor = readout_with_a_jamming_pmsa003i()
-    particle_sensor.jam_on_next_read(BoardStuckSending([0, 0, 0, 0, 0, 0]))
+def test_a_pmsa003i_nack_that_leaves_sda_held_is_cleared_and_every_row_stays_live():
+    # What the development Presto saw 4 times in 600 fast reads on 2026-12-15, and the first step of that night's
+    # stuck bus: an EIO from the PMSA003I, with SDA held afterwards.
+    readout, particle_sensor = readout_on_wires()
+    particle_sensor.queue_reads(Nack(BoardStuckSending([0, 0, 0, 0, 0, 0])))
     readout.run_for(3 * RETRY_INTERVAL_MS)
-    for name in NAMES_WITH_CODE:
+    for name in SENSOR_NAMES:
         assert readout.row(name).status == LIVE, f"{name}: {readout.row(name).message}"
         assert readout.row(name).failure_count == 0, name
-    assert readout.announcements["PMSA003I"][0].startswith("PMSA003I: not found: "), readout.announcements
-    assert readout.row("PMSA003I").lines == [NO_CODE]
+    assert readout.announcements["PMSA003I"] == [], readout.announcements
     assert len(readout.clear_reports()) == 1, readout.clear_reports()
     report = readout.clear_reports()[0]
     assert report.startswith("bus: clear after a failed operation: was SDA low, SCL high; 6 clock pulses; ")
     assert "now SDA high, SCL high: freed" in report
-    assert report.endswith("PMSA003I opening on multiplexer channel 4: failed: [Errno 5] EIO")
+    assert report.endswith("PMSA003I reading a frame on multiplexer channel 4: failed: [Errno 5] EIO")
+    assert "PMSA003I on multiplexer channel 4: attempt 1 of 3 failed: no answer ([Errno 5] EIO)" in readout.logged
+    assert "PMSA003I on multiplexer channel 4: good frame on attempt 2 of 3" in readout.logged
+    assert "; PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 0, no answer 1, recovered 1, " in (
+        readout.readout.take_heartbeat()
+    )
 
 
 def test_a_bus_that_no_clear_can_free_fails_every_row_reaches_no_firmware_driver_and_recovers_when_it_lets_go():
     # The same night, if the board held SCL, or held SDA for good. Pimoroni's C drivers must not run meanwhile: the
     # fake bindings raise FirmwareDriverHangError on a stuck bus, which would end this test.
     for holder, levels in ((BoardHoldingClock(), "SDA high, SCL low"), (BoardHoldingData(), "SDA low, SCL high")):
-        readout, particle_sensor = readout_with_a_jamming_pmsa003i()
-        particle_sensor.jam_on_next_read(holder)
+        readout, particle_sensor = readout_on_wires()
+        reads_before = particle_sensor.reads
+        particle_sensor.queue_reads(Nack(holder))
         readout.run_for(3 * RETRY_INTERVAL_MS)
         for name in SENSOR_NAMES:
             row = readout.row(name)
             assert row.status == FAILED, f"{name} with {levels}: {row.status}"
             assert row.failure_count >= 1, name
-        for name in NAMES_WITH_CODE:
-            assert levels in readout.row(name).message, f"{name}: {readout.row(name).message}"
+            assert levels in row.message, f"{name}: {row.message}"
         # One report for the whole episode, naming the wire and the operation that came before.
         assert len(readout.clear_reports()) == 1, readout.clear_reports()
         assert f"now {levels}: still stuck" in readout.clear_reports()[0]
-        assert readout.clear_reports()[0].endswith("PMSA003I opening on multiplexer channel 4: failed: [Errno 5] EIO")
+        assert readout.clear_reports()[0].endswith(
+            "PMSA003I reading a frame on multiplexer channel 4: failed: [Errno 5] EIO"
+        )
+        # The PMSA003I's read gave up as soon as the guard refused its second attempt, and no read reached it after.
+        assert particle_sensor.reads == reads_before + 1, particle_sensor.reads - reads_before
         # No driver without a timeout was called, or even announced, while the bus was stuck.
         announced_before = len(readout.bus_reports) - 1
         assert readout.guard is not None
@@ -453,7 +486,7 @@ def test_a_bus_that_no_clear_can_free_fails_every_row_reaches_no_firmware_driver
         assert readout.lines is not None
         readout.lines.boards.remove(holder)
         readout.run_for(RETRY_INTERVAL_MS + SETTLE_MS)
-        for name in NAMES_WITH_CODE:
+        for name in SENSOR_NAMES:
             assert readout.row(name).status == LIVE, f"{name} after {levels}: {readout.row(name).message}"
         assert readout.clear_reports()[1].startswith("bus: idle again without a clear, after ")
 
@@ -471,17 +504,6 @@ def test_a_row_counts_its_readings_and_its_failures():
     assert row.success_count == readings_before
     # The read that found the board gone, then two attempts to build it again.
     assert row.failure_count == 3, row.failure_count
-
-
-def test_a_board_that_answers_without_code_counts_as_answering():
-    readout = ReadoutOnFakeBus(make_boards())
-    readout.run_for(2 * RETRY_INTERVAL_MS + 1_000)
-    row = readout.row("PMSA003I")
-    assert (row.success_count, row.failure_count) == (3, 0)
-    readout = ReadoutOnFakeBus(without(make_boards(), "PMSA003I"))
-    readout.run_for(2 * RETRY_INTERVAL_MS + 1_000)
-    row = readout.row("PMSA003I")
-    assert (row.success_count, row.failure_count) == (0, 3)
 
 
 class ScriptedCheck(ModuleCheck):
@@ -536,16 +558,19 @@ def test_the_heartbeat_sums_up_every_row_the_bus_and_the_memory():
     assert len(rows_text) == len(SENSOR_NAMES)
     for name, row_text in zip(SENSOR_NAMES, rows_text):
         row = readout.row(name)
-        state = "no code yet" if name == "PMSA003I" else "live"
-        assert row_text == f"{name} {state} {row.success_count}/{row.failure_count}", row_text
+        assert row_text == f"{name} live {row.success_count}/{row.failure_count}", row_text
         assert row.success_count >= 6, row_text
-    assert parts[1] == "bus SDA high, SCL high, freed 0, stuck 0", heartbeat
+    # The PMSA003I's own part. The fake takes the Presto's 3.21 ms for each 32-byte read.
+    assert parts[1] == (
+        "PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 0, no answer 0, recovered 0, slowest read 3206 us"
+    ), heartbeat
+    assert parts[2] == "bus SDA high, SCL high, freed 0, stuck 0", heartbeat
     # The AS7343's read is the longest operation in the steady state, at one integration time for each six channels.
-    slowest_text, slowest_name = parts[2].split(" ms by ")
+    slowest_text, slowest_name = parts[3].split(" ms by ")
     assert slowest_name == "AS7343", heartbeat
     assert 100 < int(slowest_text[len("slowest run ") :]) < 250, heartbeat
-    assert parts[3].endswith(" bytes free"), heartbeat
-    assert int(parts[3].split(" ")[0]) > 0
+    assert parts[4].endswith(" bytes free"), heartbeat
+    assert int(parts[4].split(" ")[0]) > 0
 
 
 def test_the_heartbeat_repeats_every_interval_and_leaves_the_bus_out_without_a_guard():

@@ -9,6 +9,7 @@ Each sensor gets the read rate that its driver and its datasheet call for, not a
 | SCD-41    | 5 s, periodic  | `start_periodic()` makes one measurement every 5 s, and a read takes the latest.       |
 | LSM6DSOX  | 1 s            | The chip samples at 104 Hz by itself, so every read takes a fresh sample.              |
 | LIS3MDL   | 1 s            | At least SAMPLE_PERIOD_MS, so a sample is always waiting and `read()` never blocks.    |
+| PMSA003I  | 10 s           | A read can end in a NACK that holds SDA. Matches the check in the 2026-12-15 soak.     |
 | AS7343    | 2 s            | Each read blocks the loop for about 175 ms, so 2 s keeps that under a tenth of it.     |
 | DS3231    | 1 s, temp 64 s | The time shows seconds. The chip converts its temperature once every 64 s.             |
 | AS3935    | 250 ms         | An event waits about 1 s. Half POLL_INTERVAL_MS leaves room for another sensor's read. |
@@ -21,16 +22,21 @@ periodic measurement.
 The AS3935 row keeps a tally of the events that `poll()` returns, because `poll()` almost always returns None. It
 reads the storm distance every AS3935_DISTANCE_INTERVAL_MS, and from each lightning event as it arrives.
 
-The PMSA003I has no wrapper yet, so its row runs its sensor check instead and shows "no code yet".
+The PMSA003I refreshes its frame every 2.3 s in steady air, but room air changes over minutes, and each read of the
+sensor risks a NACK that leaves SDA held, as `miasma.sensors.pmsa003i` explains. Its row marks the readings "settling"
+for pmsa003i.WARM_UP_MS after it builds the sensor, because the data manual asks that long for the fan to spin up
+after the sensor wakes. A row builds its sensor at start-up and again after a failure, and a failure may be the sensor
+restarting. The PMSA003I's probe logs its own messages too, and adds a part of its own to the heartbeat.
 
-The text is ASCII only: "C" for degrees Celsius and "uT" for microtesla.
+The text is ASCII only: "C" for degrees Celsius, "uT" for microtesla, and "ug/m3" and "um" for the PMSA003I.
 """
 
 import time
 
 from micropython import const
 
-from miasma.live_readout import CheckRow, Probe, ReadoutRow, SensorRow
+from miasma.console import log
+from miasma.live_readout import Probe, ReadoutRow, SensorRow
 from miasma.multiplexer import (
     AS3935_CHANNEL,
     AS7343_CHANNEL,
@@ -42,8 +48,7 @@ from miasma.multiplexer import (
     SCD41_CHANNEL,
     Route,
 )
-from miasma.sensor_check import PMSA003I_ADDRESS, PMSA003I_NAME, BoardWithoutCodeCheck
-from miasma.sensors import as3935, as7343, bme690, ds3231, icp10125, lis3mdl, lsm6dsox, scd41
+from miasma.sensors import as3935, as7343, bme690, ds3231, icp10125, lis3mdl, lsm6dsox, pmsa003i, scd41
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -59,6 +64,7 @@ SCD41_NOT_READY_RETRY_MS = const(1000)
 SCD41_STALE_AFTER_MS = const(3 * SCD41_INTERVAL_MS)
 LSM6DSOX_INTERVAL_MS = const(1000)
 LIS3MDL_INTERVAL_MS = const(1000)
+PMSA003I_INTERVAL_MS = const(10_000)
 AS7343_INTERVAL_MS = const(2000)
 DS3231_INTERVAL_MS = const(1000)
 # const() takes only names that this module defines, so values built from another module's constants are plain.
@@ -110,6 +116,17 @@ def lsm6dsox_lines(reading: lsm6dsox.Lsm6dsoxReading) -> "list[str]":
 def lis3mdl_lines(reading: lis3mdl.Lis3mdlReading) -> "list[str]":
     field_x, field_y, field_z = reading.field_microtesla
     return [f"x {field_x:.1f} y {field_y:.1f} z {field_z:.1f} uT"]
+
+
+def pmsa003i_lines(reading: pmsa003i.Pmsa003iReading, settling_seconds_left: int) -> "list[str]":
+    """The PM figures for room air, then two particle counts, or how many seconds the readings have left to settle."""
+    pm_line = f"PM1 {reading.pm1_0_ug_per_m3}  PM2.5 {reading.pm2_5_ug_per_m3}  PM10 {reading.pm10_ug_per_m3} ug/m3"
+    if settling_seconds_left > 0:
+        return [pm_line, f"settling, {settling_seconds_left} s left"]
+    return [
+        pm_line,
+        f">0.3um {reading.particles_over_0_3um_per_100ml}  >2.5um {reading.particles_over_2_5um_per_100ml} /0.1L",
+    ]
 
 
 def _irradiance_text(irradiance_mw_per_m2: float) -> str:
@@ -219,6 +236,49 @@ class ReadingProbe(Probe):
         self.sensor = None
 
 
+class Pmsa003iProbe(Probe):
+    """The PMSA003I, read every PMSA003I_INTERVAL_MS, with its readings marked "settling" for pmsa003i.WARM_UP_MS after
+    each build. `report` gets the wrapper's failed attempts and the start and end of each settling time. Its
+    diagnostics last across builds, so the heartbeat's counts run from start-up."""
+
+    def __init__(self, report: "Callable[[str], object]" = log):
+        super().__init__(pmsa003i.SENSOR_NAME, PMSA003I_INTERVAL_MS, 2)
+        self.report = report
+        self.diagnostics = pmsa003i.Pmsa003iDiagnostics(report)
+        self.sensor: "pmsa003i.Pmsa003i | None" = None
+        self._settled_at_ms = None
+
+    def open(self, route: Route):
+        self.sensor = pmsa003i.Pmsa003i(route, self.diagnostics)
+        self._settled_at_ms = time.ticks_add(time.ticks_ms(), pmsa003i.WARM_UP_MS)
+        self.report(f"{self.name} on {route}: opened; readings settle for {pmsa003i.WARM_UP_MS // 1000} s")
+
+    def sample(self) -> "list[str] | None":
+        sensor = self.sensor
+        if sensor is None:
+            return None
+        reading = sensor.read()
+        return pmsa003i_lines(reading, self._settling_seconds_left(sensor))
+
+    def _settling_seconds_left(self, sensor: pmsa003i.Pmsa003i) -> int:
+        """Whole seconds, rounded up, until the readings have settled, or 0 once they have. Logs the moment they do."""
+        settled_at_ms = self._settled_at_ms
+        if settled_at_ms is None:
+            return 0
+        remaining_ms = time.ticks_diff(settled_at_ms, time.ticks_ms())
+        if remaining_ms > 0:
+            return (remaining_ms + 999) // 1000
+        self._settled_at_ms = None
+        self.report(f"{self.name} on {sensor.route}: settled")
+        return 0
+
+    def close(self):
+        self.sensor = None
+
+    def take_heartbeat_detail(self) -> "str | None":
+        return self.diagnostics.take_summary()
+
+
 class Scd41Probe(Probe):
     """The SCD-41 in periodic measurement, read when each measurement is ready."""
 
@@ -312,9 +372,11 @@ class As3935Probe(Probe):
         self.sensor = None
 
 
-def live_readout_rows(i2c: "I2CBus", multiplexer: "Multiplexer") -> "list[ReadoutRow]":
+def live_readout_rows(
+    i2c: "I2CBus", multiplexer: "Multiplexer", report: "Callable[[str], object]" = log
+) -> "list[ReadoutRow]":
     """Return the live readout's rows in screen order: each sensor behind the PCA9548, in channel order. Nothing
-    touches the bus until a row runs."""
+    touches the bus until a row runs. The PMSA003I's probe sends its own messages to `report`."""
 
     def channel(channel_number: int) -> Route:
         return Route(i2c, multiplexer, channel_number)
@@ -357,7 +419,7 @@ def live_readout_rows(i2c: "I2CBus", multiplexer: "Multiplexer") -> "list[Readou
             ),
             channel(IMU_CHANNEL),
         ),
-        CheckRow(BoardWithoutCodeCheck(PMSA003I_NAME, channel(PMSA003I_CHANNEL), PMSA003I_ADDRESS)),
+        SensorRow(Pmsa003iProbe(report), channel(PMSA003I_CHANNEL)),
         SensorRow(
             ReadingProbe(
                 as7343.SENSOR_NAME, AS7343_INTERVAL_MS, 5, as7343.As7343, lambda sensor: as7343_lines(sensor.read())

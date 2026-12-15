@@ -9,6 +9,7 @@ from miasma.readout_probes import (
     BME690_INTERVAL_MS,
     DS3231_TEMPERATURE_INTERVAL_MS,
     LIS3MDL_INTERVAL_MS,
+    PMSA003I_INTERVAL_MS,
     SCD41_INTERVAL_MS,
     SCD41_STALE_AFTER_MS,
     As3935Tally,
@@ -19,6 +20,7 @@ from miasma.readout_probes import (
     icp10125_lines,
     lis3mdl_lines,
     lsm6dsox_lines,
+    pmsa003i_lines,
     scd41_lines,
 )
 from miasma.sensors.as3935 import (
@@ -34,6 +36,7 @@ from miasma.sensors.ds3231 import TEMPERATURE_CONVERSION_INTERVAL_S
 from miasma.sensors.icp10125 import Icp10125Reading
 from miasma.sensors.lis3mdl import SAMPLE_PERIOD_MS, Lis3mdlReading
 from miasma.sensors.lsm6dsox import Lsm6dsoxReading
+from miasma.sensors.pmsa003i import Pmsa003iReading
 from miasma.sensors.scd41 import Scd41Reading
 
 # The AS7343's spectral channels, as its auto-SMUX reads them into the data registers.
@@ -67,6 +70,22 @@ def test_the_lsm6dsox_lines_show_acceleration_rotation_and_the_chip_temperature(
 
 def test_the_lis3mdl_line_shows_the_field_on_each_axis_in_microtesla():
     assert lis3mdl_lines(Lis3mdlReading((12.3, -4.5, -40.1))) == ["x 12.3 y -4.5 z -40.1 uT"]
+
+
+# PM CF=1 12, 275, 330; PM atmospheric 10, 260, 310; particles 4321, 1234, 345, 67, 8, 1; version 0x97.
+PMSA003I_READING = Pmsa003iReading((12, 275, 330, 10, 260, 310, 4321, 1234, 345, 67, 8, 1, 0x9700))
+
+
+def test_the_pmsa003i_lines_show_the_atmospheric_pm_figures_then_two_particle_counts():
+    assert pmsa003i_lines(PMSA003I_READING, 0) == [
+        "PM1 10  PM2.5 260  PM10 310 ug/m3",
+        ">0.3um 4321  >2.5um 67 /0.1L",
+    ]
+
+
+def test_the_pmsa003i_says_how_long_its_readings_have_left_to_settle():
+    assert pmsa003i_lines(PMSA003I_READING, 30) == ["PM1 10  PM2.5 260  PM10 310 ug/m3", "settling, 30 s left"]
+    assert pmsa003i_lines(PMSA003I_READING, 1)[1] == "settling, 1 s left"
 
 
 def as7343_reading(irradiance_by_channel: "dict[str, float]") -> As7343Reading:
@@ -164,6 +183,12 @@ def test_the_scd41_is_read_at_its_periodic_rate_and_goes_stale_after_three_misse
 
 def test_the_bme690_heats_its_gas_plate_no_more_often_than_bosch_low_power_mode():
     assert BME690_INTERVAL_MS >= 3000
+
+
+def test_the_pmsa003i_is_read_no_more_often_than_the_check_that_ran_in_the_first_soak():
+    # The sensor refreshes its frame every 2.3 s, but every read risks a NACK that leaves SDA held, and room air
+    # changes over minutes. 10 s matches the one-byte check of 2026-12-15, so the next soak compares with that one.
+    assert PMSA003I_INTERVAL_MS == 10_000
 
 
 def test_the_ds3231_temperature_is_read_once_per_conversion():
