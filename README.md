@@ -690,7 +690,7 @@ The field is along the chip's axes, and it includes the offsets that the board a
 
 ## The application
 
-`src/main.py` calls `miasma.app.run()`, which first shows the splash screen, `images/splash.png`, for 10 seconds or until someone touches the screen. The sensor check screen follows and shows whether each module answers. It holds for 10 seconds after its last check finishes, or until someone touches the screen. Last comes the live readout over the wallpaper, `images/bg.png`. It shows the latest reading from every sensor and runs until the power goes off. It stands in for the real monitor.
+`src/main.py` counts the boot, as "Boot count" below explains, then calls `miasma.app.run()`, which first shows the splash screen, `images/splash.png`, for 10 seconds or until someone touches the screen. The sensor check screen follows and shows whether each module answers. It holds for 10 seconds after its last check finishes, or until someone touches the screen. Last comes the live readout over the wallpaper, `images/bg.png`. It shows the latest reading from every sensor and runs until the power goes off. It stands in for the real monitor.
 
 A touch ends a screen only when it is a new press. A finger still on the glass from the screen before must lift first, so one touch skips one screen, and a finger left on the glass only lets the wait run out. A press counts only after the panel has read untouched for half a second, `RELEASE_SETTLE_MS`. When the touch controller fails to answer, the firmware's driver reports no touch for about 420 ms, and the half second covers that gap under a resting finger. A tap in a screen's first half second therefore does not count.
 
@@ -787,6 +787,21 @@ At that rate, a disturber often lands between a strike and the next poll. Nobody
 | `RETRY_INTERVAL_MS`, `LONGEST_IDLE_MS`                                        | constants | `10_000`, the wait before a failed row builds its sensor again, and `1000`, the longest the loop sleeps at once                                   |
 | `show_live_readout(presto, png, readout, wait_for_release, duration_ms=None)` | function  | In `miasma.live_readout_screen`. Draws the screen and keeps it up to date. Runs forever unless `duration_ms` is given, as for a screenshot.       |
 
+### Boot count
+
+Every boot from flash adds one to a count in `/RESTARTS.txt` on the Presto's flash before the splash screen appears. A brownout, a dip in the supply voltage, resets the RP2350, so it shows up as an extra boot, even when nobody saw the screen go blank. Note the count before a soak test and compare it afterwards. `just restarts` prints it. Reading the file stops Miasma, so the recipe then resets the Presto, and that reset counts one more boot.
+
+Power-on, `just reset`, `just deploy`, and a soft reset at the REPL each add one too. Under `just run`, `main.py` runs from the `/remote` mount, and `just run` writes nothing to flash, so those runs are not counted. Each boot reports its count on the serial console.
+
+The new count goes to `/RESTARTS.txt.new` first, and a rename then puts that file in place of the old one. The flash holds a littlefs file system, whose rename replaces a file in one step, so a power cut during the write leaves the previous count. A file that holds anything but a whole number stays as it is. Miasma reports the problem on the serial console and starts anyway, because the count must never stop it from starting.
+
+| Name                                                                   | Kind      | Meaning                                                                                                                                                   |
+| ---------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `count_boot(path=RESTARTS_PATH, working_directory=None, report=print)` | function  | Counts this boot when the working directory is `FLASH_ROOT`, and reports the result. Returns the new count, or None if nothing was counted. Never raises. |
+| `count_restart(path=RESTARTS_PATH)`                                    | function  | Adds one to the count in `path` and returns it. Raises ValueError for a bad file and OSError when the file system fails.                                  |
+| `read_restart_count(path)`                                             | function  | Returns the saved count, or 0 when the file does not exist                                                                                                |
+| `RESTARTS_PATH`, `FLASH_ROOT`, `TEMPORARY_SUFFIX`                      | constants | `/RESTARTS.txt`, `/`, and `.new`                                                                                                                          |
+
 ## Project layout
 
 ```plaintext
@@ -801,6 +816,7 @@ At that rate, a disturber often lands between a strike and the next poll. Nobody
 │   │   ├── live_readout_screen.py  # draws the live readout, the main screen
 │   │   ├── multiplexer.py     # the PCA9548, the channel map, and routes to each board
 │   │   ├── readout_probes.py  # what each live readout row reads, how often, and its text
+│   │   ├── restarts.py        # counts each boot from flash in /RESTARTS.txt
 │   │   ├── screen.py          # what every screen shares: PNG drawing, touch waits, font, colours
 │   │   ├── sensor_check.py    # the start-up check of each module (see The application)
 │   │   ├── sensor_check_screen.py  # draws the sensor check screen
@@ -858,6 +874,7 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 | `just backup`        | Copies the whole device file system, then compresses it with zstd and encrypts it with age into `backups/` | no               |
 | `just deploy`        | Copies `src/` to the device root, then resets the device, without asking first                             | **yes**          |
 | `just reset`         | Hard-resets the device, which runs `boot.py` then `main.py`                                                | no               |
+| `just restarts`      | Prints the boot count in `/RESTARTS.txt`, then resets the device, which counts one more boot               | no               |
 | `just mip <package>` | Installs a micropython-lib or GitHub package into `/lib`                                                   | **yes**          |
 
 `just run` is the normal edit-and-test loop. The Presto reads files from your computer over USB, so it always runs the code in your editor, and the flash never wears.

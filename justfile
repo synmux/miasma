@@ -164,6 +164,20 @@ deploy:
 reset:
     {{ mpremote }} reset
 
+# Print the boot count in the Presto's RESTARTS.txt, then reset it so Miasma runs again. That reset counts one more boot.
+restarts:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    # Reading the file stops main.py, so reset even when the read failed, then report the first failure.
+    read_status=0
+    {{ mpremote }} fs cat :RESTARTS.txt || read_status=$?
+    reset_status=0
+    {{ mpremote }} reset || reset_status=$?
+    if [ "$read_status" -ne 0 ]; then
+        exit "$read_status"
+    fi
+    exit "$reset_status"
+
 # Install a micropython-lib or GitHub package into the Presto's /lib (writes to flash)
 mip package:
     {{ mpremote }} mip install {{ package }}
