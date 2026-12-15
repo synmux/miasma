@@ -4100,3 +4100,269 @@
 2026-12-15 22:21:46.092 Miasma [   5406.513] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
 2026-12-15 22:21:46.092 Miasma [   5406.524] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
 2026-12-15 22:21:47.096 Miasma [   5407.566] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:21:50.107 Miasma [   5410.566] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:21:51.110 Miasma [   5411.513] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:21:51.110 Miasma [   5411.524] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:21:53.117 Miasma [   5413.567] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:21:56.129 Miasma [   5416.513] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:21:56.129 Miasma [   5416.524] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:21:56.129 Miasma [   5416.567] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:21:59.139 Miasma [   5419.568] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:01.144 Miasma [   5421.513] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:01.144 Miasma [   5421.524] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:02.147 Miasma [   5422.569] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:05.158 Miasma [   5425.569] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:06.162 Miasma [   5426.514] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:06.163 Miasma [   5426.524] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:07.166 Miasma [   5427.683] live readout: heartbeat: ICP-10125 live 5396/0, BME690 live 1799/0, SCD-41 live 1079/0, LSM6DSOX live 5395/0, LIS3MDL live 5395/0, PMSA003I live 539/1, AS7343 live 2698/0, DS3231 live 5395/0, AS3935 live 20975/0; PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 6, no answer 5, recovered 11, slowest read 6339 us; bus SDA high, SCL high, freed 5, stuck 0; slowest run 188 ms by AS7343; 3175376 bytes free
+2026-12-15 22:22:08.168 Miasma [   5428.570] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:11.175 Miasma [   5431.513] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:11.175 Miasma [   5431.524] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:11.175 Miasma [   5431.570] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:14.184 Miasma [   5434.570] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:16.193 Miasma [   5436.522] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:16.193 Miasma [   5436.532] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:17.196 Miasma [   5437.571] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:20.208 Miasma [   5440.572] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:21.212 Miasma [   5441.521] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:21.212 Miasma [   5441.532] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:23.219 Miasma [   5443.573] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:26.226 Miasma [   5446.526] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:26.226 Miasma [   5446.536] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:26.227 Miasma [   5446.574] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:29.241 Miasma [   5449.574] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:31.251 Miasma [   5451.525] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:31.251 Miasma [   5451.536] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:32.255 Miasma [   5452.575] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:35.268 Miasma [   5455.575] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:36.273 Miasma [   5456.527] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:36.273 Miasma [   5456.538] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:38.277 Miasma [   5458.575] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:41.289 Miasma [   5461.528] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:41.289 Miasma [   5461.539] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:41.289 Miasma [   5461.583] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:44.296 Miasma [   5464.583] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:46.301 Miasma [   5466.529] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:46.301 Miasma [   5466.540] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:47.303 Miasma [   5467.586] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:50.308 Miasma [   5470.586] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:51.311 Miasma [   5471.529] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:51.311 Miasma [   5471.539] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:53.312 Miasma [   5473.586] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:56.323 Miasma [   5476.542] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:22:56.323 Miasma [   5476.551] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:22:56.323 Miasma [   5476.590] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:22:59.333 Miasma [   5479.594] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:01.339 Miasma [   5481.541] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:01.339 Miasma [   5481.551] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:02.344 Miasma [   5482.596] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:05.350 Miasma [   5485.602] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:06.354 Miasma [   5486.554] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:06.354 Miasma [   5486.564] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:07.359 Miasma [   5487.684] live readout: heartbeat: ICP-10125 live 5456/0, BME690 live 1819/0, SCD-41 live 1091/0, LSM6DSOX live 5455/0, LIS3MDL live 5455/0, PMSA003I live 545/1, AS7343 live 2728/0, DS3231 live 5455/0, AS3935 live 21214/0; PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 6, no answer 5, recovered 11, slowest read 6338 us; bus SDA high, SCL high, freed 5, stuck 0; slowest run 187 ms by AS7343; 2622320 bytes free
+2026-12-15 22:23:08.363 Miasma [   5488.601] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:11.374 Miasma [   5491.568] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:11.374 Miasma [   5491.578] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:11.374 Miasma [   5491.601] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:14.386 Miasma [   5494.601] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:15.386 Miasma [   5496.567] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:15.387 Miasma [   5496.578] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:17.395 Miasma [   5497.602] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:20.407 Miasma [   5500.602] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:20.407 Miasma [   5501.568] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:20.407 Miasma [   5501.579] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:22.413 Miasma [   5503.603] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:25.421 Miasma [   5506.580] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:25.421 Miasma [   5506.591] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:25.421 Miasma [   5506.611] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:28.427 Miasma [   5509.612] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:30.436 Miasma [   5511.582] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:30.436 Miasma [   5511.593] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:31.438 Miasma [   5512.612] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:34.448 Miasma [   5515.613] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:35.448 Miasma [   5516.588] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:35.448 Miasma [   5516.598] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:37.452 Miasma [   5518.613] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:40.465 Miasma [   5521.591] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:40.465 Miasma [   5521.601] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:40.465 Miasma [   5521.621] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:43.478 Miasma [   5524.620] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:45.487 Miasma [   5526.596] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:45.487 Miasma [   5526.607] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:46.491 Miasma [   5527.621] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:49.506 Miasma [   5530.621] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:50.507 Miasma [   5531.597] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:50.507 Miasma [   5531.607] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:52.515 Miasma [   5533.622] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:55.522 Miasma [   5536.601] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:23:55.522 Miasma [   5536.612] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:23:55.522 Miasma [   5536.631] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:23:58.535 Miasma [   5539.632] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:00.538 Miasma [   5541.602] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:00.538 Miasma [   5541.612] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:01.542 Miasma [   5542.632] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:04.550 Miasma [   5545.633] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:05.556 Miasma [   5546.604] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:05.556 Miasma [   5546.613] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:06.559 Miasma [   5547.685] live readout: heartbeat: ICP-10125 live 5516/0, BME690 live 1839/0, SCD-41 live 1103/0, LSM6DSOX live 5515/0, LIS3MDL live 5515/0, PMSA003I live 551/1, AS7343 live 2758/0, DS3231 live 5515/0, AS3935 live 21453/0; PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 6, no answer 5, recovered 11, slowest read 6341 us; bus SDA high, SCL high, freed 5, stuck 0; slowest run 188 ms by AS7343; 2063744 bytes free
+2026-12-15 22:24:07.560 Miasma [   5548.633] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:10.569 Miasma [   5551.603] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:10.569 Miasma [   5551.614] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:10.569 Miasma [   5551.634] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:13.581 Miasma [   5554.634] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:15.589 Miasma [   5556.604] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:15.589 Miasma [   5556.614] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:16.594 Miasma [   5557.634] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:19.605 Miasma [   5560.634] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:20.610 Miasma [   5561.604] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:20.610 Miasma [   5561.614] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:22.619 Miasma [   5563.635] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:25.634 Miasma [   5566.604] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:25.634 Miasma [   5566.615] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:25.634 Miasma [   5566.636] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:28.646 Miasma [   5569.637] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:30.652 Miasma [   5571.605] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:30.653 Miasma [   5571.616] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:31.654 Miasma [   5572.637] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:34.665 Miasma [   5575.638] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:35.671 Miasma [   5576.605] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:35.671 Miasma [   5576.616] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:37.681 Miasma [   5578.638] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:40.692 Miasma [   5581.606] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:40.692 Miasma [   5581.617] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:40.692 Miasma [   5581.639] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:43.804 Miasma [   5584.639] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:45.814 Miasma [   5586.607] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:45.814 Miasma [   5586.618] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:46.819 Miasma [   5587.640] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:49.827 Miasma [   5590.640] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:50.832 Miasma [   5591.608] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:50.832 Miasma [   5591.618] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:52.835 Miasma [   5593.640] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:55.843 Miasma [   5596.609] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:24:55.843 Miasma [   5596.619] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:24:55.843 Miasma [   5596.642] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:24:58.855 Miasma [   5599.642] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:00.864 Miasma [   5601.609] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:00.864 Miasma [   5601.618] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:01.870 Miasma [   5602.643] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:04.881 Miasma [   5605.644] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:05.885 Miasma [   5606.608] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:05.886 Miasma [   5606.619] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:06.890 Miasma [   5607.685] live readout: heartbeat: ICP-10125 live 5576/0, BME690 live 1859/0, SCD-41 live 1115/0, LSM6DSOX live 5575/0, LIS3MDL live 5575/0, PMSA003I live 557/1, AS7343 live 2788/0, DS3231 live 5575/0, AS3935 live 21691/0; PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 6, no answer 5, recovered 11, slowest read 6338 us; bus SDA high, SCL high, freed 5, stuck 0; slowest run 188 ms by AS7343; 1521936 bytes free
+2026-12-15 22:25:07.893 Miasma [   5608.644] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:10.904 Miasma [   5611.609] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:10.904 Miasma [   5611.619] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:10.904 Miasma [   5611.644] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:13.918 Miasma [   5614.645] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:15.922 Miasma [   5616.609] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:15.922 Miasma [   5616.619] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:16.925 Miasma [   5617.646] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:19.929 Miasma [   5620.646] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:20.932 Miasma [   5621.610] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:20.932 Miasma [   5621.621] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:22.939 Miasma [   5623.646] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:25.951 Miasma [   5626.610] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:25.952 Miasma [   5626.621] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:25.952 Miasma [   5626.646] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:28.968 Miasma [   5629.647] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:30.978 Miasma [   5631.611] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:30.978 Miasma [   5631.622] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:31.985 Miasma [   5632.648] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:34.994 Miasma [   5635.649] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:35.997 Miasma [   5636.611] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:35.997 Miasma [   5636.621] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:38.005 Miasma [   5638.649] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:41.020 Miasma [   5641.612] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:41.020 Miasma [   5641.623] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:41.020 Miasma [   5641.650] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:44.036 Miasma [   5644.649] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:46.051 Miasma [   5646.615] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:46.051 Miasma [   5646.624] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:47.054 Miasma [   5647.649] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:50.066 Miasma [   5650.649] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:51.071 Miasma [   5651.615] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:51.071 Miasma [   5651.626] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:53.077 Miasma [   5653.650] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:56.091 Miasma [   5656.615] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:25:56.091 Miasma [   5656.626] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:25:56.091 Miasma [   5656.650] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:25:59.103 Miasma [   5659.650] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:01.113 Miasma [   5661.616] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:01.114 Miasma [   5661.626] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:02.114 Miasma [   5662.650] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:05.121 Miasma [   5665.651] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:06.124 Miasma [   5666.616] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:06.124 Miasma [   5666.627] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:07.125 Miasma [   5667.686] live readout: heartbeat: ICP-10125 live 5636/0, BME690 live 1879/0, SCD-41 live 1127/0, LSM6DSOX live 5635/0, LIS3MDL live 5635/0, PMSA003I live 563/1, AS7343 live 2818/0, DS3231 live 5635/0, AS3935 live 21929/0; PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 6, no answer 5, recovered 11, slowest read 6337 us; bus SDA high, SCL high, freed 5, stuck 0; slowest run 188 ms by AS7343; 978320 bytes free
+2026-12-15 22:26:08.130 Miasma [   5668.651] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:11.145 Miasma [   5671.617] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:11.145 Miasma [   5671.628] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:11.145 Miasma [   5671.652] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:14.155 Miasma [   5674.652] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:16.161 Miasma [   5676.617] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:16.161 Miasma [   5676.628] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:17.163 Miasma [   5677.653] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:20.177 Miasma [   5680.653] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:21.178 Miasma [   5681.618] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:21.178 Miasma [   5681.628] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:23.181 Miasma [   5683.653] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:26.191 Miasma [   5686.619] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:26.191 Miasma [   5686.629] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:26.191 Miasma [   5686.654] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:29.200 Miasma [   5689.655] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:31.210 Miasma [   5691.618] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:31.210 Miasma [   5691.628] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:32.214 Miasma [   5692.655] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:35.226 Miasma [   5695.656] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:36.228 Miasma [   5696.618] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:36.228 Miasma [   5696.629] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:38.236 Miasma [   5698.656] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:41.247 Miasma [   5701.619] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:41.247 Miasma [   5701.630] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:41.247 Miasma [   5701.656] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:44.255 Miasma [   5704.656] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:46.258 Miasma [   5706.620] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:46.258 Miasma [   5706.631] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:47.263 Miasma [   5707.656] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:50.273 Miasma [   5710.656] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:51.277 Miasma [   5711.621] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:51.277 Miasma [   5711.631] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:53.283 Miasma [   5713.657] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:56.293 Miasma [   5716.621] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:26:56.293 Miasma [   5716.631] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:26:56.293 Miasma [   5716.657] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:26:59.299 Miasma [   5719.658] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:01.303 Miasma [   5721.622] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:27:01.303 Miasma [   5721.632] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:27:01.304 Miasma [   5721.876] PMSA003I on multiplexer channel 4: attempt 1 of 3 failed: torn frame 424d001c000000000000000000000000003800370000000000000000970001ff
+2026-12-15 22:27:01.304 Miasma [   5721.917] PMSA003I on multiplexer channel 4: good frame on attempt 2 of 3
+2026-12-15 22:27:02.308 Miasma [   5722.659] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:05.319 Miasma [   5725.660] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:06.324 Miasma [   5726.622] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:27:06.324 Miasma [   5726.632] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:27:07.327 Miasma [   5727.687] live readout: heartbeat: ICP-10125 live 5696/0, BME690 live 1899/0, SCD-41 live 1139/0, LSM6DSOX live 5695/0, LIS3MDL live 5695/0, PMSA003I live 569/1, AS7343 live 2848/0, DS3231 live 5695/0, AS3935 live 22167/0; PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 7, no answer 5, recovered 12, slowest read 6336 us; bus SDA high, SCL high, freed 5, stuck 0; slowest run 188 ms by AS7343; 444448 bytes free
+2026-12-15 22:27:08.328 Miasma [   5728.660] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:11.341 Miasma [   5731.623] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:27:11.341 Miasma [   5731.634] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:27:11.341 Miasma [   5731.661] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:14.351 Miasma [   5734.662] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:16.361 Miasma [   5736.623] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:27:16.361 Miasma [   5736.634] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:27:17.363 Miasma [   5737.662] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:20.373 Miasma [   5740.662] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:21.376 Miasma [   5741.624] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:27:21.376 Miasma [   5741.635] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:27:23.386 Miasma [   5743.663] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:26.391 Miasma [   5746.624] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:27:26.391 Miasma [   5746.635] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:27:26.391 Miasma [   5746.663] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:29.397 Miasma [   5749.664] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:31.403 Miasma [   5751.625] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:27:31.403 Miasma [   5751.635] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:27:32.407 Miasma [   5752.664] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:35.416 Miasma [   5755.665] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:36.420 Miasma [   5756.624] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-15 22:27:36.420 Miasma [   5756.635] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-15 22:27:38.426 Miasma [   5758.665] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-15 22:27:40.041 logger stopped by Ctrl-C
