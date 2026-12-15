@@ -211,7 +211,8 @@ class Scd41:
         self._single_shot_started_ms = None
 
     def wake(self):
-        """Wake the sensor from `sleep()`, then check that it answers. Blocks for about 31 ms.
+        """Wake the sensor from `sleep()`, then check that it answers. Blocks for about 31 ms, or about 41 ms on a
+        guarded route, whose guard waits 5 ms after announcing each of its two calls.
 
         Raises SensorReadError if the sensor does not answer. The next single shot is discarded, as `ready()`
         describes. Send the settings again afterwards, as the module notes explain.

@@ -11,7 +11,7 @@ The frame checks and the order of the words are Adafruit's. The rest changed:
 - Adafruit's constructor tries five times, a second apart, to find the sensor. Those tries take seconds, and the live
   readout polls the AS3935 every 250 ms, so the wrapper makes ATTEMPTS attempts, ATTEMPT_GAP_MS apart.
 - Adafruit's `read()` raises on the first bad frame. The development Presto's sensor tore 1 read in 40 when read every
-  250 ms, so the wrapper reads again, as the paragraph after this list says.
+  250 ms, so the wrapper reads again, as the paragraph after the next list says.
 - Adafruit's dictionary keys "pm10 standard" and "pm10 env" mean PM1.0. The reading here names each field in full.
 - Adafruit ignores the last data word, the sensor's version and error code. The wrapper decodes them and logs them.
 - Adafruit can pulse a reset pin. The board's RESET and SET pins are not wired, so the wrapper cannot reset the sensor

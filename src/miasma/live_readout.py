@@ -13,9 +13,10 @@ A row moves through four states:
   labels, and `message` holds the reason for the serial console.
 
 A row that fails drops its sensor and builds it again RETRY_INTERVAL_MS later. That covers a board that was missing at
-start-up and is plugged in later, a board that drops off the bus and comes back, and a chip that lost its settings in
-a power cut. Building the wrapper again repeats the first build, which resets the chip, sends its configuration, or
-both, depending on the chip. A missing driver is not retried, because the driver cannot appear without a restart.
+start-up and is plugged in later, a board that drops off the bus and comes back, and a chip that lost its settings in a
+power cut. Building the wrapper again repeats the first build. Most builds reset the chip, send its configuration, or
+both, but the AS7343's only stops the chip, and the DS3231's and the PMSA003I's only check that the board answers. A
+missing driver is not retried, because the driver cannot appear without a restart.
 
 Each row runs when it falls due. A run is one blocking operation at most, so `LiveReadout` picks the next row after
 every run. Urgent rows go first, which keeps the AS3935's polls within one blocking read of their due time. Among the
@@ -140,8 +141,9 @@ class ReadoutRow:
         self.needs_drawing = False
 
     def take_announcement(self) -> "str | None":
-        """Return what changed for the serial console, once, or None. A row announces a failure once for as long as
-        its outcome and its reason stay the same, however often it retries, and announces when readings start again."""
+        """Return what changed for the serial console, once, or None. A row announces a failure once for as long as it
+        stays failed with the same outcome and reason. A retry whose build succeeds ends that, so a sensor that builds
+        and then fails the same way again announces at every retry. A row also announces when readings start again."""
         announcement = self._announcement
         self._announcement = None
         return announcement
