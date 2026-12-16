@@ -33,4 +33,4 @@ Yeah, just display `--`.
 
 I want you to design the whole thing, and that's why you're operating in goal mode - I'm aware this is a large-scope task. I'm sure we'll have to refine it, but let's at least have something to get started with.
 
-Finally, and **IMPORTANT**: if you are unsure about anything or need to make sure that a decision is solid, _use the reasoning tools_.
+Finally, and **IMPORTANT**: if you are unsure about anything or need to make sure that a decision is solid, _use the reasoning tools_. They're best invoked in a Fable subagent so that the most capable model interacts with them and returns the result.
