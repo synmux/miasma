@@ -5,7 +5,7 @@
 
 ## UX design
 
-You're running in a cloud session, so you won't have access to the Presto. That's fine. If you need to add notes for a local instance to try later to validate claims, create a file CLOUD.md and commit it with details - I'll make sure they get tested by a local instance _with_ a Presto attached.
+You're running in a cloud session, so you won't have access to the Presto. That's fine. If you need to add notes for a local instance to try later to validate claims, create a file CLOUD.md and commit it with details - I'll make sure they get tested by a local instance _with_ a Presto attached. Just make best efforts without device validation and we can come back to any bugs later, or git revert and do the whole job again locally and I'll figure out another way of getting the design system to you.
 
 The reason you're in a cloud session is so that you have access to the `miasma` design system, managed by Claude and with artifacts in `frontend/`.
 
