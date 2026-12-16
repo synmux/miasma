@@ -330,6 +330,26 @@ def test_a_multiplexer_plugged_in_later_is_found():
     assert fake_multiplexer.channel_mask == 0b0100_0000
 
 
+def test_a_wire_left_low_where_no_multiplexer_answered_before_is_raised_not_taken_for_a_missing_multiplexer():
+    # An EIO with both wires high means nothing answered. One that leaves a wire low means a board holds the bus, and
+    # returning as if the multiplexer were only missing would let a driver start a transfer on it.
+    lines = BusLines()
+    lines.connect()
+    bus = FakeI2C(lines=lines)
+    guard = BusGuard(report=lambda message: None)
+    multiplexer = Multiplexer(bus, guard=guard)
+    assert not multiplexer.present
+    bus.devices.append(
+        CollidingReadBackMultiplexer(lines, lambda: BoardStuckSending([0, 0]), 0b0001_0000, collisions=2)
+    )
+    error = expect_error(MultiplexerError, lambda: multiplexer.select(4))
+    assert isinstance(error, MultiplexerError)
+    assert error.errno == EIO
+    assert multiplexer.probe_error is error
+    assert not multiplexer.present
+    assert not lines.idle()
+
+
 def test_a_timeout_where_no_multiplexer_answered_before_is_raised_not_taken_for_a_missing_multiplexer():
     # A timeout means a stuck bus. Returning as if the multiplexer were only missing would let a driver that has no
     # timeout start a transfer on it.

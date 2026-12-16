@@ -36,9 +36,9 @@ later that day, a whole read takes 6.3 ms, and three failed attempts take about 
 readout allows a read.
 
 The overnight soak test of 2026-12-16 read the sensor every 10 s for 11 hours at 50 kHz. It tore 1 attempt in 66 and
-NACKed 1 in 117, so the slower clock gave no gain, and 19 of the 35 NACKs left SDA held. Every read that met one got a
-good frame on its second or third attempt. The 4 reads that failed did so in the multiplexer's read-back, which now
-tries again.
+NACKed 1 in 117, so the slower clock gave no gain, and 19 of the 35 NACKs left SDA held. All but one of the reads
+that met a failure got a good frame on a second or third attempt. The 4 reads that failed, that one included, did so in
+the multiplexer's read-back, which now tries again.
 
 The torn bytes show why the clock speed does not matter. The sensor sends a byte's later bits early, as if it had
 counted SCL edges that the Presto never sent. It then reaches its acknowledge bit early, sees none, and lets go of

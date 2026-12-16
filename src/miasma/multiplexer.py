@@ -126,9 +126,9 @@ class Multiplexer:
         """Open `channel` and close every other one.
 
         Raises ValueError for a channel outside 0 to 7. Raises OSError if a board holds the bus, if a multiplexer
-        that answered before stops answering or fails to switch, or if the transfer times out. Returns without
-        opening anything while no multiplexer answers at all, so that a board wired straight to the Presto's Qw/ST port
-        can still be reached.
+        that answered before stops answering or fails to switch, or if the transfer times out or fails and leaves a
+        wire low. Returns without opening anything while no multiplexer answers at all, so that a board wired straight
+        to the Presto's Qw/ST port can still be reached.
         """
         if not 0 <= channel < CHANNEL_COUNT:
             raise ValueError(f"the PCA9548 has channels 0 to {CHANNEL_COUNT - 1}, not {channel}")
@@ -139,9 +139,14 @@ class Multiplexer:
             self._set_mask(1 << channel)
         except OSError as error:
             self.probe_error = error
-            # A stuck bus and a timeout both say the bus itself is in trouble, and no driver may start a transfer on
-            # such a bus. Any other failure means the multiplexer is still missing.
-            if not isinstance(error, MultiplexerError) or error.errno == errno.ETIMEDOUT:
+            # A stuck bus, a timeout, and a failure that leaves a wire low all say the bus itself is in trouble, and no
+            # driver may start a transfer on such a bus. Any other failure means the multiplexer is still missing.
+            guard = self.guard
+            if (
+                not isinstance(error, MultiplexerError)
+                or error.errno == errno.ETIMEDOUT
+                or (guard is not None and not guard.idle())
+            ):
                 raise
             return
         self.present = True
