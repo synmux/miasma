@@ -27,7 +27,7 @@ One quantity over the last hour or the last 24 hours, as one bar per sample, the
 ## Draw it on the Presto
 
 ```python
-from miasma_theme import BODY_SCALE, STROKE_THIN
+from miasma.theme import BODY_SCALE, STROKE_THIN
 
 
 def draw_history_chart(display, pens, x, y, width, height, quantity, samples, minimum, maximum, gridlines=()):

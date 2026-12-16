@@ -2,13 +2,13 @@
 
 The room's light on Home: its colour temperature in kelvin, drawn in the light's own colour on a well that stays dark in both themes. Touching the tile opens the Light screen.
 
-**Status:** proposal; not in `src/` yet. A colour temperature needs a matrix from the AS7343's bands to CIE XYZ, the colour space of the International Commission on Illumination, and Miasma has not chosen one, so `miasma_light.chromaticity()` takes the matrix as an argument. The other states need nothing the wrapper lacks.
+**Status:** proposal; not in `src/` yet. A colour temperature needs a matrix from the AS7343's bands to CIE XYZ, the colour space of the International Commission on Illumination, and Miasma has not chosen one, so `miasma.light.chromaticity()` takes the matrix as an argument. The other states need nothing the wrapper lacks.
 
 ## Provide
 
 - `state`: `reading`, `dark`, `bright`, `coloured` or `missing`.
-- `kelvin`: the correlated colour temperature, for `reading`, from `miasma_light.cct_and_duv()`.
-- `colour` (optional): the light's own colour as `(r, g, b)`, for `coloured`, from `miasma_light.xy_to_rgb()`.
+- `kelvin`: the correlated colour temperature, for `reading`, from `miasma.light.cct_and_duv()`.
+- `colour` (optional): the light's own colour as `(r, g, b)`, for `coloured`, from `miasma.light.xy_to_rgb()`.
 
 Settle the state in this order. With no sensor, it is `missing`. A saturated reading is `bright`, and `is_dark()` makes it `dark`. If the light has no temperature, or its Duv is further from zero than `COLOURED_LIGHT_DUV` (0.05), it is `coloured`. Anything else is `reading`.
 
@@ -28,9 +28,9 @@ Settle the state in this order. With no sensor, it is `missing`. A saturated rea
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon, rounded_rectangle
-from miasma_light import cct_colour, describe_cct, format_cct
-from miasma_theme import BODY_SCALE, NUMERAL_SCALE, RADIUS_MD
+from miasma.draw import draw_icon, rounded_rectangle
+from miasma.light import cct_colour, describe_cct, format_cct
+from miasma.theme import BODY_SCALE, NUMERAL_SCALE, RADIUS_MD
 
 STATE_WORDS = {"dark": "dark", "bright": "bright", "coloured": "coloured", "missing": ""}
 

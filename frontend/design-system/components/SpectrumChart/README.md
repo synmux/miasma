@@ -26,9 +26,9 @@ The light, band by band: a bar for each of the AS7343's twelve bands, each in th
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon
-from miasma_light import BANDS, BLUE_CHANNELS, spectral_density
-from miasma_theme import BODY_SCALE, PROSE_FONT, PROSE_SCALE
+from miasma.draw import draw_icon
+from miasma.light import BANDS, BLUE_CHANNELS, spectral_density
+from miasma.theme import BODY_SCALE, PROSE_FONT, PROSE_SCALE
 
 BAR_WIDTH = 24
 BAR_GAP = 8

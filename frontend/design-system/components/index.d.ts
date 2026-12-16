@@ -6,7 +6,7 @@
 /** An RGB565-quantised colour, [red, green, blue], as display.create_pen() returns on the Presto. */
 export type Pen = [number, number, number];
 
-/** One pen per colour token, named with underscores for hyphens, as miasma_theme.Pens names them. */
+/** One pen per colour token, named with underscores for hyphens, as miasma.theme.Pens names them. */
 export interface Pens {
   surface: Pen;
   surface_well: Pen;
@@ -188,7 +188,7 @@ export interface LightReading {
   irradiance: Irradiance;
 }
 
-/** Light, worked out as frontend/device/miasma_light.py works it out, with its constants. */
+/** Light, worked out as src/miasma/light.py works it out, with its constants. */
 export interface MiasmaLight {
   /** [name, peak nm, width at half height nm] for each band, in wavelength order. */
   bands: [string, number, number][];

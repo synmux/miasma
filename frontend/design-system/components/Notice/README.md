@@ -24,8 +24,8 @@ A sentence or two that wants attention, with an icon, on a calm ground. It asks 
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon, icon_size, rounded_rectangle
-from miasma_theme import PROSE_FONT, PROSE_PITCH, PROSE_SCALE, RADIUS_MD
+from miasma.draw import draw_icon, icon_size, rounded_rectangle
+from miasma.theme import PROSE_FONT, PROSE_PITCH, PROSE_SCALE, RADIUS_MD
 
 
 def draw_notice(

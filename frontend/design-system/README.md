@@ -18,7 +18,7 @@ Write UK English, plain and short. Write source strings in sentence case, as in 
 
 - Status labels are code. Use the sensor check's outcomes exactly as `miasma.sensor_check.OUTCOMES` spells them, which are `OK`, `not found`, `no driver` and `no response`, plus `checking` while a check runs. The readout's red rows reuse them.
 - A reading puts the number first, then a space and the unit, with two spaces between quantities on one line, as in `1013.25 hPa  21.4 C`, `PM1 2  PM2.5 3  PM10 4 ug/m3` and `612 ppm CO2`. Keep each formatter's decimals.
-- Units on the readout stay ASCII, as `C`, `%RH`, `hPa`, `ppm`, `ug/m3`, `um`, `uT`, `m/s2` and `dps`. pimoroni-pico v1.29.0, the source of this firmware, maps `°` (UTF-8 `C2 B0`) to a real degree glyph in both fonts, so the Home tiles may write `°C` once a test on the Presto confirms it. It maps `µ` to a blank and `³` to `3`, so keep `ug/m3` and `uT`.
+- Units on the live readout stay ASCII, as `C`, `%RH`, `hPa`, `ppm`, `ug/m3`, `um`, `uT`, `m/s2` and `dps`. Home's temperature tile writes `°C`. `°` (UTF-8 `C2 B0`) was checked on the Presto on 2026-12-16 and draws a degree glyph in bitmap6 at scale 2. pimoroni-pico v1.29.0, the source of this firmware, maps it to a glyph in both fonts. It maps `µ` to a blank and `³` to `3`, so keep `ug/m3` and `uT`.
 - Each verdict is one word, from `Fresh`, `Fair`, `Stale`, `Poor` and `Foul`, and never `Good` or `Bad`. Every reading at `stale` or worse comes with advice, an instruction of 24 characters or fewer in `prose`, such as `Open a window` or `Use a warmer lamp`.
 - Home shows pressure in whole hectopascals (`1013 hPa`), the sensor's absolute accuracy, with its change over the last 3 hours to a tenth beside the trend arrow (`+0.4`). A colour temperature is a whole hundred kelvin with `K` (`2700 K`), named `warm`, `neutral` or `cool`.
 - A notice is one or two sentences in bitmap8, saying what happened and then what to do. `Lots of interference. Move the sensor box away from the Presto.` `Lightning 12 km away.`
@@ -26,7 +26,7 @@ Write UK English, plain and short. Write source strings in sentence case, as in 
 
 ## Colour
 
-Draw only with colour tokens, never with RGB literals. The one exception is the light's own colour, which `miasma_light.cct_colour()` works out from the reading, because there the colour is the measurement. Two themes share every token name, Mocha (dark, the default) and Latte (light). On the Presto, build `Pens(display, theme)` from `miasma_theme.py` once per theme, and read each pen by its name with hyphens turned into underscores, as in `pens.ink_muted`. Switching theme means building new pens and redrawing everything.
+Draw only with colour tokens, never with RGB literals. The one exception is the light's own colour, which `miasma.light.cct_colour()` works out from the reading, because there the colour is the measurement. Two themes share every token name, Mocha (dark, the default) and Latte (light). On the Presto, build `Pens(display, theme)` from `miasma.theme` once per theme, and read each pen by its name with hyphens turned into underscores, as in `pens.ink_muted`. Switching theme means building new pens and redrawing everything.
 
 Every colour is Catppuccin except `lime`, `#b5e84c`. It is the middle of the wordmark's own gradient, and it is the same in both themes.
 
@@ -61,7 +61,7 @@ bitmap8 is for sentences, as `prose` at scale 2. It has lowercase, so notices an
 
 ## Shape
 
-Readout panels and the screen itself use `radius-none`. Badges and chips use `radius-sm` (4 px). Tiles, buttons, notices and controls use `radius-md` (8 px), and the verdict card alone uses `radius-lg` (16 px). Draw each with `rounded_rectangle()` from `miasma_draw.py`. `PicoGraphics` has no anti-aliasing, so a 4 px corner draws as a clipped corner, like bitmap6's own letters.
+Readout panels and the screen itself use `radius-none`. Badges and chips use `radius-sm` (4 px). Tiles, buttons, notices and controls use `radius-md` (8 px), and the verdict card alone uses `radius-lg` (16 px). Draw each with `rounded_rectangle()` from `miasma.draw`. `PicoGraphics` has no anti-aliasing, so a 4 px corner draws as a clipped corner, like bitmap6's own letters.
 
 `stroke-thin` (2 px) draws gridlines and outlines, and `stroke-bold` (4 px) draws the chosen frame. Anything that carries meaning is at least 2 px thick. Use no shadows, gradients or alpha, because elevation comes from the surface steps alone.
 
@@ -71,7 +71,7 @@ Miasma does not animate. A state changes by redrawing its region. A reading upda
 
 ## Iconography
 
-Icons are pixel art on bitmap6's grid, in a single ink, drawn with the current pen through `draw_icon(display, name, x, y, scale)` in `miasma_draw.py`. Cats are 19 by 13, a head 15 pixels wide with whiskers either side. Quantity icons are 13 by 13, and the paw, the pip, and the trend arrows are 7 by 7. Draw icons at scale 2 beside `body` and `heading` text, and the verdict card's cat at scale 3.
+Icons are pixel art on bitmap6's grid, in a single ink, drawn with the current pen through `draw_icon(display, name, x, y, scale)` in `miasma.draw`. Cats are 19 by 13, a head 15 pixels wide with whiskers either side. Quantity icons are 13 by 13, and the paw, the pip, and the trend arrows are 7 by 7. Draw icons at scale 2 beside `body` and `heading` text, and the verdict card's cat at scale 3.
 
 - Cats show mood. `cat-fresh`, `cat-fair`, `cat-stale`, `cat-poor` and `cat-foul` follow the verdict, each in its verdict colour. `cat-asleep`, in `ink-faint`, means starting, waiting or night, and `cat-alert`, in `warn-ink`, means look now. Each mood has its own face, in order eyes closed and smiling, eyes open, eyes half shut, a frown, and ears flat with a hiss.
 - The paw means you are here. It marks the current page in `PawDots`, the current level on the `VerdictScale` and the head of the `SettlingMeter`, and nothing else.
@@ -86,18 +86,26 @@ The wordmark exists only inside `splash.png`, as lime running to yellow on a dar
 
 The AS7343 sees the light in twelve bands, from violet at 405 nm to the near infrared at 855 nm. Miasma shows that light three ways.
 
-- **Colour temperature.** The bands give CIE XYZ, the International Commission on Illumination's colour space, through a matrix, XYZ gives a chromaticity, and the chromaticity gives the colour temperature and its distance from the blackbody line, Duv. `miasma_light.py` does the last two steps and takes the matrix as an argument, because Miasma has not chosen one. The `LightTile` on Home and the Light screen draw the number in the light's own colour, on `spectrum-well`.
+- **Colour temperature.** The bands give CIE XYZ, the International Commission on Illumination's colour space, through a matrix, XYZ gives a chromaticity, and the chromaticity gives the colour temperature and its distance from the blackbody line, Duv. `miasma.light` does the last two steps and takes the matrix as an argument, because Miasma has not chosen one. The `LightTile` on Home and the Light screen draw the number in the light's own colour, on `spectrum-well`.
 - **Coloured light.** When the Duv is further from zero than 0.05, the light is too far from white for a colour temperature to mean much, so the screens say `coloured` instead of a number.
 - **Blue light.** Less blue light is better. The blue share is the 450 nm and 475 nm bands over the visible bands, and it sets the light's verdict, which feeds Home's like any other reading. The LightScreen README gives the limits and how they were found. Below about 5 lux there is no light verdict.
 - **Spectrum.** The Light screen's `SpectrumChart` draws one bar per band, each in its own light's colour, divided by the band's width so that the bands compare.
 
 ## Screens
 
-Miasma shows the splash first, which exists today. The sensor check follows, recoloured and now with a summary cat, and then Home, which is new. Five pages sit side by side, in this order: Home, Verdicts, History, Light, and the live readout, recoloured as the diagnostic view. `PawDots` shows which page is open. Touching Home's verdict card opens Verdicts, a reading's tile opens its History, and the light's tile opens Light. Each screen has a component under Screens, drawn pixel for pixel.
+Miasma shows the splash first, which exists today. The sensor check follows, recoloured and now with a summary cat, and then Home, which is new. Four pages sit side by side, in this order: Home, Verdicts, History and Light. `PawDots` shows which page is open. The live readout is not a page. It is the engineering screen, recoloured as the diagnostic view, and nothing on screen leads to it. Each screen has a component under Screens, drawn pixel for pixel.
 
 The theme setting offers `Latte`, `Mocha` and `Auto` in a `SegmentedControl`, with Mocha as the default. Auto is meant to choose from the AS7343's light reading, with a gap between its two switching points so that it cannot flicker. Nobody has chosen or tested those points yet, so Auto means Mocha until somebody does.
 
+### Navigation
+
+- Swipe left anywhere below the header to turn to the next page, and swipe right to turn back.
+- A tap on a card, tile or chip opens what it leads to. Home's verdict card opens Verdicts, a reading's tile opens its History, and the light's tile opens Light.
+- A tap on blank space below the header, in the left third of the screen, turns back a page, and one in the right third turns to the next.
+- Three taps on the header strip, the top 60 px, open the engineering screen from any page. The panel takes a press only after half a second untouched, so the taps come about half a second apart. The next tap leaves it. Nothing else opens it.
+- A page other than Home returns to Home after 2 minutes untouched. The engineering screen never times out.
+
 ## Using this system
 
-- On the Presto, `miasma_theme.py` holds both themes' colours, the scales and the sizes, and `miasma_draw.py` holds the icons, `draw_icon()` and `rounded_rectangle()`. Both live in the repository's `frontend/device/`, generated from these tokens. Copy them into `src/miasma/` to adopt them, then draw each component as its README's recipe does.
+- On the Presto, `miasma.theme` holds both themes' colours, the scales and the sizes, and `miasma.draw` holds the icons, `draw_icon()` and `rounded_rectangle()`. Both are in `src/miasma/`, generated from these tokens by `frontend/tools/build_tokens.py` and `frontend/tools/build_icons.py`, so change the tokens and icons there and rebuild. `miasma.light` is hand-written. Draw each component as its README's recipe does.
 - On the web, load `tokens.css`, set `data-theme` to `mocha` or `latte`, and use the Bitmap6 and Bitmap8 fonts. `components/bundle.js` defines `window.Miasma`. It holds a canvas `Display` with the `PicoGraphics` calls (`setPen`, `rectangle`, `circle`, `text` and `measureText`), RGB565 quantisation, the firmware's glyphs, and every component as a draw function. `Miasma.mount(canvas, draw)` redraws when the theme changes.

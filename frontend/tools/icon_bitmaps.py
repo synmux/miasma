@@ -3,7 +3,7 @@
 The cats are 19 by 13: a 15-wide head, with whiskers in the two columns either side. Every other icon is 13 by 13,
 except the paw and the trend arrows, which are 7 by 7 so that they sit beside a line of bitmap6 at the same scale.
 build_icons.py turns these into SVGs, PNG specimens, JSON for the design system's canvas renderer, and
-frontend/device/miasma_icons.py for the Presto.
+src/miasma/draw.py for the Presto.
 """
 
 WHISKER_ROWS = (7, 9)

@@ -27,8 +27,8 @@ Whether the air is all right, in one card: a cat's face, a word, the reading tha
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon, icon_size, rounded_rectangle
-from miasma_theme import BODY_SCALE, PROSE_FONT, PROSE_SCALE, RADIUS_LG, TITLE_SCALE
+from miasma.draw import draw_icon, icon_size, rounded_rectangle
+from miasma.theme import BODY_SCALE, PROSE_FONT, PROSE_SCALE, RADIUS_LG, TITLE_SCALE
 
 VERDICT_WORDS = {"fresh": "Fresh", "fair": "Fair", "stale": "Stale", "poor": "Poor", "foul": "Foul"}
 CAT_SCALE = 3

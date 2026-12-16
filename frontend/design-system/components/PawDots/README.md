@@ -1,29 +1,29 @@
 # PawDots
 
-Which page is showing, of Home, Verdicts, History, Light and the live readout: a paw for the current page and a pip for each of the others.
+Which page is showing, of Home, Verdicts, History and Light: a paw for the current page and a pip for each of the others.
 
 **Status:** proposal; not in `src/` yet.
 
 ## Provide
 
-- `pages`: how many pages sit side by side (5: Home, Verdicts, History, Light, and the live readout). Five dots take 102 px.
-- `current`: the index of the page on screen.
+- `pages`: how many pages sit side by side (4: Home, Verdicts, History and Light). Four dots take 80 px.
+- `current`: the index of the page on screen, counting from 0.
 
 ## Use
 
 - Each mark is a 7 by 7 icon at scale 2 (14 px), with 8 px between them, right-aligned to the margin on the header's centre line.
 - The current page is `paw` in `lime-ink`, and the others are `pip` in `ink-faint`. The paw's shape marks it as well as its colour.
-- The dots only show where you are. A tap on the screen's left or right third moves a page, and the dots redraw.
+- The dots only show where you are. A swipe, or a tap on blank space in the screen's left or right third, moves a page, and the dots redraw.
 
 ## Don't
 
 - Don't use the paw anywhere else except the `VerdictScale` marker and the `SettlingMeter`'s head.
-- Don't show the dots on the splash or the sensor check. They are not pages.
+- Don't show the dots on the splash, the sensor check or the engineering screen. They are not pages.
 
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon
+from miasma.draw import draw_icon
 
 DOT_SIZE = 14
 DOT_GAP = 8

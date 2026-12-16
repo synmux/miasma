@@ -206,7 +206,8 @@ def blue_share(irradiance: "dict[str, float] | None") -> "float | None":
     None for a saturated reading or when the visible bands add up to nothing.
     """
     total = visible_irradiance(irradiance)
-    if total is None or total <= 0:
+    # `irradiance is None` repeats what `total is None` says, so that the type checker sees the dictionary below.
+    if irradiance is None or total is None or total <= 0:
         return None
     return sum(irradiance[channel_name] for channel_name in BLUE_CHANNELS) / total
 

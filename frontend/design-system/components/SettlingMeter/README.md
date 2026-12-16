@@ -21,8 +21,8 @@ A countdown for a reading that is not ready yet, such as the PMSA003I's 30 secon
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon
-from miasma_theme import BODY_SCALE
+from miasma.draw import draw_icon
+from miasma.theme import BODY_SCALE
 
 
 def draw_settling_meter(display, pens, x, y, width, seconds_left, seconds_total):

@@ -24,8 +24,8 @@ A fixed-width badge that names one module's state in a word, on a fill that says
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import rounded_rectangle
-from miasma_theme import BADGE_HEIGHT, BODY_SCALE, RADIUS_SM
+from miasma.draw import rounded_rectangle
+from miasma.theme import BADGE_HEIGHT, BODY_SCALE, RADIUS_SM
 
 BADGE_LABELS = ("checking", "OK", "not found", "no driver", "no response")
 BADGE_PADDING = 10

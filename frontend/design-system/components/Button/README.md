@@ -24,8 +24,8 @@ A labelled action, such as `Set the clock` or `Back`. Primary is lime and is the
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import rounded_rectangle
-from miasma_theme import BODY_SCALE, RADIUS_MD, TOUCH_MIN
+from miasma.draw import rounded_rectangle
+from miasma.theme import BODY_SCALE, RADIUS_MD, TOUCH_MIN
 
 
 def draw_button(display, pens, x, y, label, primary=False, pressed=False):

@@ -28,8 +28,8 @@ One quantity at a glance: its icon, its name, its latest value, its unit, and wh
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon, rounded_rectangle
-from miasma_theme import BODY_SCALE, NUMERAL_SCALE, RADIUS_MD
+from miasma.draw import draw_icon, rounded_rectangle
+from miasma.theme import BODY_SCALE, NUMERAL_SCALE, RADIUS_MD
 
 
 def draw_metric_tile(

@@ -23,7 +23,7 @@ One module on the sensor check: its name on the left and a `StatusBadge` on the 
 ## Draw it on the Presto
 
 ```python
-from miasma_theme import HEADING_SCALE, ROW_PITCH, SPACE_6
+from miasma.theme import HEADING_SCALE, ROW_PITCH, SPACE_6
 
 ROWS_TOP = 80
 

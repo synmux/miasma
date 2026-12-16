@@ -24,8 +24,8 @@ One choice from two to four, side by side: the theme (`Latte`, `Mocha`, `Auto`) 
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import rounded_rectangle
-from miasma_theme import BODY_SCALE, RADIUS_MD, RADIUS_SM
+from miasma.draw import rounded_rectangle
+from miasma.theme import BODY_SCALE, RADIUS_MD, RADIUS_SM
 
 
 def draw_segmented_control(display, pens, x, y, width, height, labels, selected, pressed=None):

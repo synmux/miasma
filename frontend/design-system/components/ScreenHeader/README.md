@@ -9,13 +9,14 @@ The title row at the top of every new screen: an optional quantity icon, the tit
 - `title`: the screen's subject in one or two words, or the time on Home (`14:32`, from the DS3231, 24-hour).
 - `aside` (optional): a short qualifier in `body`, such as the date (`Wed 16 Dec`).
 - `icon` and its series token (optional): the quantity's 13 by 13 icon, as on History.
-- `pages` and `page` for the `PawDots`.
+- `pages` and `page` for the `PawDots`: 4 pages, counting the page from 0.
 
 ## Use
 
 - The row's centre line is 36 px from the top: the `space-6` margin plus half of a scale 2 icon. The title is `heading` (scale 3) in `ink`, the aside is `body` in `ink-muted` with the bottoms of its capitals on the title's, and the icon sits 12 px before the title.
 - Leave the right side to `PawDots`, plus any one control, such as History's range `SegmentedControl`, which ends a `space-4` gutter short of the dots.
 - The block under the header starts at y 60 or lower.
+- The strip down to y 60 is the target for the three taps that open the engineering screen (`LiveReadoutScreen`), so nothing in it takes a tap, except a control such as History's range `SegmentedControl`.
 
 ## Don't
 
@@ -25,8 +26,8 @@ The title row at the top of every new screen: an optional quantity icon, the tit
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon
-from miasma_theme import BODY_SCALE, HEADING_SCALE, SPACE_6
+from miasma.draw import draw_icon
+from miasma.theme import BODY_SCALE, HEADING_SCALE, SPACE_6
 
 HEADER_CENTRE_Y = 36
 

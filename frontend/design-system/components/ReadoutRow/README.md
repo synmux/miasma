@@ -25,7 +25,7 @@ One sensor on the live readout: its name, then its latest lines, on an opaque pa
 ## Draw it on the Presto
 
 ```python
-from miasma_theme import BODY_SCALE, LINE_PITCH, SPACE_3
+from miasma.theme import BODY_SCALE, LINE_PITCH, SPACE_3
 
 ROW_PADDING = 2
 NO_WRAP_WIDTH = 4096

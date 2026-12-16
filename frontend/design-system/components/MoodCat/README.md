@@ -2,7 +2,7 @@
 
 The air's mood as a small pixel cat: seven faces, one per verdict level plus asleep and alert. This is the system's one mascot-like touch, and it always means something.
 
-**Status:** proposal; the icons are in `miasma_draw.ICONS`.
+**Status:** proposal; the icons are in `miasma.draw.ICONS`.
 
 ## Provide
 
@@ -24,7 +24,7 @@ The air's mood as a small pixel cat: seven faces, one per verdict level plus asl
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon
+from miasma.draw import draw_icon
 
 
 def draw_mood_cat(display, pens, mood, x, y, scale):

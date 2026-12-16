@@ -24,7 +24,7 @@ Where the air sits on Miasma's five levels, from `fresh` to `foul`: five equal s
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon
+from miasma.draw import draw_icon
 
 LEVELS = ("fresh", "fair", "stale", "poor", "foul")
 STEP_GAP = 6

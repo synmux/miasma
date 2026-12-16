@@ -69,7 +69,7 @@
     );
   }
 
-  /** One pen per colour token for the theme the page shows now, named with underscores as in miasma_theme.Pens. */
+  /** One pen per colour token for the theme the page shows now, named with underscores as in miasma.theme.Pens. */
   function pens(element) {
     var style = getComputedStyle(element || document.documentElement);
     var result = {};
@@ -310,7 +310,7 @@
   };
 
   // -------------------------------------------------------------------------------------------------------------------
-  // Shared drawing helpers, the same as frontend/device/miasma_draw.py
+  // Shared drawing helpers, the same as src/miasma/draw.py
 
   function drawIcon(display, name, x, y, scale) {
     var rows = DATA.icons[name];
@@ -609,7 +609,7 @@
   }
 
   // -------------------------------------------------------------------------------------------------------------------
-  // Light, worked out as frontend/device/miasma_light.py works it out. The constants come from that module.
+  // Light, worked out as src/miasma/light.py works it out. The constants come from that module.
 
   var LIGHT = DATA.light;
   var XYZ_TO_SRGB = [
@@ -1444,8 +1444,9 @@
     });
   }
 
-  // Home, Verdicts, History, Light and the live readout, in that order.
-  var PAGES = 5;
+  // The pages that sit side by side, in order: Home, Verdicts, History and Light. The live readout is not one of them.
+  // Three taps on a page's header strip open it, and the next tap leaves it.
+  var PAGES = 4;
   var TILE_WIDTH = 210,
     TILE_HEIGHT = 90,
     TILE_GUTTER = 12,
@@ -1767,11 +1768,11 @@
       pages: PAGES,
       page: 2,
     });
-    // The control ends a gutter short of the page dots: 5 dots of 14 px with 8 px gaps take 102 px.
+    // The control ends a gutter short of the page dots: 4 dots of 14 px with 8 px gaps take 80 px.
     segmentedControl(
       display,
       pen,
-      SCREEN - MARGIN - 102 - 16 - 120,
+      SCREEN - MARGIN - 80 - 16 - 120,
       MARGIN - 12,
       120,
       48,

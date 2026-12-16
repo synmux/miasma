@@ -1,12 +1,12 @@
 # VerdictsScreen
 
-Page 2 of 5, beside Home: why the verdict is what it is. Home's verdict is the worst of several readings, and this screen shows each one with its own level, its own scale, and what to do about it.
+Page 2 of 4, beside Home: why the verdict is what it is. Home's verdict is the worst of several readings, and this screen shows each one with its own level, its own scale, and what to do about it.
 
 **Status:** proposal; not in `src/` yet. Which readings feed the verdict, and at what thresholds, is still open.
 
 ## What it shows
 
-- A `ScreenHeader` with the title `Verdicts`, the aside `worst decides`, and `PawDots` on page 1.
+- A `ScreenHeader` with the title `Verdicts`, the aside `worst decides`, and `PawDots` for 4 pages, with page 1 current.
 - The `VerdictCard` at (24, 60), 432 by 90, the same card as Home's: the worst reading's level, its reason (`Blue light 23%`) and its advice.
 - A `VerdictTile` for each reading that feeds the verdict, two by two, 210 by 141 with `space-3` (12 px) gutters, from y 162 to the bottom margin. In order, they are CO2, PM2.5, gas and the light.
 - A reading with no level, such as the light in a dark room or the PMSA003I while it settles, keeps its tile with `--` and is left out of the worst.
@@ -14,7 +14,7 @@ Page 2 of 5, beside Home: why the verdict is what it is. Home's verdict is the w
 
 ## How to reach it
 
-Touching Home's `VerdictCard` opens this screen, as does moving one page right from Home. Touching a tile opens that quantity's History, and the light's tile opens the Light screen.
+Touching Home's `VerdictCard` opens this screen, as does a swipe left from Home, or a tap on blank space in its right third. Touching a tile opens that quantity's History, and the light's tile opens the Light screen.
 
 ## Draw it
 

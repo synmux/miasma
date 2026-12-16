@@ -1,12 +1,12 @@
 """Build the design system's components/bundle.js from bundle/miasma.js and the generated font and icon tables.
 
 Run it on the computer from the repository root, after build_tokens.py, build_fonts.py and build_icons.py. It also
-copies the light constants from frontend/device/miasma_light.py, so the previews judge light as the Presto does:
+copies the light constants from src/miasma/light.py, so the previews judge light as the Presto does:
 
     uv run --no-project python frontend/tools/build_bundle.py
 """
 
-import importlib
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -14,23 +14,27 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIRECTORY = REPOSITORY_ROOT / "frontend" / "tools"
 DESIGN_SYSTEM_DIRECTORY = REPOSITORY_ROOT / "frontend" / "design-system"
-DEVICE_DIRECTORY = REPOSITORY_ROOT / "frontend" / "device"
+LIGHT_MODULE_PATH = REPOSITORY_ROOT / "src" / "miasma" / "light.py"
 DATA_MARKER = "__MIASMA_DATA__"
 
 
 def load_light_module():
-    """Import frontend/device/miasma_light.py under CPython, with a stand-in for MicroPython's const()."""
+    """Load src/miasma/light.py under CPython, with a stand-in for MicroPython's const().
+
+    It loads the file by path and not as `miasma.light`, so that nothing else in the `miasma` package is imported.
+    """
     import types
 
     if "micropython" not in sys.modules:
         stand_in = types.ModuleType("micropython")
         stand_in.const = lambda value: value
         sys.modules["micropython"] = stand_in
-    sys.path.insert(0, str(DEVICE_DIRECTORY))
-    try:
-        return importlib.import_module("miasma_light")
-    finally:
-        sys.path.remove(str(DEVICE_DIRECTORY))
+    spec = importlib.util.spec_from_file_location("miasma_light_source", LIGHT_MODULE_PATH)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {LIGHT_MODULE_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def light_constants():

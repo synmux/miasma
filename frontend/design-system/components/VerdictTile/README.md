@@ -27,8 +27,8 @@ One reading's own verdict on the Verdicts screen: what it reads, which level tha
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon, rounded_rectangle
-from miasma_theme import BODY_SCALE, HEADING_SCALE, PROSE_FONT, PROSE_SCALE, RADIUS_MD
+from miasma.draw import draw_icon, rounded_rectangle
+from miasma.theme import BODY_SCALE, HEADING_SCALE, PROSE_FONT, PROSE_SCALE, RADIUS_MD
 
 VERDICT_WORDS = {"fresh": "Fresh", "fair": "Fair", "stale": "Stale", "poor": "Poor", "foul": "Foul"}
 

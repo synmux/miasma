@@ -23,8 +23,8 @@ A row of chips along the bottom of the History screen, one per quantity, that pi
 ## Draw it on the Presto
 
 ```python
-from miasma_draw import draw_icon, rounded_rectangle
-from miasma_theme import RADIUS_MD, STROKE_BOLD
+from miasma.draw import draw_icon, rounded_rectangle
+from miasma.theme import RADIUS_MD, STROKE_BOLD
 
 CHIP_GAP = 7
 CHIP_HEIGHT = 56
