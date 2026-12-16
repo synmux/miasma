@@ -32,3 +32,5 @@ Yeah, just display `--`.
 > Scope: History needs the Presto to store an hour and a day of readings, and the pressure trend needs three hours of them. Do you want all four pages at once, or Home and the engineering screen first?
 
 I want you to design the whole thing, and that's why you're operating in goal mode - I'm aware this is a large-scope task. I'm sure we'll have to refine it, but let's at least have something to get started with.
+
+Finally, and **IMPORTANT**: if you are unsure about anything or need to make sure that a decision is solid, _use the reasoning tools_.
