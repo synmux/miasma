@@ -10,6 +10,7 @@ from miasma.readout_probes import (
     DS3231_TEMPERATURE_INTERVAL_MS,
     LIS3MDL_INTERVAL_MS,
     PMSA003I_INTERVAL_MS,
+    RUN_BUDGET_MS,
     SCD41_INTERVAL_MS,
     SCD41_STALE_AFTER_MS,
     As3935Tally,
@@ -167,10 +168,24 @@ def test_the_as3935_lines_for_a_storm_overhead_and_a_strike_without_a_distance()
     assert as3935_lines(tally, None)[2] == "last strike, energy 9"
 
 
+# In the soak test of 2026-12-16 the slowest run without a garbage collection took 191 ms, and a collection added about
+# 115 ms to whichever run set it off.
+SLOWEST_RUN_WITHOUT_COLLECTION_MS = 191
+GARBAGE_COLLECTION_MS = 115
+# SparkFun's library gives the host about 1 s to read a lightning event.
+LIGHTNING_EVENT_WAITS_MS = 1000
+
+
+def test_a_poll_that_waits_behind_the_longest_run_still_comes_within_the_poll_interval():
+    assert AS3935_INTERVAL_MS + RUN_BUDGET_MS <= POLL_INTERVAL_MS
+
+
+def test_the_run_budget_leaves_room_for_a_garbage_collection_on_top_of_the_slowest_run():
+    assert SLOWEST_RUN_WITHOUT_COLLECTION_MS + GARBAGE_COLLECTION_MS <= RUN_BUDGET_MS
+
+
 def test_the_as3935_is_polled_well_inside_the_time_an_event_waits():
-    # SparkFun's library gives the host about 1 s to read a lightning event. Half POLL_INTERVAL_MS leaves room for one
-    # blocking read of another sensor.
-    assert AS3935_INTERVAL_MS * 2 <= POLL_INTERVAL_MS
+    assert POLL_INTERVAL_MS <= LIGHTNING_EVENT_WAITS_MS - 300
 
 
 def test_the_lis3mdl_interval_always_finds_a_sample_waiting():

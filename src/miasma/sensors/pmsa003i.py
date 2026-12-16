@@ -32,8 +32,8 @@ attempt runs on its own `run_on_route`, so the bus guard checks the wires after 
 the sensor holds, before the next attempt starts. A timeout, a stuck bus, or a failed multiplexer is never retried:
 the guard deals with those, and another attempt only adds traffic to a bus in trouble. `Multiplexer.select()` does
 try its own read-back once more after a clear, when the sensor takes SDA during it. At 50 kHz, the bus speed since
-later that day, a whole read takes 6.3 ms, and three failed attempts take about 80 ms, inside the 250 ms that the live
-readout allows a read.
+later that day, a whole read takes 6.3 ms, and three failed attempts take about 80 ms, inside the 350 ms that the live
+readout's RUN_BUDGET_MS allows a run.
 
 The overnight soak test of 2026-12-16 read the sensor every 10 s for 11 hours at 50 kHz. It tore 1 attempt in 66 and
 NACKed 1 in 117, so the slower clock gave no gain, and 19 of the 35 NACKs left SDA held. All but one of the reads

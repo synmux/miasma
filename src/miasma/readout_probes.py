@@ -12,7 +12,7 @@ Each sensor gets the read rate that its driver and its datasheet call for, not a
 | PMSA003I  | 10 s           | A read can end in a NACK that holds SDA. Matches the check in the 2026-12-15 soak.     |
 | AS7343    | 2 s            | Each read blocks the loop for about 175 ms, so 2 s keeps that under a tenth of it.     |
 | DS3231    | 1 s, temp 64 s | The time shows seconds. The chip converts its temperature once every 64 s.             |
-| AS3935    | 250 ms         | SparkFun allows 1 s for a strike. Half POLL_INTERVAL_MS leaves room for another read.  |
+| AS3935    | 250 ms         | SparkFun allows 1 s for a strike. The rest of POLL_INTERVAL_MS is RUN_BUDGET_MS.       |
 
 The SCD-41's first measurement comes 5 s after `start_periodic()`. Its row checks `ready()` again every
 SCD41_NOT_READY_RETRY_MS while a measurement is late, and fails after SCD41_STALE_AFTER_MS without one. That catches
@@ -69,7 +69,12 @@ AS7343_INTERVAL_MS = const(2000)
 DS3231_INTERVAL_MS = const(1000)
 # const() takes only names that this module defines, so values built from another module's constants are plain.
 DS3231_TEMPERATURE_INTERVAL_MS = ds3231.TEMPERATURE_CONVERSION_INTERVAL_S * 1000
-AS3935_INTERVAL_MS = as3935.POLL_INTERVAL_MS // 2
+AS3935_INTERVAL_MS = const(250)
+# The longest that one row's run may take. The AS3935's probe runs before any other due row, so a poll waits behind
+# one run at most, and this keeps the gap between two polls within as3935.POLL_INTERVAL_MS. It leaves room for a garbage
+# collection, which in the soak test of 2026-12-16 added about 115 ms to whichever run set it off, on top of the
+# slowest read, the AS7343's 191 ms.
+RUN_BUDGET_MS = as3935.POLL_INTERVAL_MS - AS3935_INTERVAL_MS
 AS3935_DISTANCE_INTERVAL_MS = const(10_000)
 
 AS7343_CHANNELS_PER_LINE = const(3)

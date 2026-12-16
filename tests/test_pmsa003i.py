@@ -24,6 +24,7 @@ from fake_pmsa003i import (
 
 from miasma.bus import BUS_FREQUENCY_HZ, BusGuard
 from miasma.multiplexer import PMSA003I_CHANNEL, Multiplexer, Route
+from miasma.readout_probes import RUN_BUDGET_MS
 from miasma.sensors.common import SensorNotFoundError, SensorReadError
 from miasma.sensors.pmsa003i import (
     ATTEMPT_GAP_MS,
@@ -39,8 +40,8 @@ from miasma.sensors.pmsa003i import (
     frame_is_whole,
 )
 
-# The live readout polls the AS3935 every 250 ms, and a read must leave room for that.
-LONGEST_READ_MS = 250
+# A read must fit in the live readout's run budget, so that the AS3935's next poll comes within its poll interval.
+LONGEST_READ_MS = RUN_BUDGET_MS
 
 
 class SensorOnFakeBus:
