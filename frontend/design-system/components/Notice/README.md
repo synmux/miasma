@@ -1,0 +1,46 @@
+# Notice
+
+A sentence or two that wants attention, with an icon, on a calm ground. It asks for an action or gives news, and it never shows a reading.
+
+**Status:** proposal; not in `src/` yet. The first two notices it is for come from the AS3935: disturbers climbing, which means the sensor box is too close to the Presto, and lightning nearby.
+
+## Provide
+
+- `text`: one or two sentences in UK English: what happened, then what to do.
+- `tone`: `warn` for something to act on, or `info` for something to know.
+- `icon`: `cat-alert` for a warning, or the quantity's icon (in its series colour) for information.
+
+## Use
+
+- The notice spans the margins at 432 px, `radius-md`, at least 58 px tall, growing with its text.
+- A warning is `warn-wash` with its icon in `warn-ink`, and information is `surface-tile` with its icon in the series colour. Text is always `ink`, in `prose` (bitmap8 at scale 2), wrapped to the space after the icon.
+- Show one notice at a time, at the bottom of Home in place of the lower tiles, and clear it when its cause clears.
+
+## Don't
+
+- Don't use a notice for a failed sensor. That is a `StatusBadge` on the sensor check and a red row on the readout.
+- Don't stack notices, and don't make one flash.
+
+## Draw it on the Presto
+
+```python
+from miasma_draw import draw_icon, icon_size, rounded_rectangle
+from miasma_theme import PROSE_FONT, PROSE_PITCH, PROSE_SCALE, RADIUS_MD
+
+
+def draw_notice(display, pens, x, y, width, text, line_count, warn=True, icon="cat-alert", icon_pen=None):
+    icon_width, icon_height = icon_size(icon, 2)
+    height = max(32 + line_count * PROSE_PITCH - 2, 58)
+    display.set_pen(pens.warn_wash if warn else pens.surface_tile)
+    rounded_rectangle(display, x, y, width, height, RADIUS_MD)
+    display.set_pen(pens.warn_ink if warn else icon_pen)
+    draw_icon(display, icon, x + 16, y + (height - icon_height) // 2, 2)
+    text_x = x + 16 + icon_width + 12
+    display.set_font(PROSE_FONT)
+    display.set_pen(pens.ink)
+    display.text(text, text_x, y + (height - (line_count * PROSE_PITCH - 2)) // 2, x + width - 16 - text_x, PROSE_SCALE)
+    display.set_font("bitmap6")
+    return height
+```
+
+Count the lines by measuring words against the wrap width, as `display.text()` wraps them.

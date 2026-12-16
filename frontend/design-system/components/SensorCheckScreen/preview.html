@@ -1,0 +1,15 @@
+<!-- @dsCard group="Screens" height=496 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SensorCheckScreen</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="The sensor check screen, with one module failed and two still checking"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.screens.sensorCheck(display, pens);
+}, { width: 480, height: 480 });
+</script>
+</body>
+</html>

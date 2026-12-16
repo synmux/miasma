@@ -1,0 +1,16 @@
+<!-- @dsCard group="Controls" height=152 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SegmentedControl</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Segmented controls: the theme choice with Auto chosen, and the history range with 24 h under a finger"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.segmentedControl(display, pens, 24, 16, 432, 48, ["Latte", "Mocha", "Auto"], 2);
+  Miasma.segmentedControl(display, pens, 24, 76, 216, 48, ["1 h", "24 h"], 0, 1);
+}, { width: 480, height: 136 });
+</script>
+</body>
+</html>

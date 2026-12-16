@@ -1,0 +1,122 @@
+/* Miasma design system — generated from tokens.json */
+:root, [data-theme="mocha"] {
+  --surface: #1e1e2e;
+  --surface-well: #181825;
+  --surface-tile: #313244;
+  --surface-pressed: #45475a;
+  --line: #45475a;
+  --line-strong: #7f849c;
+  --ink: #cdd6f4;
+  --ink-muted: #a6adc8;
+  --ink-faint: #9399b2;
+  --lime: #b5e84c;
+  --on-lime: #1e1e2e;
+  --lime-ink: #b5e84c;
+  --lime-wash: #333a32;
+  --ok: var(--lime);
+  --on-ok: var(--on-lime);
+  --ok-ink: var(--lime-ink);
+  --warn: #fab387;
+  --on-warn: #1e1e2e;
+  --warn-ink: #fab387;
+  --fail: #f38ba8;
+  --on-fail: #1e1e2e;
+  --fail-ink: #f38ba8;
+  --warn-wash: #3d333a;
+  --pending: #45475a;
+  --on-pending: #bac2de;
+  --verdict-fresh: #b5e84c;
+  --verdict-fresh-wash: #333a32;
+  --verdict-fair: #f9e2af;
+  --verdict-fair-wash: #3d3940;
+  --verdict-stale: #fab387;
+  --verdict-stale-wash: #3d333a;
+  --verdict-poor: #f38ba8;
+  --verdict-poor-wash: #3c2d3f;
+  --verdict-foul: #cba6f7;
+  --verdict-foul-wash: #36314a;
+  --series-temperature: #fab387;
+  --series-humidity: #74c7ec;
+  --series-pressure: #b4befe;
+  --series-co2: #94e2d5;
+  --series-particles: #eba0ac;
+  --series-gas: #f5c2e7;
+  --series-light: #f9e2af;
+  --series-lightning: #89b4fa;
+}
+[data-theme="latte"] {
+  --surface: #eff1f5;
+  --surface-well: #e6e9ef;
+  --surface-tile: #dce0e8;
+  --surface-pressed: #ccd0da;
+  --line: #bcc0cc;
+  --line-strong: #6c6f85;
+  --ink: #4c4f69;
+  --ink-muted: #5c5f77;
+  --ink-faint: #64677d;
+  --lime: #b5e84c;
+  --on-lime: #4c4f69;
+  --lime-ink: #4f6c01;
+  --lime-wash: #e1efcc;
+  --ok: var(--lime);
+  --on-ok: var(--on-lime);
+  --ok-ink: var(--lime-ink);
+  --warn: #ab3f00;
+  --on-warn: #eff1f5;
+  --warn-ink: #ab3f00;
+  --fail: #c60133;
+  --on-fail: #eff1f5;
+  --fail-ink: #c60133;
+  --warn-wash: #f3cfbd;
+  --pending: #ccd0da;
+  --on-pending: #4c4f69;
+  --verdict-fresh: #678b03;
+  --verdict-fresh-wash: #e1efcc;
+  --verdict-fair: #ad6b05;
+  --verdict-fair-wash: #ebd9c1;
+  --verdict-stale: #c64b03;
+  --verdict-stale-wash: #f3cfbd;
+  --verdict-poor: #d20f39;
+  --verdict-poor-wash: #e8bbc8;
+  --verdict-foul: #8839ef;
+  --verdict-foul-wash: #d6c5f4;
+  --series-temperature: #d75200;
+  --series-humidity: #088a9f;
+  --series-pressure: #6073e7;
+  --series-co2: #018b92;
+  --series-particles: #e03f4e;
+  --series-gas: #c453a7;
+  --series-light: #b36f03;
+  --series-lightning: #1e66f5;
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --screen: 480px;
+  --touch-min: 64px;
+  --badge-height: 26px;
+  --row-pitch: 34px;
+  --line-pitch: 16px;
+  --tile-width: 208px;
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+  --stroke-thin: 2px;
+  --stroke-bold: 4px;
+  --font-pixel: "Bitmap6", ui-monospace, monospace;
+  --font-pixel8: "Bitmap8", ui-monospace, monospace;
+}
+.display { font-family: var(--font-pixel); font-size: 60px; line-height: 70px; font-weight: 400; }
+.numeral { font-family: var(--font-pixel); font-size: 36px; line-height: 42px; font-weight: 400; }
+.title { font-family: var(--font-pixel); font-size: 30px; line-height: 36px; font-weight: 400; }
+.heading { font-family: var(--font-pixel); font-size: 18px; line-height: 24px; font-weight: 400; }
+.body { font-family: var(--font-pixel); font-size: 12px; line-height: 16px; font-weight: 400; }
+.prose { font-family: var(--font-pixel8); font-size: 16px; line-height: 18px; font-weight: 400; }
+@font-face { font-family: "Bitmap6"; src: url("fonts/Bitmap6.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "Bitmap8"; src: url("fonts/Bitmap8.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }

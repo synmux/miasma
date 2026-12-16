@@ -1,0 +1,19 @@
+<!-- @dsCard group="Home" height=196 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>VerdictScale</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="The verdict scale at each of the five levels"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.verdicts.forEach(function (verdict, index) {
+    display.setPen(pens.ink_muted);
+    display.text(verdict.word, 24, 16 + index * 34 + 12, 4096, 2);
+    Miasma.verdictScale(display, pens, 120, 16 + index * 34, 336, verdict.level);
+  });
+}, { width: 480, height: 180 });
+</script>
+</body>
+</html>

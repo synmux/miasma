@@ -1,0 +1,15 @@
+<!-- @dsCard group="Layout" height=76 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>PawDots</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Page dots for three pages, each one current in turn"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  [0, 1, 2].forEach(function (page) { Miasma.pawDots(display, pens, 24 + 58 + page * 120, 30, 3, page); });
+}, { width: 480, height: 60 });
+</script>
+</body>
+</html>

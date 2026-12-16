@@ -1,0 +1,18 @@
+<!-- @dsCard group="History" height=252 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>HistoryChart</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="An hour of CO2, one bar a minute, with gridlines at 600 and 700 ppm"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.historyChart(display, pens, 24, 24, 432, 178, {
+    quantity: "co2", samples: Miasma.sample.co2Hour, minimum: 400, maximum: 800, gridlines: [600, 700],
+    startLabel: "-60 min", endLabel: "now",
+  });
+}, { width: 480, height: 236 });
+</script>
+</body>
+</html>

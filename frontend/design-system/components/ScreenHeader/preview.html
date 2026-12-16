@@ -1,0 +1,17 @@
+<!-- @dsCard group="Layout" height=168 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>ScreenHeader</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Two screen headers: Home with the time and date, History with an icon"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.screenHeader(display, pens, { title: "14:32", aside: "Wed 16 Dec", pages: 3, page: 0 });
+  display.setPen(pens.line); display.rectangle(24, 72, 432, 2);
+  Miasma.screenHeader(display, pens, { top: 96, title: "CO2", icon: "co2", iconPen: "series_co2", pages: 3, page: 1 });
+}, { width: 480, height: 152 });
+</script>
+</body>
+</html>

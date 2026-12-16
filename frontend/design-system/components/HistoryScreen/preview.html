@@ -1,0 +1,15 @@
+<!-- @dsCard group="Screens" height=496 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>HistoryScreen</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="History for CO2 over the last hour"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.screens.history(display, pens);
+}, { width: 480, height: 480 });
+</script>
+</body>
+</html>

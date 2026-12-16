@@ -1,0 +1,20 @@
+<!-- @dsCard group="Readout" height=136 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SensorCheckRow</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Sensor check rows: a passed module, a failed one, one still checking"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  var checks = [["BME690", "OK", "ok"], ["PMSA003I", "no response", "fail"], ["AS3935", "checking", "pending"]];
+  display.setPen(pens.surface); display.clear();
+  checks.forEach(function (check, index) {
+    // checkRow lays rows out from the sensor check's ROWS_TOP (y 80); rows -2 to 0 land at y 12, 46 and 80.
+    Miasma.checkRow(display, pens, index - 2, check[0], check[1], check[2]);
+  });
+}, { width: 480, height: 120 });
+</script>
+</body>
+</html>

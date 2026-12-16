@@ -1,0 +1,23 @@
+<!-- @dsCard group="Home" height=232 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>MetricTile</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Metric tiles: temperature rising, humidity steady, CO2 falling, and a pressed tile"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  var tiles = [
+    { quantity: "temperature", label: "Temp", value: "21.4", unit: "°C", trend: "up" },
+    { quantity: "humidity", label: "Humidity", value: "48", unit: "%RH", trend: "flat" },
+    { quantity: "co2", label: "CO2", value: "612", unit: "ppm", trend: "down" },
+    { quantity: "particles", label: "PM2.5", value: "3", unit: "ug/m3", pressed: true },
+  ];
+  tiles.forEach(function (tile, index) {
+    Miasma.metricTile(display, pens, 24 + (index % 2) * 224, 16 + Math.floor(index / 2) * 106, 208, 90, tile);
+  });
+}, { width: 480, height: 216 });
+</script>
+</body>
+</html>

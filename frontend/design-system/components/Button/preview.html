@@ -1,0 +1,18 @@
+<!-- @dsCard group="Controls" height=152 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Button</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Buttons: primary, primary pressed, secondary, secondary pressed"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  var width = Miasma.button(display, pens, 24, 16, "Set the clock", "primary");
+  Miasma.button(display, pens, 24 + width + 16, 16, "Set the clock", "primary", true);
+  var back = Miasma.button(display, pens, 24, 76, "Back", "secondary");
+  Miasma.button(display, pens, 24 + back + 16, 76, "Back", "secondary", true);
+}, { width: 480, height: 136 });
+</script>
+</body>
+</html>

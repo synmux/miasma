@@ -1,0 +1,16 @@
+<!-- @dsCard group="Status" height=136 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SettlingMeter</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Settling meters at 23 and 5 seconds left"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.settlingMeter(display, pens, 24, 16, 432, 23, 30);
+  Miasma.settlingMeter(display, pens, 24, 68, 432, 5, 30);
+}, { width: 480, height: 120 });
+</script>
+</body>
+</html>

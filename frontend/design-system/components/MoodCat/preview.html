@@ -1,0 +1,28 @@
+<!-- @dsCard group="Icons" height=200 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>MoodCat</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="The seven cats: fresh, fair, stale, poor and foul in their verdict colours, then asleep and alert"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.verdicts.forEach(function (verdict, index) {
+    display.setPen(pens["verdict_" + verdict.level]);
+    Miasma.drawIcon(display, verdict.cat, 24 + index * 88, 16, 4);
+    display.setPen(pens.ink_muted);
+    display.text(verdict.level, 24 + index * 88, 76, 4096, 2);
+  });
+  display.setPen(pens.ink_faint); Miasma.drawIcon(display, "cat-asleep", 24, 104, 4);
+  display.setPen(pens.ink_muted); display.text("asleep", 24, 164, 4096, 2);
+  display.setPen(pens.warn_ink); Miasma.drawIcon(display, "cat-alert", 112, 104, 4);
+  display.setPen(pens.ink_muted); display.text("alert", 112, 164, 4096, 2);
+  [2, 3, 5].forEach(function (scale, index) {
+    display.setPen(pens.verdict_fresh);
+    Miasma.drawIcon(display, "cat-fresh", [224, 280, 352][index], [134, 124, 108][index], scale);
+  });
+}, { width: 480, height: 184 });
+</script>
+</body>
+</html>
