@@ -13,7 +13,9 @@ export interface Pens {
   lime: Pen; on_lime: Pen; lime_ink: Pen; lime_wash: Pen;
   ok: Pen; on_ok: Pen; ok_ink: Pen; warn: Pen; on_warn: Pen; warn_ink: Pen; warn_wash: Pen;
   fail: Pen; on_fail: Pen; fail_ink: Pen; pending: Pen; on_pending: Pen;
-  [verdictOrSeries: string]: Pen;
+  spectrum_well: Pen; spectrum_pressed: Pen; spectrum_ink: Pen; spectrum_ink_muted: Pen; spectrum_ink_faint: Pen;
+  /** verdict_<level>, verdict_<level>_wash, series_<quantity> and band_<nm>. */
+  [verdictSeriesOrBand: string]: Pen;
 }
 
 /** A 480 by 480 RGB565 buffer on a canvas, with the PicoGraphics calls Miasma uses. */
@@ -52,8 +54,31 @@ export interface HistoryChartProps { quantity: Quantity; samples: (number | null
 export interface QuantityPickerProps { quantities: Quantity[]; selected: number }
 export interface SegmentedControlProps { labels: string[]; selected: number; pressed?: number }
 export interface ButtonProps { label: string; variant: "primary" | "secondary"; pressed?: boolean }
-export interface NoticeProps { text: string; tone?: "warn" | "info"; icon?: string; iconPen?: string }
+export interface NoticeProps { text: string; tone?: "warn" | "info"; icon?: string; iconPen?: string; minHeight?: number }
 export interface SettlingMeterProps { secondsLeft: number; secondsTotal: number }
+export interface VerdictTileProps { quantity: Quantity; label: string; reading: string; level: VerdictLevel | null; advice?: string; pressed?: boolean; reason?: string }
+export type LightState = "reading" | "dark" | "bright" | "coloured" | "missing";
+export interface LightTileProps { state?: LightState; kelvin?: number; colour?: [number, number, number]; label?: string; pressed?: boolean }
+/** The AS7343 wrapper's irradiance estimates in mW/m2, keyed by band name (F1 ... F8, FZ, FY, FXL, NIR). */
+export type Irradiance = Record<string, number>;
+export interface SpectrumChartProps { irradiance: Irradiance | null; message?: string }
+export interface LightReading { kelvin: number; irradiance: Irradiance }
+
+/** Light, worked out as frontend/device/miasma_light.py works it out, with its constants. */
+export interface MiasmaLight {
+  /** [name, peak nm, width at half height nm] for each band, in wavelength order. */
+  bands: [string, number, number][];
+  planckianXy(kelvin: number): [number, number];
+  xyToRgb(x: number, y: number): [number, number, number];
+  cctColour(kelvin: number): [number, number, number];
+  describeCct(kelvin: number): "warm" | "neutral" | "cool";
+  formatCct(kelvin: number): string;
+  visibleIrradiance(irradiance: Irradiance | null): number | null;
+  isDark(irradiance: Irradiance | null): boolean;
+  blueShare(irradiance: Irradiance | null): number | null;
+  lightLevel(share: number | null): VerdictLevel | null;
+  spectralDensity(irradiance: Irradiance): Irradiance;
+}
 
 export interface Miasma {
   version: string;
@@ -77,14 +102,20 @@ export interface Miasma {
   pawDots(display: Display, pens: Pens, rightX: number, centreY: number, pages: number, current: number): number;
   verdictScale(display: Display, pens: Pens, x: number, y: number, width: number, level: VerdictLevel): number;
   verdictCard(display: Display, pens: Pens, x: number, y: number, width: number, height: number, props: VerdictCardProps): void;
+  verdictTile(display: Display, pens: Pens, x: number, y: number, width: number, height: number, props: VerdictTileProps): void;
   metricTile(display: Display, pens: Pens, x: number, y: number, width: number, height: number, props: MetricTileProps): void;
+  lightTile(display: Display, pens: Pens, x: number, y: number, width: number, height: number, props: LightTileProps): void;
+  spectrumChart(display: Display, pens: Pens, x: number, y: number, width: number, height: number, props: SpectrumChartProps): void;
+  light: MiasmaLight;
   segmentedControl(display: Display, pens: Pens, x: number, y: number, width: number, height: number, labels: string[], selected: number, pressed?: number): void;
   button(display: Display, pens: Pens, x: number, y: number, label: string, variant: "primary" | "secondary", pressed?: boolean): number;
   notice(display: Display, pens: Pens, x: number, y: number, width: number, props: NoticeProps): number;
   settlingMeter(display: Display, pens: Pens, x: number, y: number, width: number, secondsLeft: number, secondsTotal: number): void;
   historyChart(display: Display, pens: Pens, x: number, y: number, width: number, height: number, props: HistoryChartProps): void;
   quantityPicker(display: Display, pens: Pens, x: number, y: number, width: number, quantities: Quantity[], selected: number): void;
-  screens: Record<"sensorCheck" | "liveReadout" | "home" | "history", (display: Display, pens: Pens, options?: object) => void>;
+  screens: Record<"sensorCheck" | "liveReadout" | "home" | "verdicts" | "history" | "light", (display: Display, pens: Pens, options?: object) => void>;
+  /** Sample data for the previews, including sample.light.warmLed, coolLed and bulb, each a LightReading. */
+  sample: { light: Record<"warmLed" | "coolLed" | "bulb", LightReading>; verdicts: VerdictTileProps[]; [name: string]: unknown };
   /** Draw at device resolution into a canvas, and redraw when the page's theme changes. */
   mount(target: string | HTMLCanvasElement, draw: (display: Display, pens: Pens) => void, options?: { width?: number; height?: number; zoom?: number }): () => void;
 }

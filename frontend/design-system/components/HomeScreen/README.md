@@ -1,15 +1,15 @@
 # HomeScreen
 
-The screen Miasma lives on: the verdict at a glance, then the four readings people ask about most.
+The screen Miasma lives on: the verdict at a glance, then six readings, with air pressure first, because Miasma is first of all Mog's barometer.
 
 **Status:** proposal; not in `src/` yet. It replaces the live readout as the screen after the sensor check.
 
 ## What it shows
 
-- A `ScreenHeader` with the time (`14:32`), the date in `ink-muted`, and `PawDots` on page 0.
-- The `VerdictCard` at (24, 60), 432 by 184.
-- Four `MetricTile`s, 208 by 90 with 16 px gutters: temperature, humidity, CO2, and pressure. Each opens its History.
-- When a `Notice` is due, it takes the lower row of tiles.
+- A `ScreenHeader` with the time (`14:32`), the date in `ink-muted`, and `PawDots` on page 0 of 5.
+- The `VerdictCard` at (24, 60), 432 by 90, for the worst of the readings that feed the verdict. Touching it opens the Verdicts screen.
+- Six tiles, `tile-width` by `tile-height` (210 by 90), in two columns of three with `space-3` (12 px) gutters, from y 162 to the bottom margin. The left column is the weather: pressure, temperature and humidity. The right column is the room: CO2, PM2.5 and the `LightTile`. Each `MetricTile` opens its History, and the `LightTile` opens the Light screen.
+- When a `Notice` is due, it takes the bottom row, humidity and the light, at 432 by 90.
 
 ## Draw it
 

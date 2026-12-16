@@ -60,6 +60,23 @@ COLOURS = {
         "series-gas": (245, 194, 231),
         "series-light": (249, 226, 175),
         "series-lightning": (137, 180, 250),
+        "spectrum-well": (17, 17, 27),
+        "spectrum-pressed": (49, 50, 68),
+        "spectrum-ink": (205, 214, 244),
+        "spectrum-ink-muted": (166, 173, 200),
+        "spectrum-ink-faint": (147, 153, 178),
+        "band-405": (139, 0, 255),
+        "band-425": (132, 0, 255),
+        "band-450": (86, 0, 255),
+        "band-475": (0, 206, 255),
+        "band-515": (0, 255, 178),
+        "band-550": (68, 255, 1),
+        "band-555": (127, 255, 0),
+        "band-600": (255, 93, 0),
+        "band-640": (255, 0, 56),
+        "band-690": (255, 0, 66),
+        "band-745": (255, 0, 66),
+        "band-855": (166, 173, 200),
     },
     LATTE: {
         "surface": (239, 241, 245),
@@ -105,6 +122,23 @@ COLOURS = {
         "series-gas": (196, 83, 167),
         "series-light": (179, 111, 3),
         "series-lightning": (30, 102, 245),
+        "spectrum-well": (17, 17, 27),
+        "spectrum-pressed": (49, 50, 68),
+        "spectrum-ink": (205, 214, 244),
+        "spectrum-ink-muted": (166, 173, 200),
+        "spectrum-ink-faint": (147, 153, 178),
+        "band-405": (139, 0, 255),
+        "band-425": (132, 0, 255),
+        "band-450": (86, 0, 255),
+        "band-475": (0, 206, 255),
+        "band-515": (0, 255, 178),
+        "band-550": (68, 255, 1),
+        "band-555": (127, 255, 0),
+        "band-600": (255, 93, 0),
+        "band-640": (255, 0, 56),
+        "band-690": (255, 0, 66),
+        "band-745": (255, 0, 66),
+        "band-855": (166, 173, 200),
     },
 }
 
@@ -133,11 +167,12 @@ SPACE_6 = const(24)
 SPACE_8 = const(32)
 SPACE_12 = const(48)
 SCREEN = const(480)
-TOUCH_MIN = const(64)
+TOUCH_MIN = const(48)
 BADGE_HEIGHT = const(26)
 ROW_PITCH = const(34)
 LINE_PITCH = const(16)
-TILE_WIDTH = const(208)
+TILE_WIDTH = const(210)
+TILE_HEIGHT = const(90)
 RADIUS_NONE = const(0)
 RADIUS_SM = const(4)
 RADIUS_MD = const(8)

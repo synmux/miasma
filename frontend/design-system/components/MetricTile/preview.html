@@ -1,23 +1,25 @@
-<!-- @dsCard group="Home" height=232 -->
+<!-- @dsCard group="Home" height=334 -->
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>MetricTile</title></head>
 <body>
 <div class="mi-stage">
-<canvas id="preview" aria-label="Metric tiles: temperature rising, humidity steady, CO2 falling, and a pressed tile"></canvas>
+<canvas id="preview" aria-label="Home's grid of tiles: pressure, temperature and a stale humidity reading on the left, CO2, a pressed PM2.5 tile and the light tile on the right"></canvas>
 </div>
 <script>
 Miasma.mount("#preview", function (display, pens) {
   var tiles = [
-    { quantity: "temperature", label: "Temp", value: "21.4", unit: "°C", trend: "up" },
-    { quantity: "humidity", label: "Humidity", value: "48", unit: "%RH", trend: "flat" },
-    { quantity: "co2", label: "CO2", value: "612", unit: "ppm", trend: "down" },
-    { quantity: "particles", label: "PM2.5", value: "3", unit: "ug/m3", pressed: true },
+    [0, 0, { quantity: "pressure", label: "Pressure", value: "1000", unit: "hPa", change: "-1.4", trend: "down" }],
+    [0, 1, { quantity: "temperature", label: "Temp", value: "21.4", unit: "°C", trend: "up" }],
+    [0, 2, { quantity: "humidity", label: "Humidity", value: "48", unit: "%RH", stale: true }],
+    [1, 0, { quantity: "co2", label: "CO2", value: "612", unit: "ppm", trend: "down" }],
+    [1, 1, { quantity: "particles", label: "PM2.5", value: "3", unit: "ug/m3", trend: "flat", pressed: true }],
   ];
-  tiles.forEach(function (tile, index) {
-    Miasma.metricTile(display, pens, 24 + (index % 2) * 224, 16 + Math.floor(index / 2) * 106, 208, 90, tile);
+  tiles.forEach(function (tile) {
+    Miasma.metricTile(display, pens, 24 + tile[0] * 222, 12 + tile[1] * 102, 210, 90, tile[2]);
   });
-}, { width: 480, height: 216 });
+  Miasma.lightTile(display, pens, 246, 216, 210, 90, { state: "reading", kelvin: 2700 });
+}, { width: 480, height: 318 });
 </script>
 </body>
 </html>

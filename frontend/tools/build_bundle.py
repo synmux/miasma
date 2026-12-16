@@ -1,17 +1,53 @@
 """Build the design system's components/bundle.js from bundle/miasma.js and the generated font and icon tables.
 
-Run it on the computer from the repository root, after build_tokens.py, build_fonts.py and build_icons.py:
+Run it on the computer from the repository root, after build_tokens.py, build_fonts.py and build_icons.py. It also
+copies the light constants from frontend/device/miasma_light.py, so the previews judge light as the Presto does:
 
     uv run --no-project python frontend/tools/build_bundle.py
 """
 
+import importlib
 import json
+import sys
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIRECTORY = REPOSITORY_ROOT / "frontend" / "tools"
 DESIGN_SYSTEM_DIRECTORY = REPOSITORY_ROOT / "frontend" / "design-system"
+DEVICE_DIRECTORY = REPOSITORY_ROOT / "frontend" / "device"
 DATA_MARKER = "__MIASMA_DATA__"
+
+
+def load_light_module():
+    """Import frontend/device/miasma_light.py under CPython, with a stand-in for MicroPython's const()."""
+    import types
+
+    if "micropython" not in sys.modules:
+        stand_in = types.ModuleType("micropython")
+        stand_in.const = lambda value: value
+        sys.modules["micropython"] = stand_in
+    sys.path.insert(0, str(DEVICE_DIRECTORY))
+    try:
+        return importlib.import_module("miasma_light")
+    finally:
+        sys.path.remove(str(DEVICE_DIRECTORY))
+
+
+def light_constants():
+    """The constants that the previews' light functions share with the Presto's."""
+    light = load_light_module()
+    return {
+        "bands": [list(band) for band in light.BANDS],
+        "blueChannels": list(light.BLUE_CHANNELS),
+        "visibleChannels": list(light.VISIBLE_CHANNELS),
+        "blueShareLimits": [list(limit) for limit in light.BLUE_SHARE_LIMITS],
+        "darkLimit": light.DARK_LIMIT_MW_PER_M2,
+        "warmLimit": light.WARM_LIMIT_K,
+        "coolLimit": light.COOL_LIMIT_K,
+        "lowestCct": light.LOWEST_CCT_K,
+        "highestCct": light.HIGHEST_CCT_K,
+        "colouredDuv": light.COLOURED_LIGHT_DUV,
+    }
 
 
 def main():
@@ -25,6 +61,7 @@ def main():
         "page194": fonts["page194"],
         "icons": icons,
         "colourTokens": [token["name"] for token in tokens["color"]["tokens"]],
+        "light": light_constants(),
     }
     source = (TOOLS_DIRECTORY / "bundle" / "miasma.js").read_text()
     if source.count(DATA_MARKER) != 1:

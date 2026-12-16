@@ -77,3 +77,28 @@ text, 3:1 for large text (24 px and up), marks, and outlines.
 | `series-lightning` on `surface` | 3.0:1 | 8.29 | 4.44 |
 | `series-lightning` on `surface-well` | 3.0:1 | 8.60 | 4.13 |
 | `series-lightning` on `surface-tile` | 3.0:1 | 6.28 | 3.85 |
+| `spectrum-ink` on `spectrum-well` | 4.5:1 | 13.24 | 13.24 |
+| `spectrum-ink` on `spectrum-pressed` | 4.5:1 | 9.00 | 9.00 |
+| `spectrum-ink-muted` on `spectrum-well` | 4.5:1 | 8.60 | 8.60 |
+| `spectrum-ink-muted` on `spectrum-pressed` | 4.5:1 | 5.85 | 5.85 |
+| `spectrum-ink-faint` on `spectrum-well` | 4.5:1 | 6.80 | 6.80 |
+| `spectrum-ink-faint` on `spectrum-pressed` | 4.5:1 | 4.63 | 4.63 |
+
+## Band colours on the spectrum well
+
+For information, with no floor. A band's fill is its identity, the colour of its light, and a 2 px
+`spectrum-ink` cap carries its value, so a dark violet bar still has an edge that reads.
+
+| Band | Colour | On `spectrum-well` |
+| --- | --- | --- |
+| `band-405` | `#8b00ff` | 3.21 |
+| `band-425` | `#8400ff` | 3.09 |
+| `band-450` | `#5600ff` | 2.53 |
+| `band-475` | `#00ceff` | 10.25 |
+| `band-515` | `#00ffb2` | 14.40 |
+| `band-550` | `#44ff01` | 14.00 |
+| `band-555` | `#7fff00` | 14.55 |
+| `band-600` | `#ff5d00` | 6.15 |
+| `band-640` | `#ff0038` | 4.79 |
+| `band-690` | `#ff0042` | 4.81 |
+| `band-745` | `#ff0042` | 4.81 |

@@ -6,7 +6,7 @@ A row of chips along the bottom of the History screen, one per quantity, that pi
 
 ## Provide
 
-- `quantities`: up to six series, in a fixed order: temperature, humidity, CO2, particles, gas, pressure.
+- `quantities`: up to six series, in a fixed order: pressure, temperature, humidity, CO2, particles, gas. That is Home's order, with gas, which has no tile on Home, last.
 - `selected`: the index of the quantity on the chart.
 
 ## Use

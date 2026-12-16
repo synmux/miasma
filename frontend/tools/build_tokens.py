@@ -11,6 +11,10 @@ Every colour is a Catppuccin colour except the lime, which comes from the middle
 wordmark (src/images/splash.png). Where a Latte accent cannot carry small text or a mark on the Presto, the script
 keeps its hue and chroma and lowers only its OKLCH lightness, one small step at a time, until every pair passes.
 Contrast is measured after RGB565 quantisation, because that is what the panel shows.
+
+The spectrum tokens are the exception to theming: light is shown on a dark well in both themes, as it would look in a
+dark room, so they hold the same values in Latte and Mocha. Each band colour is the most saturated sRGB colour with
+the OKLab hue of monochromatic light at that band's peak, from the CIE 1931 colour matching functions.
 """
 
 import json
@@ -28,6 +32,23 @@ WORDMARK_LIME = "#b5e84c"
 # How far past each floor a deepened colour must land, so that rounding never tips a pair back under it.
 DEEPEN_MARGIN = 0.15
 DEEPEN_STEP = 0.004
+
+# CIE 1931 2-degree colour matching functions (x-bar, y-bar, z-bar) at the AS7343's visible band peaks, in nm.
+BAND_COLOUR_MATCHING = {
+    405: (0.023190, 0.000640, 0.110200),
+    425: (0.214770, 0.007300, 1.039050),
+    450: (0.336200, 0.038000, 1.772110),
+    475: (0.142100, 0.112600, 1.041900),
+    515: (0.029100, 0.608200, 0.111700),
+    550: (0.433450, 0.994950, 0.008750),
+    555: (0.512050, 1.000000, 0.005750),
+    600: (1.062200, 0.631000, 0.000800),
+    640: (0.447900, 0.175000, 0.000020),
+    690: (0.022700, 0.008210, 0.000000),
+    745: (0.000476, 0.000172, 0.000000),
+}
+# The near-infrared band, which no one can see. Drawn as an outline, never a fill.
+INFRARED_BAND_NM = 855
 
 CATPPUCCIN = {
     "mocha": {
@@ -199,6 +220,48 @@ def deepen(colour_hex, floors):
     raise ValueError(f"{colour_hex} cannot reach {floors} by darkening")
 
 
+def xyz_hue_degrees(xyz):
+    """The OKLab hue of a colour given as CIE XYZ, which may lie outside sRGB, as monochromatic light does."""
+    x_value, y_value, z_value = xyz
+    long_cone = 0.8189330101 * x_value + 0.3618667424 * y_value - 0.1288597137 * z_value
+    medium_cone = 0.0329845436 * x_value + 0.9293118715 * y_value + 0.0361456387 * z_value
+    short_cone = 0.0482003018 * x_value + 0.2643662691 * y_value + 0.6338517070 * z_value
+    long_root, medium_root, short_root = (
+        math.copysign(abs(value) ** (1 / 3), value) for value in (long_cone, medium_cone, short_cone)
+    )
+    axis_a = 1.9779984951 * long_root - 2.4285922050 * medium_root + 0.4505937099 * short_root
+    axis_b = 0.0259040371 * long_root + 0.7827717662 * medium_root - 0.8086757660 * short_root
+    return math.degrees(math.atan2(axis_b, axis_a)) % 360
+
+
+def most_saturated_hex(hue_degrees):
+    """The sRGB colour with the most OKLCH chroma at this hue: the gamut's cusp."""
+    best_lightness, best_chroma = 0.0, -1.0
+    for step in range(200, 1001):
+        lightness = step / 1000
+        low, high = 0.0, 0.5
+        for _ in range(30):
+            chroma = (low + high) / 2
+            if all(-1e-9 <= channel <= 1 + 1e-9 for channel in oklch_to_linear(lightness, chroma, hue_degrees)):
+                low = chroma
+            else:
+                high = chroma
+        if low > best_chroma:
+            best_lightness, best_chroma = lightness, low
+    return format_hex(
+        *(linear_to_channel(channel) for channel in oklch_to_linear(best_lightness, best_chroma, hue_degrees))
+    )
+
+
+def band_colours():
+    """One colour per visible band, named band-<peak nm>, and the infrared band as an alias of the muted ink."""
+    colours = {
+        f"band-{peak}": most_saturated_hex(xyz_hue_degrees(matching)) for peak, matching in BAND_COLOUR_MATCHING.items()
+    }
+    colours[f"band-{INFRARED_BAND_NM}"] = "{spectrum-ink-muted}"
+    return colours
+
+
 def blend(base_hex, top_hex, top_share):
     """Mix two colours in sRGB, as a solid wash drawn without alpha on the Presto would look."""
     return format_hex(
@@ -208,6 +271,9 @@ def blend(base_hex, top_hex, top_share):
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The tokens
+
+
+BAND_COLOURS = band_colours()
 
 
 def build_theme(theme_id):
@@ -283,6 +349,15 @@ def build_theme(theme_id):
     for quantity, source in series_sources:
         series_floors = [(ground, 3.0) for ground in text_grounds]
         values[f"series-{quantity}"] = deepen(palette[source], series_floors) if is_latte else palette[source]
+
+    # Light is shown on a dark well in both themes, so these are Mocha's colours in Latte too.
+    mocha = CATPPUCCIN["mocha"]
+    values["spectrum-well"] = mocha["crust"]
+    values["spectrum-pressed"] = mocha["surface0"]
+    values["spectrum-ink"] = mocha["text"]
+    values["spectrum-ink-muted"] = mocha["subtext0"]
+    values["spectrum-ink-faint"] = mocha["overlay2"]
+    values.update(BAND_COLOURS)
     return values
 
 
@@ -324,6 +399,11 @@ USAGE = {
     "fail-ink": "A failed row's name and lines on `surface-well`, and any error text on `surface` or `surface-tile`.",
     "pending": "Badge fill while a check runs (checking) or a sensor starts.",
     "on-pending": "Text on `pending`.",
+    "spectrum-well": "The dark ground under anything that shows light: the light tile and the Light screen's spectrum. The same in both themes.",
+    "spectrum-pressed": "The light tile while a finger is on it.",
+    "spectrum-ink": "Text, value caps and the chart baseline on `spectrum-well`.",
+    "spectrum-ink-muted": "Labels, units and wavelengths on `spectrum-well`, and the infrared bar's outline.",
+    "spectrum-ink-faint": "A missing reading's `--` on `spectrum-well`.",
 }
 
 VERDICT_USAGE = {
@@ -354,6 +434,11 @@ def usage_for(name):
         if name.endswith("-wash"):
             return f"The verdict card's ground at the {level} level. `ink` reads on it, and `verdict-{level}` as large text and marks."
         return VERDICT_USAGE[level]
+    if name.startswith("band-"):
+        peak = int(name.removeprefix("band-"))
+        if peak == INFRARED_BAND_NM:
+            return "The AS7343's near-infrared band, 855 nm, which no one can see: an outline in `spectrum-ink-muted`, never a fill. Alias of `spectrum-ink-muted`."
+        return f"The {peak} nm band's bar on the Light screen: the most saturated sRGB colour with the hue of {peak} nm light. Fill only, on `spectrum-well`; a `spectrum-ink` cap carries the value."
     if name.startswith("series-"):
         return SERIES_USAGE[name.removeprefix("series-")] + " 3:1 on `surface`, `surface-well` and `surface-tile`."
     raise KeyError(name)
@@ -382,6 +467,11 @@ CHECKS = (
         for quantity in ("temperature", "humidity", "pressure", "co2", "particles", "gas", "light", "lightning")
         for ground in TEXT_GROUNDS
     ]
+    + [
+        (f"spectrum-{ink}", ground, 4.5)
+        for ink in ("ink", "ink-muted", "ink-faint")
+        for ground in ("spectrum-well", "spectrum-pressed")
+    ]
 )
 
 
@@ -394,8 +484,8 @@ BITMAP6_STYLES = [
         "display",
         10,
         70,
-        "Fresh",
-        "The verdict word on the Home screen's card. bitmap6 at scale 10. One word, never a sentence.",
+        "4200",
+        "The colour temperature on the Light screen. bitmap6 at scale 10. One number, never a sentence.",
     ),
     (
         "numeral",
@@ -409,7 +499,7 @@ BITMAP6_STYLES = [
         5,
         36,
         "Sensor check",
-        "A screen's title where the screen has room for one, as on the sensor check. bitmap6 at scale 5.",
+        "The verdict word on the verdict card, and a screen's title where the screen has room for one, as on the sensor check. bitmap6 at scale 5.",
     ),
     (
         "heading",
@@ -483,8 +573,12 @@ SPACING = [
         "value": "8px",
         "usage": "Padding inside badges and chips; gap between stacked lines of different styles.",
     },
-    {"name": "space-3", "value": "12px", "usage": "The live readout's margin; padding inside a tile's corners."},
-    {"name": "space-4", "value": "16px", "usage": "Gutter between tiles; padding inside cards and notices."},
+    {
+        "name": "space-3",
+        "value": "12px",
+        "usage": "The live readout's margin; padding inside a tile's corners and the verdict card; the gutter between Home's tiles.",
+    },
+    {"name": "space-4", "value": "16px", "usage": "Padding inside notices and the spectrum well."},
     {"name": "space-6", "value": "24px", "usage": "The screen margin on every screen that has room for it."},
     {"name": "space-8", "value": "32px", "usage": "Gap between a screen's header and its first block."},
     {"name": "space-12", "value": "48px", "usage": "Header band height: the space a screen's title row takes."},
@@ -495,16 +589,21 @@ SIZES = [
     {"name": "screen", "value": "480px", "usage": "The panel's width and height with Presto(full_res=True)."},
     {
         "name": "touch-min",
-        "value": "64px",
-        "usage": "The smallest side of anything a finger presses: about 9.4 mm on the glass.",
+        "value": "48px",
+        "usage": "The smallest side of anything a finger presses: about 7.2 mm on the glass. Buttons and segmented controls are this tall.",
     },
     {"name": "badge-height", "value": "26px", "usage": "A status badge, as the sensor check draws it (BADGE_HEIGHT)."},
     {"name": "row-pitch", "value": "34px", "usage": "One row of the sensor check (ROW_PITCH)."},
     {"name": "line-pitch", "value": "16px", "usage": "One line of `body` in the live readout (LINE_PITCH)."},
     {
         "name": "tile-width",
-        "value": "208px",
+        "value": "210px",
         "usage": "A Home screen tile: half the screen inside the margins, less half a gutter.",
+    },
+    {
+        "name": "tile-height",
+        "value": "90px",
+        "usage": "A Home screen tile: an icon row and a numeral row. Three rows of tiles and the verdict card fill Home.",
     },
 ]
 
@@ -657,6 +756,23 @@ def main():
             if ratio < floor:
                 failures.append(f"{theme_id}: {token} on {ground} is {ratio:.2f}, under {floor}")
         report_lines.append(f"| `{token}` on `{ground}` | {floor}:1 | {ratios['mocha']:.2f} | {ratios['latte']:.2f} |")
+
+    report_lines.extend(
+        [
+            "",
+            "## Band colours on the spectrum well",
+            "",
+            "For information, with no floor. A band's fill is its identity, the colour of its light, and a 2 px",
+            "`spectrum-ink` cap carries its value, so a dark violet bar still has an edge that reads.",
+            "",
+            "| Band | Colour | On `spectrum-well` |",
+            "| --- | --- | --- |",
+        ]
+    )
+    for peak in BAND_COLOUR_MATCHING:
+        band_hex = resolve(themes["mocha"], f"band-{peak}")
+        well_ratio = panel_contrast(band_hex, resolve(themes["mocha"], "spectrum-well"))
+        report_lines.append(f"| `band-{peak}` | `{band_hex}` | {well_ratio:.2f} |")
 
     # Two tokens that must look different on the panel must not quantise to the same RGB565 word.
     for theme_id, _ in THEMES:

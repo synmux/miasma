@@ -1,0 +1,27 @@
+<!-- @dsCard group="Light" height=690 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SpectrumChart</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Spectra of three lamps: a warm white LED, a cool white LED with its blue spike, and a filament bulb whose infrared runs off the top"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  var lamps = [
+    ["Warm white LED, 150 lux", Miasma.sample.light.warmLed],
+    ["Cool white LED, 420 lux", Miasma.sample.light.coolLed],
+    ["Filament bulb, 120 lux", Miasma.sample.light.bulb],
+  ];
+  lamps.forEach(function (lamp, index) {
+    var top = 8 + index * 222;
+    display.setPen(pens.spectrum_well);
+    Miasma.roundedRectangle(display, 24, top, 432, 210, 8);
+    display.setPen(pens.spectrum_ink_muted);
+    display.text(lamp[0], 40, top + 12, 4096, 2);
+    Miasma.spectrumChart(display, pens, 40, top + 36, 400, 158, { irradiance: lamp[1].irradiance });
+  });
+}, { width: 480, height: 674 });
+</script>
+</body>
+</html>

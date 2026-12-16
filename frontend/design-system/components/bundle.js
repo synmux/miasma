@@ -13,7 +13,7 @@
 (function () {
   "use strict";
 
-  var DATA = {"fonts":{"Bitmap6":{"height":6,"max_width":6,"widths":[3,1,3,5,5,5,6,1,2,2,3,3,1,3,1,3,5,2,4,4,5,4,5,5,5,5,1,1,3,3,3,4,6,5,5,4,5,4,4,5,4,3,4,4,4,5,5,5,5,5,5,4,5,5,5,5,4,4,4,2,3,2,3,3,2,5,5,4,5,4,4,5,4,3,4,4,4,5,5,5,5,5,5,4,5,5,5,5,4,4,4,3,1,3,3,1,5,5,4,5,5,4,4,4,3],"data":[0,0,0,0,0,0,46,0,0,0,0,0,6,0,6,0,0,0,20,62,20,62,20,0,4,42,62,42,16,0,34,16,8,4,34,0,20,42,42,44,16,40,6,0,0,0,0,0,28,34,0,0,0,0,34,28,0,0,0,0,20,8,20,0,0,0,8,28,8,0,0,0,96,0,0,0,0,0,8,8,8,0,0,0,32,0,0,0,0,0,48,12,2,0,0,0,28,34,34,34,30,0,2,62,0,0,0,0,50,42,42,36,0,0,42,42,42,22,0,0,14,16,16,62,16,0,46,42,42,18,0,0,60,42,42,42,18,0,6,2,34,18,14,0,20,42,42,42,22,0,4,42,42,42,30,0,36,0,0,0,0,0,100,0,0,0,0,0,8,20,34,0,0,0,20,20,20,0,0,0,34,20,8,0,0,0,2,42,10,4,0,0,60,2,26,42,34,30,60,18,18,18,62,0,60,42,42,46,16,0,28,34,34,34,0,0,60,34,34,34,28,0,60,42,42,42,0,0,60,18,18,18,0,0,60,34,34,42,26,0,62,8,8,62,0,0,34,62,34,0,0,0,48,34,34,30,0,0,62,8,12,50,0,0,62,32,32,32,0,0,60,2,60,2,60,0,60,2,2,2,62,0,28,34,34,34,30,0,60,18,18,18,14,0,28,34,34,98,30,0,60,18,18,50,14,0,36,42,42,18,0,0,2,2,62,2,2,0,30,32,32,32,30,0,14,16,32,16,14,0,62,32,30,32,30,0,54,8,8,54,0,0,38,40,40,30,0,0,50,42,42,38,0,0,62,34,0,0,0,0,2,12,48,0,0,0,34,62,0,0,0,0,4,2,4,0,0,0,32,32,32,0,0,0,2,4,0,0,0,0,60,18,18,18,62,0,60,42,42,46,16,0,28,34,34,34,0,0,60,34,34,34,28,0,60,42,42,42,0,0,60,18,18,18,0,0,60,34,34,42,26,0,62,8,8,62,0,0,34,62,34,0,0,0,48,34,34,30,0,0,62,8,12,50,0,0,62,32,32,32,0,0,60,2,60,2,62,0,60,2,2,2,62,0,28,34,34,34,30,0,60,18,18,18,14,0,28,34,34,98,30,0,60,18,18,50,14,0,36,42,42,18,0,0,2,2,62,2,2,0,30,32,32,32,30,0,14,16,32,16,14,0,62,32,30,32,30,0,54,8,8,54,0,0,38,40,40,30,0,0,50,42,42,38,0,0,8,62,34,0,0,0,62,0,0,0,0,0,34,62,8,0,0,0,4,2,2,0,0,0,0,0,0,0,0,0,60,18,60,42,42,0,63,18,18,18,14,0,62,10,42,52,0,0,60,18,60,42,42,0,63,18,18,18,14,0,8,60,42,42,0,0,38,40,40,30,0,0,28,34,34,34,0,0,2,5,2,0,0,0,0,0,1,2,0,0,0,0,2,1,0,0,0,2,1,2,0,0,0,1,2,1,2,0,0,1,0,1,0,0,0,2,5,2,0,0,0,64,32,16,0,0,0,0,40,16,0,0]},"Bitmap8":{"height":8,"max_width":5,"widths":[3,1,3,5,4,4,4,1,3,3,3,3,2,3,2,4,4,3,4,4,4,4,4,4,4,4,1,2,3,3,3,4,4,4,4,4,4,4,4,4,4,3,4,4,4,5,4,4,4,4,4,4,5,4,4,5,4,4,4,2,4,2,3,3,4,4,4,4,4,4,4,4,4,3,4,4,3,5,4,4,4,4,4,4,4,4,4,5,4,4,4,3,1,3,4,1,5,4,4,5,4,4,4,4,3],"data":[0,0,0,0,0,95,0,0,0,0,3,0,3,0,0,40,124,40,124,40,36,122,47,18,0,102,16,8,102,0,54,73,73,124,0,3,0,0,0,0,28,34,65,0,0,65,34,28,0,0,84,56,84,0,0,16,56,16,0,0,128,96,0,0,0,16,16,16,0,0,96,96,0,0,0,96,24,6,1,0,62,65,65,62,0,66,127,64,0,0,98,81,73,70,0,33,73,77,51,0,24,22,17,127,0,79,73,73,49,0,60,74,73,48,0,1,97,25,7,0,54,73,73,54,0,6,73,41,30,0,51,0,0,0,0,128,108,0,0,0,16,40,68,0,0,40,40,40,0,0,68,40,16,0,0,2,81,9,6,0,62,73,85,94,0,126,9,9,126,0,127,73,73,54,0,62,65,65,34,0,127,65,65,62,0,127,73,73,65,0,127,9,9,1,0,62,65,73,121,0,127,8,8,127,0,65,127,65,0,0,48,64,64,63,0,127,8,20,99,0,127,64,64,64,0,127,2,4,2,127,127,2,4,127,0,62,65,65,62,0,127,9,9,6,0,62,65,33,94,0,127,9,25,102,0,70,73,73,49,0,1,1,127,1,1,63,64,64,63,0,127,64,32,31,0,63,64,32,64,63,119,8,8,119,0,71,72,72,63,0,113,73,69,67,0,127,65,0,0,0,1,6,24,96,0,65,127,0,0,0,4,2,4,0,0,64,64,64,0,0,1,1,0,0,0,32,84,84,120,0,127,68,68,56,0,56,68,68,40,0,56,68,68,127,0,56,84,84,88,0,126,9,9,2,0,24,164,164,124,0,127,4,4,120,0,4,125,64,0,0,96,128,128,125,0,127,16,40,68,0,1,127,64,0,0,124,4,120,4,120,124,4,4,120,0,56,68,68,56,0,252,36,36,24,0,24,36,36,252,0,124,8,4,4,0,72,84,84,36,0,62,68,68,32,0,60,64,64,124,0,124,64,32,28,0,60,64,32,64,60,108,16,16,108,0,28,160,160,124,0,100,84,76,0,0,8,62,65,0,0,127,0,0,0,0,65,62,8,0,0,8,4,8,4,0,0,0,0,0,0,126,9,127,73,73,126,36,36,24,0,126,9,73,54,0,32,84,120,84,88,127,36,36,24,0,8,126,73,65,0,71,72,72,63,0,56,68,68,40,0,2,5,2,0,0,0,0,1,2,0,0,0,2,1,0,0,2,1,2,0,0,1,2,1,2,0,1,0,1,0,0,2,5,2,0,0,128,64,0,0,0,0,160,64,0]}},"extraCharacters":["\u00c6","\u00de","\u00df","\u00e6","\u00fe","\u00a3","\u00a5","\u00a9","\u00b0"],"page194":{"\u00a1":"i","\u00a2":" ","\u00a3":"\u0085","\u00a4":" ","\u00a5":"\u0086","\u00a6":" ","\u00a7":"S","\u00a8":" ","\u00a9":"\u0087","\u00aa":"a","\u00ab":"<","\u00ac":" ","\u00ad":" ","\u00ae":"R","\u00af":" ","\u00b0":"\u0088","\u00b1":" ","\u00b2":"2","\u00b3":"3","\u00b4":" ","\u00b5":" ","\u00b6":" ","\u00b7":" ","\u00b8":" ","\u00b9":" ","\u00ba":" ","\u00bb":" ","\u00bc":" ","\u00bd":" ","\u00be":" ","\u00bf":" "},"icons":{"cat-fresh":["...#...........#...","...##.........##...","...###.......###...","...#############...","..###############..","..####.#####.####..","..###.#.###.#.###..","###################","..#######.#######..","#######.#.#.#######","...#####.#.#####...","....###########....","......#######......"],"cat-fair":["...#...........#...","...##.........##...","...###.......###...","...#############...","..###############..","..###..#####..###..","..###..#####..###..","###################","..#######.#######..","########.#.########","...#############...","....###########....","......#######......"],"cat-stale":["...#...........#...","...##.........##...","...###.......###...","...#############...","..###############..","..###############..","..##...#####...##..","###################","..#######.#######..","########...########","...#############...","....###########....","......#######......"],"cat-poor":["...#...........#...","...##.........##...","...###.......###...","...#############...","..##.#########.##..","..###.#######.###..","..###..#####..###..","###################","..#######.#######..","########...########","...####.###.####...","....###########....","......#######......"],"cat-foul":["...................","...................","..##...........##..","...#############...","..##.#########.##..","..###.#######.###..","..##.#########.##..","###################","..#####.#.#.#####..","#######.....#######","...#####...#####...","....###########....","......#######......"],"cat-asleep":["...#...........#...","...##.........##...","...###.......###...","...#############...","..###############..","..###.#.###.#.###..","..####.#####.####..","###################","..#######.#######..","########.#.########","...#############...","....###########....","......#######......"],"cat-alert":["..#.............#..","..##...........##..","...###.......###...","...#############...","..###..#####..###..","..###..#####..###..","..###..#####..###..","###################","..#######.#######..","#########.#########","...#############...","....###########....","......#######......"],"temperature":[".....###.....","....#...#....","....#.#.#....","....#.#.#.##.","....#.#.#....","....#.#.#.##.","....#.#.#....","...#..#..#...","..#..###..#..","..#.#####.#..","..#..###..#..","...#.....#...","....#####...."],"humidity":["......#......","......#......",".....###.....",".....###.....","....#####....","...#######...","..#########..","..#########..",".##.########.",".##.########.","..##.######..","...#######...",".....###....."],"pressure":[".............","....#####....","..##.....##..",".#.........#.",".#.#.....#.#.","#.......#...#","#......#....#","#.....#.....#","#....###....#",".#...###...#.",".#.........#.","..##.....##..","....#####...."],"co2":[".............",".....###.....","....#...#....","..###...###..",".#.........#.","#...........#","#...........#",".###########.",".............",".##..##..###.","#...#..#...#.","#...#..#..#..",".##..##..###."],"particles":[".............","..##.....#...","..##.........","........###..",".#......###..","........###..","....##.......","....##.....#.","..#..........",".........##..",".###.....##..",".###..#......",".###........."],"gas":[".............","...#...#...#.","..#...#...#..","..#...#...#..","...#...#...#.","....#...#...#","....#...#...#","...#...#...#.","..#...#...#..","..#...#...#..","...#...#...#.",".............","#############"],"light":["......#......",".#....#....#.","..#.......#..",".....###.....","....#####....","...#######...","##.#######.##","...#######...","....#####....",".....###.....","..#.......#..",".#....#....#.","......#......"],"lightning":["......#####..",".....#####...",".....####....","....####.....","...####......","..#########..","..########...","......###....",".....###.....","....###......","....##.......","...##........","...#........."],"clock":["....#####....","..##.....##..",".#....#....#.",".#....#....#.","#.....#.....#","#.....#.....#","#.....####..#","#...........#","#...........#",".#.........#.",".#.........#.","..##.....##..","....#####...."],"paw":["..#.#..","..#.#..","#.....#","#.###.#",".#####.",".#####.","..###.."],"pip":[".......",".......","..###..","..###..","..###..",".......","......."],"trend-up":["...#...","..###..",".#.#.#.","#..#..#","...#...","...#...","...#..."],"trend-down":["...#...","...#...","...#...","#..#..#",".#.#.#.","..###..","...#..."],"trend-flat":[".......","....#..",".....#.","#######",".....#.","....#..","......."]},"colourTokens":["surface","surface-well","surface-tile","surface-pressed","line","line-strong","ink","ink-muted","ink-faint","lime","on-lime","lime-ink","lime-wash","ok","on-ok","ok-ink","warn","on-warn","warn-ink","fail","on-fail","fail-ink","warn-wash","pending","on-pending","verdict-fresh","verdict-fresh-wash","verdict-fair","verdict-fair-wash","verdict-stale","verdict-stale-wash","verdict-poor","verdict-poor-wash","verdict-foul","verdict-foul-wash","series-temperature","series-humidity","series-pressure","series-co2","series-particles","series-gas","series-light","series-lightning"]};
+  var DATA = {"fonts":{"Bitmap6":{"height":6,"max_width":6,"widths":[3,1,3,5,5,5,6,1,2,2,3,3,1,3,1,3,5,2,4,4,5,4,5,5,5,5,1,1,3,3,3,4,6,5,5,4,5,4,4,5,4,3,4,4,4,5,5,5,5,5,5,4,5,5,5,5,4,4,4,2,3,2,3,3,2,5,5,4,5,4,4,5,4,3,4,4,4,5,5,5,5,5,5,4,5,5,5,5,4,4,4,3,1,3,3,1,5,5,4,5,5,4,4,4,3],"data":[0,0,0,0,0,0,46,0,0,0,0,0,6,0,6,0,0,0,20,62,20,62,20,0,4,42,62,42,16,0,34,16,8,4,34,0,20,42,42,44,16,40,6,0,0,0,0,0,28,34,0,0,0,0,34,28,0,0,0,0,20,8,20,0,0,0,8,28,8,0,0,0,96,0,0,0,0,0,8,8,8,0,0,0,32,0,0,0,0,0,48,12,2,0,0,0,28,34,34,34,30,0,2,62,0,0,0,0,50,42,42,36,0,0,42,42,42,22,0,0,14,16,16,62,16,0,46,42,42,18,0,0,60,42,42,42,18,0,6,2,34,18,14,0,20,42,42,42,22,0,4,42,42,42,30,0,36,0,0,0,0,0,100,0,0,0,0,0,8,20,34,0,0,0,20,20,20,0,0,0,34,20,8,0,0,0,2,42,10,4,0,0,60,2,26,42,34,30,60,18,18,18,62,0,60,42,42,46,16,0,28,34,34,34,0,0,60,34,34,34,28,0,60,42,42,42,0,0,60,18,18,18,0,0,60,34,34,42,26,0,62,8,8,62,0,0,34,62,34,0,0,0,48,34,34,30,0,0,62,8,12,50,0,0,62,32,32,32,0,0,60,2,60,2,60,0,60,2,2,2,62,0,28,34,34,34,30,0,60,18,18,18,14,0,28,34,34,98,30,0,60,18,18,50,14,0,36,42,42,18,0,0,2,2,62,2,2,0,30,32,32,32,30,0,14,16,32,16,14,0,62,32,30,32,30,0,54,8,8,54,0,0,38,40,40,30,0,0,50,42,42,38,0,0,62,34,0,0,0,0,2,12,48,0,0,0,34,62,0,0,0,0,4,2,4,0,0,0,32,32,32,0,0,0,2,4,0,0,0,0,60,18,18,18,62,0,60,42,42,46,16,0,28,34,34,34,0,0,60,34,34,34,28,0,60,42,42,42,0,0,60,18,18,18,0,0,60,34,34,42,26,0,62,8,8,62,0,0,34,62,34,0,0,0,48,34,34,30,0,0,62,8,12,50,0,0,62,32,32,32,0,0,60,2,60,2,62,0,60,2,2,2,62,0,28,34,34,34,30,0,60,18,18,18,14,0,28,34,34,98,30,0,60,18,18,50,14,0,36,42,42,18,0,0,2,2,62,2,2,0,30,32,32,32,30,0,14,16,32,16,14,0,62,32,30,32,30,0,54,8,8,54,0,0,38,40,40,30,0,0,50,42,42,38,0,0,8,62,34,0,0,0,62,0,0,0,0,0,34,62,8,0,0,0,4,2,2,0,0,0,0,0,0,0,0,0,60,18,60,42,42,0,63,18,18,18,14,0,62,10,42,52,0,0,60,18,60,42,42,0,63,18,18,18,14,0,8,60,42,42,0,0,38,40,40,30,0,0,28,34,34,34,0,0,2,5,2,0,0,0,0,0,1,2,0,0,0,0,2,1,0,0,0,2,1,2,0,0,0,1,2,1,2,0,0,1,0,1,0,0,0,2,5,2,0,0,0,64,32,16,0,0,0,0,40,16,0,0]},"Bitmap8":{"height":8,"max_width":5,"widths":[3,1,3,5,4,4,4,1,3,3,3,3,2,3,2,4,4,3,4,4,4,4,4,4,4,4,1,2,3,3,3,4,4,4,4,4,4,4,4,4,4,3,4,4,4,5,4,4,4,4,4,4,5,4,4,5,4,4,4,2,4,2,3,3,4,4,4,4,4,4,4,4,4,3,4,4,3,5,4,4,4,4,4,4,4,4,4,5,4,4,4,3,1,3,4,1,5,4,4,5,4,4,4,4,3],"data":[0,0,0,0,0,95,0,0,0,0,3,0,3,0,0,40,124,40,124,40,36,122,47,18,0,102,16,8,102,0,54,73,73,124,0,3,0,0,0,0,28,34,65,0,0,65,34,28,0,0,84,56,84,0,0,16,56,16,0,0,128,96,0,0,0,16,16,16,0,0,96,96,0,0,0,96,24,6,1,0,62,65,65,62,0,66,127,64,0,0,98,81,73,70,0,33,73,77,51,0,24,22,17,127,0,79,73,73,49,0,60,74,73,48,0,1,97,25,7,0,54,73,73,54,0,6,73,41,30,0,51,0,0,0,0,128,108,0,0,0,16,40,68,0,0,40,40,40,0,0,68,40,16,0,0,2,81,9,6,0,62,73,85,94,0,126,9,9,126,0,127,73,73,54,0,62,65,65,34,0,127,65,65,62,0,127,73,73,65,0,127,9,9,1,0,62,65,73,121,0,127,8,8,127,0,65,127,65,0,0,48,64,64,63,0,127,8,20,99,0,127,64,64,64,0,127,2,4,2,127,127,2,4,127,0,62,65,65,62,0,127,9,9,6,0,62,65,33,94,0,127,9,25,102,0,70,73,73,49,0,1,1,127,1,1,63,64,64,63,0,127,64,32,31,0,63,64,32,64,63,119,8,8,119,0,71,72,72,63,0,113,73,69,67,0,127,65,0,0,0,1,6,24,96,0,65,127,0,0,0,4,2,4,0,0,64,64,64,0,0,1,1,0,0,0,32,84,84,120,0,127,68,68,56,0,56,68,68,40,0,56,68,68,127,0,56,84,84,88,0,126,9,9,2,0,24,164,164,124,0,127,4,4,120,0,4,125,64,0,0,96,128,128,125,0,127,16,40,68,0,1,127,64,0,0,124,4,120,4,120,124,4,4,120,0,56,68,68,56,0,252,36,36,24,0,24,36,36,252,0,124,8,4,4,0,72,84,84,36,0,62,68,68,32,0,60,64,64,124,0,124,64,32,28,0,60,64,32,64,60,108,16,16,108,0,28,160,160,124,0,100,84,76,0,0,8,62,65,0,0,127,0,0,0,0,65,62,8,0,0,8,4,8,4,0,0,0,0,0,0,126,9,127,73,73,126,36,36,24,0,126,9,73,54,0,32,84,120,84,88,127,36,36,24,0,8,126,73,65,0,71,72,72,63,0,56,68,68,40,0,2,5,2,0,0,0,0,1,2,0,0,0,2,1,0,0,2,1,2,0,0,1,2,1,2,0,1,0,1,0,0,2,5,2,0,0,128,64,0,0,0,0,160,64,0]}},"extraCharacters":["\u00c6","\u00de","\u00df","\u00e6","\u00fe","\u00a3","\u00a5","\u00a9","\u00b0"],"page194":{"\u00a1":"i","\u00a2":" ","\u00a3":"\u0085","\u00a4":" ","\u00a5":"\u0086","\u00a6":" ","\u00a7":"S","\u00a8":" ","\u00a9":"\u0087","\u00aa":"a","\u00ab":"<","\u00ac":" ","\u00ad":" ","\u00ae":"R","\u00af":" ","\u00b0":"\u0088","\u00b1":" ","\u00b2":"2","\u00b3":"3","\u00b4":" ","\u00b5":" ","\u00b6":" ","\u00b7":" ","\u00b8":" ","\u00b9":" ","\u00ba":" ","\u00bb":" ","\u00bc":" ","\u00bd":" ","\u00be":" ","\u00bf":" "},"icons":{"cat-fresh":["...#...........#...","...##.........##...","...###.......###...","...#############...","..###############..","..####.#####.####..","..###.#.###.#.###..","###################","..#######.#######..","#######.#.#.#######","...#####.#.#####...","....###########....","......#######......"],"cat-fair":["...#...........#...","...##.........##...","...###.......###...","...#############...","..###############..","..###..#####..###..","..###..#####..###..","###################","..#######.#######..","########.#.########","...#############...","....###########....","......#######......"],"cat-stale":["...#...........#...","...##.........##...","...###.......###...","...#############...","..###############..","..###############..","..##...#####...##..","###################","..#######.#######..","########...########","...#############...","....###########....","......#######......"],"cat-poor":["...#...........#...","...##.........##...","...###.......###...","...#############...","..##.#########.##..","..###.#######.###..","..###..#####..###..","###################","..#######.#######..","########...########","...####.###.####...","....###########....","......#######......"],"cat-foul":["...................","...................","..##...........##..","...#############...","..##.#########.##..","..###.#######.###..","..##.#########.##..","###################","..#####.#.#.#####..","#######.....#######","...#####...#####...","....###########....","......#######......"],"cat-asleep":["...#...........#...","...##.........##...","...###.......###...","...#############...","..###############..","..###.#.###.#.###..","..####.#####.####..","###################","..#######.#######..","########.#.########","...#############...","....###########....","......#######......"],"cat-alert":["..#.............#..","..##...........##..","...###.......###...","...#############...","..###..#####..###..","..###..#####..###..","..###..#####..###..","###################","..#######.#######..","#########.#########","...#############...","....###########....","......#######......"],"temperature":[".....###.....","....#...#....","....#.#.#....","....#.#.#.##.","....#.#.#....","....#.#.#.##.","....#.#.#....","...#..#..#...","..#..###..#..","..#.#####.#..","..#..###..#..","...#.....#...","....#####...."],"humidity":["......#......","......#......",".....###.....",".....###.....","....#####....","...#######...","..#########..","..#########..",".##.########.",".##.########.","..##.######..","...#######...",".....###....."],"pressure":[".............","....#####....","..##.....##..",".#.........#.",".#.#.....#.#.","#.......#...#","#......#....#","#.....#.....#","#....###....#",".#...###...#.",".#.........#.","..##.....##..","....#####...."],"co2":[".............",".....###.....","....#...#....","..###...###..",".#.........#.","#...........#","#...........#",".###########.",".............",".##..##..###.","#...#..#...#.","#...#..#..#..",".##..##..###."],"particles":[".............","..##.....#...","..##.........","........###..",".#......###..","........###..","....##.......","....##.....#.","..#..........",".........##..",".###.....##..",".###..#......",".###........."],"gas":[".............","...#...#...#.","..#...#...#..","..#...#...#..","...#...#...#.","....#...#...#","....#...#...#","...#...#...#.","..#...#...#..","..#...#...#..","...#...#...#.",".............","#############"],"light":["......#......",".#....#....#.","..#.......#..",".....###.....","....#####....","...#######...","##.#######.##","...#######...","....#####....",".....###.....","..#.......#..",".#....#....#.","......#......"],"lightning":["......#####..",".....#####...",".....####....","....####.....","...####......","..#########..","..########...","......###....",".....###.....","....###......","....##.......","...##........","...#........."],"clock":["....#####....","..##.....##..",".#....#....#.",".#....#....#.","#.....#.....#","#.....#.....#","#.....####..#","#...........#","#...........#",".#.........#.",".#.........#.","..##.....##..","....#####...."],"paw":["..#.#..","..#.#..","#.....#","#.###.#",".#####.",".#####.","..###.."],"pip":[".......",".......","..###..","..###..","..###..",".......","......."],"trend-up":["...#...","..###..",".#.#.#.","#..#..#","...#...","...#...","...#..."],"trend-down":["...#...","...#...","...#...","#..#..#",".#.#.#.","..###..","...#..."],"trend-flat":[".......","....#..",".....#.","#######",".....#.","....#..","......."]},"colourTokens":["surface","surface-well","surface-tile","surface-pressed","line","line-strong","ink","ink-muted","ink-faint","lime","on-lime","lime-ink","lime-wash","ok","on-ok","ok-ink","warn","on-warn","warn-ink","fail","on-fail","fail-ink","warn-wash","pending","on-pending","verdict-fresh","verdict-fresh-wash","verdict-fair","verdict-fair-wash","verdict-stale","verdict-stale-wash","verdict-poor","verdict-poor-wash","verdict-foul","verdict-foul-wash","series-temperature","series-humidity","series-pressure","series-co2","series-particles","series-gas","series-light","series-lightning","spectrum-well","spectrum-pressed","spectrum-ink","spectrum-ink-muted","spectrum-ink-faint","band-405","band-425","band-450","band-475","band-515","band-550","band-555","band-600","band-640","band-690","band-745","band-855"],"light":{"bands":[["F1",405,30],["F2",425,22],["FZ",450,55],["F3",475,30],["F4",515,40],["F5",550,35],["FY",555,100],["FXL",600,80],["F6",640,50],["F7",690,55],["F8",745,60],["NIR",855,54]],"blueChannels":["FZ","F3"],"visibleChannels":["F1","F2","FZ","F3","F4","F5","FY","FXL","F6","F7"],"blueShareLimits":[["fresh",0.09],["fair",0.17],["stale",0.2],["poor",0.24]],"darkLimit":35.0,"warmLimit":3300,"coolLimit":5300,"lowestCct":1667,"highestCct":25000,"colouredDuv":0.05}};
   var SCREEN = 480;
   var MARGIN = 24;
   var COLOUR_TOKENS = DATA.colourTokens;
@@ -306,27 +306,35 @@
     return 24;
   }
 
-  /** VerdictCard: the Home screen's first job, the verdict at a glance. */
+  /**
+   * VerdictCard: the verdict at a glance, 432 by 90. The cat and the word in the level's colour, the five-step scale
+   * in the top-right corner, and the reason and advice below the word.
+   */
   function verdictCard(display, pen, x, y, width, height, props) {
     var verdict = verdictFor(props.level);
     display.setPen(pen["verdict_" + verdict.level + "_wash"]);
     roundedRectangle(display, x, y, width, height, 16);
-    var catScale = 5, catSize = iconSize(verdict.cat, catScale);
-    var catX = x + 24, catY = y + 28;
+    var catScale = 3, catSize = iconSize(verdict.cat, catScale);
+    var catX = x + 20, catY = y + Math.floor((height - catSize[1]) / 2);
     display.setPen(pen["verdict_" + verdict.level]);
     drawIcon(display, verdict.cat, catX, catY, catScale);
-    var textX = catX + catSize[0] + 24;
-    display.text(verdict.word, textX, y + 22, 4096, 10);
+    var textX = catX + catSize[0] + 20;
+    display.text(verdict.word, textX, y + 12, 4096, 5);
+    verdictScale(display, pen, x + width - 20 - 160, y + 15, 160, verdict.level);
     display.setPen(pen.ink);
-    display.text(props.reason, textX, y + 92, 4096, 2);
+    display.text(props.reason, textX, y + 50, 4096, 2);
     if (props.advice) {
       display.setPen(pen.ink_muted);
-      display.text(props.advice, textX, y + 110, 4096, 2);
+      display.setFont("bitmap8");
+      display.text(props.advice, textX, y + 66, 4096, 2);
+      display.setFont("bitmap6");
     }
-    verdictScale(display, pen, x + 24, y + height - 24 - 24, width - 48, verdict.level);
   }
 
-  /** MetricTile: one quantity at a glance. Touching it opens that quantity's history. */
+  /**
+   * MetricTile: one quantity at a glance. Touching it opens that quantity's history. props.change, for pressure, is the
+   * change over the last 3 hours, drawn before the trend arrow.
+   */
   function metricTile(display, pen, x, y, width, height, props) {
     display.setPen(props.pressed ? pen.surface_pressed : pen.surface_tile);
     roundedRectangle(display, x, y, width, height, 8);
@@ -337,12 +345,208 @@
     if (props.trend) {
       drawIcon(display, "trend-" + props.trend, x + width - 12 - 14, y + 18, 2);
     }
-    display.setPen(props.stale ? pen.ink_faint : pen.ink);
+    if (props.change) {
+      textCentredOn(display, props.change, x + width - 12 - 14 - 6 - display.measureText(props.change, 2), y + 12 + 13, 2);
+    }
+    display.setPen(props.stale || props.value === "--" ? pen.ink_muted : pen.ink);
     var valueY = y + height - 12 - 36;
     display.text(props.value, x + 12, valueY, 4096, 6);
     var valueWidth = display.measureText(props.value, 6);
     display.setPen(pen.ink_muted);
     display.text(props.unit, x + 12 + valueWidth + 8, valueY + 6 * 6 - 6 * 2, 4096, 2);
+  }
+
+  /**
+   * VerdictTile: one reading's own verdict on the Verdicts screen, 210 by 141: its icon, name and level word, the
+   * reading, advice at stale and worse, and a VerdictScale along the bottom. props.level is null with no verdict.
+   */
+  function verdictTile(display, pen, x, y, width, height, props) {
+    display.setPen(props.pressed ? pen.surface_pressed : pen.surface_tile);
+    roundedRectangle(display, x, y, width, height, 8);
+    var centreY = y + 12 + 13;
+    display.setPen(pen["series_" + props.quantity]);
+    drawIcon(display, props.quantity, x + 12, y + 12, 2);
+    display.setPen(pen.ink_muted);
+    textCentredOn(display, props.label, x + 12 + 26 + 8, centreY, 2);
+    var word = props.level ? verdictFor(props.level).word : "--";
+    display.setPen(props.level ? pen.ink : pen.ink_muted);
+    textCentredOn(display, word, x + width - 12 - display.measureText(word, 3), centreY, 3);
+    display.setPen(pen.ink);
+    display.text(props.reading, x + 12, y + 46, 4096, 3);
+    if (props.advice) {
+      display.setFont("bitmap8");
+      display.text(props.advice, x + 12, y + 70, width - 24, 2);
+      display.setFont("bitmap6");
+    }
+    verdictScale(display, pen, x + 12, y + height - 12 - 24, width - 24, props.level);
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // Light, worked out as frontend/device/miasma_light.py works it out. The constants come from that module.
+
+  var LIGHT = DATA.light;
+  var XYZ_TO_SRGB = [
+    [3.2404542, -1.5371385, -0.4985314],
+    [-0.969266, 1.8760108, 0.041556],
+    [0.0556434, -0.2040259, 1.0572252],
+  ];
+
+  /** CIE 1931 (x, y) of a blackbody, by Kim et al.'s cubic fit, from 1667 K to 25000 K. */
+  function planckianXy(kelvin) {
+    var inverse = 1000 / kelvin, x, y;
+    if (kelvin <= 4000) x = -0.2661239 * Math.pow(inverse, 3) - 0.2343589 * inverse * inverse + 0.8776956 * inverse + 0.17991;
+    else x = -3.0258469 * Math.pow(inverse, 3) + 2.1070379 * inverse * inverse + 0.2226347 * inverse + 0.24039;
+    if (kelvin <= 2222) y = -1.1063814 * x * x * x - 1.3481102 * x * x + 2.18555832 * x - 0.20219683;
+    else if (kelvin <= 4000) y = -0.9549476 * x * x * x - 1.37418593 * x * x + 2.09137015 * x - 0.16748867;
+    else y = 3.081758 * x * x * x - 5.8733867 * x * x + 3.75112997 * x - 0.37001483;
+    return [x, y];
+  }
+
+  function encodeChannel(linear) {
+    var encoded = linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
+    return Math.min(255, Math.max(0, Math.round(encoded * 255)));
+  }
+
+  /** The brightest sRGB colour with a chromaticity's hue: negatives clipped, the largest channel full. */
+  function xyToRgb(x, y) {
+    var xyz = [x / y, 1, (1 - x - y) / y];
+    var linear = XYZ_TO_SRGB.map(function (row) { return Math.max(0, row[0] * xyz[0] + row[1] * xyz[1] + row[2] * xyz[2]); });
+    var brightest = Math.max.apply(null, linear);
+    return linear.map(function (channel) { return encodeChannel(channel / brightest); });
+  }
+
+  /** The colour of light at a colour temperature, as [r, g, b], clamped to the fit's range. */
+  function cctColour(kelvin) {
+    return xyToRgb.apply(null, planckianXy(Math.min(LIGHT.highestCct, Math.max(LIGHT.lowestCct, kelvin))));
+  }
+
+  /** "warm", "neutral" or "cool", by EN 12464-1's colour appearance groups. */
+  function describeCct(kelvin) {
+    return kelvin < LIGHT.warmLimit ? "warm" : kelvin <= LIGHT.coolLimit ? "neutral" : "cool";
+  }
+
+  function formatCct(kelvin) { return String(Math.round(kelvin / 100) * 100); }
+
+  function sumBands(irradiance, names) {
+    return names.reduce(function (total, name) { return total + irradiance[name]; }, 0);
+  }
+
+  function visibleIrradiance(irradiance) { return irradiance ? sumBands(irradiance, LIGHT.visibleChannels) : null; }
+
+  function isDark(irradiance) {
+    var total = visibleIrradiance(irradiance);
+    return total !== null && total < LIGHT.darkLimit;
+  }
+
+  /** The 450 nm and 475 nm bands' share of the visible bands, or null for a saturated or empty reading. */
+  function blueShare(irradiance) {
+    var total = visibleIrradiance(irradiance);
+    return total === null || total <= 0 ? null : sumBands(irradiance, LIGHT.blueChannels) / total;
+  }
+
+  /** The verdict level for a blue share: less blue is better. */
+  function lightLevel(share) {
+    if (share === null) return null;
+    for (var index = 0; index < LIGHT.blueShareLimits.length; index++) {
+      if (share <= LIGHT.blueShareLimits[index][1]) return LIGHT.blueShareLimits[index][0];
+    }
+    return "foul";
+  }
+
+  /** Each band's estimate over its width, in mW/m2 per nm: a coarse spectrum whose bands compare. */
+  function spectralDensity(irradiance) {
+    var density = {};
+    LIGHT.bands.forEach(function (band) { density[band[0]] = irradiance[band[0]] / band[2]; });
+    return density;
+  }
+
+  var LIGHT_STATE_WORDS = { dark: "dark", bright: "bright", coloured: "coloured", missing: "" };
+
+  /**
+   * LightTile: the light's colour temperature on Home, on the dark spectrum well in both themes, with the number and
+   * the icon in the light's own colour. props.state is "reading", "dark", "bright", "coloured" or "missing".
+   */
+  function lightTile(display, pen, x, y, width, height, props) {
+    var state = props.state || "reading";
+    display.setPen(props.pressed ? pen.spectrum_pressed : pen.spectrum_well);
+    roundedRectangle(display, x, y, width, height, 8);
+    var lightPen = pen.spectrum_ink_faint;
+    if (state === "reading") lightPen = display.createPen.apply(display, cctColour(props.kelvin));
+    else if (state === "coloured" && props.colour) lightPen = display.createPen.apply(display, props.colour);
+    display.setPen(lightPen);
+    drawIcon(display, "light", x + 12, y + 12, 2);
+    display.setPen(pen.spectrum_ink_muted);
+    textCentredOn(display, props.label || "Light", x + 12 + 26 + 8, y + 12 + 13, 2);
+    var descriptor = state === "reading" ? describeCct(props.kelvin) : LIGHT_STATE_WORDS[state];
+    if (descriptor) {
+      textCentredOn(display, descriptor, x + width - 12 - display.measureText(descriptor, 2), y + 12 + 13, 2);
+    }
+    var value = state === "reading" ? formatCct(props.kelvin) : "--";
+    var valueY = y + height - 12 - 36;
+    display.setPen(state === "reading" ? lightPen : pen.spectrum_ink_faint);
+    display.text(value, x + 12, valueY, 4096, 6);
+    display.setPen(pen.spectrum_ink_muted);
+    display.text("K", x + 12 + display.measureText(value, 6) + 8, valueY + 6 * 6 - 6 * 2, 4096, 2);
+  }
+
+  var BAR_WIDTH = 24, BAR_GAP = 8, INFRARED_GAP = 18;
+
+  /**
+   * SpectrumChart: one bar per AS7343 band on the spectrum well, each in the colour of its light, scaled to the
+   * brightest visible band. The infrared band is an outline; past the top it shows an arrow. A bracket marks the blue
+   * bands that the light verdict counts. props.irradiance is the wrapper's estimates, or null; props.message replaces
+   * the bars.
+   */
+  function spectrumChart(display, pen, x, y, width, height, props) {
+    var bands = LIGHT.bands, count = bands.length;
+    var chartWidth = count * BAR_WIDTH + (count - 2) * BAR_GAP + INFRARED_GAP;
+    var left = x + Math.floor((width - chartWidth) / 2);
+    var blueLabelTop = y + height - 12, bracketY = blueLabelTop - 10;
+    var labelRows = [bracketY - 8 - 12 - 16, bracketY - 8 - 12];
+    var baselineY = labelRows[0] - 8, barsHeight = baselineY - y;
+    function barX(index) { return left + index * (BAR_WIDTH + BAR_GAP) + (index === count - 1 ? INFRARED_GAP - BAR_GAP : 0); }
+
+    var density = props.irradiance && !props.message ? spectralDensity(props.irradiance) : null;
+    var brightest = 0;
+    if (density) bands.slice(0, count - 1).forEach(function (band) { brightest = Math.max(brightest, density[band[0]]); });
+    bands.forEach(function (band, index) {
+      var bandX = barX(index), infrared = index === count - 1;
+      if (brightest > 0) {
+        var share = density[band[0]] / brightest, clipped = share > 1;
+        var barHeight = Math.max(2, Math.round(Math.min(1, share) * barsHeight)), top = baselineY - barHeight;
+        display.setPen(pen["band_" + band[1]]);
+        if (infrared) {
+          display.rectangle(bandX, top, 2, barHeight);
+          display.rectangle(bandX + BAR_WIDTH - 2, top, 2, barHeight);
+          if (clipped) drawIcon(display, "trend-up", bandX + 5, top + 4, 2);
+          else display.rectangle(bandX, top, BAR_WIDTH, 2);
+        } else {
+          display.rectangle(bandX, top, BAR_WIDTH, barHeight);
+          display.setPen(pen.spectrum_ink);
+          display.rectangle(bandX, top, BAR_WIDTH, 2);
+        }
+      }
+      display.setPen(pen.spectrum_ink_muted);
+      var label = String(band[1]);
+      display.text(label, bandX + Math.floor((BAR_WIDTH - display.measureText(label, 2)) / 2), labelRows[index % 2], 4096, 2);
+    });
+    display.setPen(pen.spectrum_ink_muted);
+    display.rectangle(left, baselineY, chartWidth, 2);
+    if (brightest <= 0) {
+      var message = props.message || "No light to read";
+      display.setFont("bitmap8");
+      var messageWidth = display.measureText(message, 2);
+      display.text(message, left + Math.floor((chartWidth - messageWidth) / 2), y + Math.floor((barsHeight - 16) / 2), 4096, 2);
+      display.setFont("bitmap6");
+    }
+    var blueIndices = [];
+    bands.forEach(function (band, index) { if (LIGHT.blueChannels.indexOf(band[0]) >= 0) blueIndices.push(index); });
+    var bracketLeft = barX(blueIndices[0]), bracketRight = barX(blueIndices[blueIndices.length - 1]) + BAR_WIDTH;
+    display.rectangle(bracketLeft, bracketY, bracketRight - bracketLeft, 2);
+    display.rectangle(bracketLeft, bracketY - 6, 2, 6);
+    display.rectangle(bracketRight - 2, bracketY - 6, 2, 6);
+    var blueWidth = display.measureText("Blue", 2);
+    display.text("Blue", bracketLeft + Math.floor((bracketRight - bracketLeft - blueWidth) / 2), blueLabelTop, 4096, 2);
   }
 
   /** PawDots: which page this is. The current page is a paw in lime-ink; the others are pips in ink-faint. */
@@ -419,7 +623,7 @@
     display.setFont("bitmap8");
     var textX = x + 16 + iconWidth + 12, textWidth = width - (textX - x) - 16;
     var lineCount = countLines(display, props.text, textWidth, 2);
-    var height = Math.max(16 + lineCount * 18 - 2 + 16, 58);
+    var height = Math.max(16 + lineCount * 18 - 2 + 16, props.minHeight || 58);
     display.setPen(fill);
     roundedRectangle(display, x, y, width, height, 8);
     display.setPen(iconPen);
@@ -549,6 +753,20 @@
       672, 670, 677, 684, 689, 694, 701, 706, 712, 709, 715, 722, 728, 731, 724, 716, 702, 688, 671, 659,
       646, 638, 631, 626, 621, 618, 616, 615, 613, 614, 612, 611, 613, 612, 610, 611, 612, 613, 612, 612,
     ],
+    // The readings behind Home's poor sample: the light decides it.
+    verdicts: [
+      { quantity: "co2", label: "CO2", reading: "702 ppm", level: "fresh" },
+      { quantity: "particles", label: "PM2.5", reading: "3 ug/m3", level: "fresh" },
+      { quantity: "gas", label: "Gas", reading: "92.4 kohm", level: "fair" },
+      { quantity: "light", label: "Light", reading: "23% blue", level: "poor", advice: "Use a warmer lamp", reason: "Blue light 23%" },
+    ],
+    // The AS7343 wrapper's estimates in mW/m2 for three lamps, worked out from CIE spectra through the datasheet's
+    // band peaks and widths: a warm white LED at 150 lux, a cool white LED at 420 lux and a filament bulb at 120 lux.
+    light: {
+      warmLed: { kelvin: 2727, irradiance: { F1: 1.2, F2: 4.9, FZ: 37.9, F3: 22.5, F4: 47.6, F5: 70.3, FY: 210.1, FXL: 223.5, F6: 128.6, F7: 61.3, F8: 17.1, NIR: 0 } },
+      coolLed: { kelvin: 6589, irradiance: { F1: 10.9, F2: 51.5, FZ: 368.4, F3: 166.1, F4: 211.3, F5: 245.5, FY: 610.3, FXL: 438.4, F6: 173.7, F7: 71.3, F8: 20.6, NIR: 0 } },
+      bulb: { kelvin: 2848, irradiance: { F1: 8.5, F2: 8.8, FZ: 32.4, F3: 23.8, F4: 48.2, F5: 56.5, FY: 168.9, FXL: 178.9, F6: 136.7, F7: 182.5, F8: 232.5, NIR: 251.6 } },
+    },
   };
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -589,34 +807,138 @@
     rows.forEach(function (row, index) { readoutRow(display, pen, layout, index, row); });
   }
 
+  // Home, Verdicts, History, Light and the live readout, in that order.
+  var PAGES = 5;
+  var TILE_WIDTH = 210, TILE_HEIGHT = 90, TILE_GUTTER = 12, CARD_TOP = 60, CARD_HEIGHT = 90;
+
+  /** Where Home's tiles go: two columns of three under the verdict card, row by row. */
+  function homeTileOrigin(column, row) {
+    return [MARGIN + column * (TILE_WIDTH + TILE_GUTTER), CARD_TOP + CARD_HEIGHT + TILE_GUTTER + row * (TILE_HEIGHT + TILE_GUTTER)];
+  }
+
   function homeScreen(display, pen, options) {
     options = options || {};
     var level = options.level || "fresh";
+    // At the poor level the sample's worst reading is the light: a cool white LED with 23% of its light blue.
+    var light = options.light || (level === "poor" ? SAMPLE.light.coolLed : SAMPLE.light.warmLed);
     display.setPen(pen.surface);
     display.clear();
-    screenHeader(display, pen, { title: "14:32", aside: "Wed 16 Dec", pages: 3, page: 0 });
+    screenHeader(display, pen, { title: "14:32", aside: "Wed 16 Dec", pages: PAGES, page: 0 });
     var reasons = {
       fresh: ["CO2 612 ppm  PM2.5 3", ""],
       fair: ["CO2 910 ppm  PM2.5 6", "Fine for now"],
       stale: ["CO2 1240 ppm", "Open a window"],
-      poor: ["CO2 1680 ppm  PM2.5 31", "Open a window now"],
+      poor: ["Blue light 23%", "Use a warmer lamp"],
       foul: ["PM2.5 88  gas spiking", "Air the room, go out"],
     }[level];
-    verdictCard(display, pen, MARGIN, 60, SCREEN - 2 * MARGIN, 184, { level: level, reason: reasons[0], advice: reasons[1] });
-    var tileWidth = 208, tileHeight = 90, top = 60 + 184 + 16;
-    metricTile(display, pen, MARGIN, top, tileWidth, tileHeight, { quantity: "temperature", label: "Temp", value: "21.4", unit: "°C", trend: "up" });
-    metricTile(display, pen, MARGIN + tileWidth + 16, top, tileWidth, tileHeight, { quantity: "humidity", label: "Humidity", value: "48", unit: "%RH", trend: "flat" });
-    metricTile(display, pen, MARGIN, top + tileHeight + 16, tileWidth, tileHeight, { quantity: "co2", label: "CO2", value: level === "fresh" ? "612" : "1240", unit: "ppm", trend: level === "fresh" ? "down" : "up" });
-    metricTile(display, pen, MARGIN + tileWidth + 16, top + tileHeight + 16, tileWidth, tileHeight, { quantity: "pressure", label: "Pressure", value: "1013", unit: "hPa", trend: "flat" });
+    verdictCard(display, pen, MARGIN, CARD_TOP, SCREEN - 2 * MARGIN, CARD_HEIGHT, { level: level, reason: reasons[0], advice: reasons[1] });
+    var co2 = { fresh: "612", fair: "910", stale: "1240", poor: "702", foul: "1420" }[level];
+    var tiles = [
+      [0, 0, { quantity: "pressure", label: "Pressure", value: "1013", unit: "hPa", change: "+0.4", trend: "up" }],
+      [0, 1, { quantity: "temperature", label: "Temp", value: "21.4", unit: "°C", trend: "up" }],
+      [0, 2, { quantity: "humidity", label: "Humidity", value: "48", unit: "%RH", trend: "flat" }],
+      [1, 0, { quantity: "co2", label: "CO2", value: co2, unit: "ppm", trend: level === "fresh" ? "down" : "up" }],
+      [1, 1, { quantity: "particles", label: "PM2.5", value: level === "foul" ? "88" : "3", unit: "ug/m3", trend: "flat" }],
+    ];
+    tiles.forEach(function (tile) {
+      var origin = homeTileOrigin(tile[0], tile[1]);
+      metricTile(display, pen, origin[0], origin[1], TILE_WIDTH, TILE_HEIGHT, tile[2]);
+    });
+    var lightOrigin = homeTileOrigin(1, 2);
+    lightTile(display, pen, lightOrigin[0], lightOrigin[1], TILE_WIDTH, TILE_HEIGHT, { state: "reading", kelvin: light.kelvin });
+  }
+
+  var VERDICT_TILE_HEIGHT = 141;
+
+  /** The worst of some readings' levels, by the order of VERDICTS; readings with no level are left out. */
+  function worstOf(readings) {
+    var worst = null, worstIndex = -1;
+    readings.forEach(function (reading) {
+      if (!reading.level) return;
+      var index = VERDICTS.indexOf(verdictFor(reading.level));
+      if (index > worstIndex) { worst = reading; worstIndex = index; }
+    });
+    return worst;
+  }
+
+  /**
+   * The Verdicts screen: the VerdictCard for the worst reading, as on Home, over a tile for each reading that feeds
+   * the verdict, two by two. options.tiles is a list of VerdictTile props, each with an optional `reason` for the card.
+   */
+  function verdictsScreen(display, pen, options) {
+    options = options || {};
+    var tiles = options.tiles || SAMPLE.verdicts;
+    display.setPen(pen.surface);
+    display.clear();
+    screenHeader(display, pen, { title: "Verdicts", aside: "worst decides", pages: PAGES, page: 1 });
+    var worst = worstOf(tiles);
+    if (worst) {
+      verdictCard(display, pen, MARGIN, CARD_TOP, SCREEN - 2 * MARGIN, CARD_HEIGHT, {
+        level: worst.level, reason: worst.reason || worst.label + " " + worst.reading, advice: worst.advice,
+      });
+    }
+    tiles.forEach(function (tile, index) {
+      var column = index % 2, row = Math.floor(index / 2);
+      var top = CARD_TOP + CARD_HEIGHT + TILE_GUTTER + row * (VERDICT_TILE_HEIGHT + TILE_GUTTER);
+      verdictTile(display, pen, MARGIN + column * (TILE_WIDTH + TILE_GUTTER), top, TILE_WIDTH, VERDICT_TILE_HEIGHT, tile);
+    });
+  }
+
+  var LIGHT_ADVICE = {
+    fresh: "Warm light, little blue",
+    fair: "Some blue in the light",
+    stale: "Use a warmer lamp",
+    poor: "Use a warmer lamp",
+    foul: "Switch to a warm lamp",
+  };
+
+  /**
+   * The Light screen: the light verdict, then the spectrum well with the colour temperature in its own colour and a bar
+   * for each band. options.reading is { kelvin, irradiance }; options.state "dark" or "bright" replaces the verdict.
+   */
+  function lightScreen(display, pen, options) {
+    options = options || {};
+    var reading = options.reading || SAMPLE.light.warmLed;
+    var state = options.state || "reading";
+    display.setPen(pen.surface);
+    display.clear();
+    screenHeader(display, pen, { title: "Light", icon: "light", iconPen: "series_light", pages: PAGES, page: 3 });
+    var width = SCREEN - 2 * MARGIN;
+    if (state === "reading") {
+      var share = blueShare(reading.irradiance), level = lightLevel(share);
+      verdictCard(display, pen, MARGIN, CARD_TOP, width, CARD_HEIGHT, {
+        level: level, reason: "Blue light " + Math.round(share * 100) + "%", advice: LIGHT_ADVICE[level],
+      });
+    } else {
+      notice(display, pen, MARGIN, CARD_TOP, width, state === "dark"
+        ? { tone: "info", icon: "cat-asleep", iconPen: "ink_muted", minHeight: CARD_HEIGHT, text: "Too dark to judge the light. The cat approves." }
+        : { tone: "warn", icon: "cat-alert", minHeight: CARD_HEIGHT, text: "Too bright for the sensor at this gain. It will read again with less." });
+    }
+    var wellY = CARD_TOP + CARD_HEIGHT + TILE_GUTTER, wellHeight = SCREEN - MARGIN - wellY;
+    display.setPen(pen.spectrum_well);
+    roundedRectangle(display, MARGIN, wellY, width, wellHeight, 8);
+    var value = state === "reading" ? formatCct(reading.kelvin) : "--";
+    display.setPen(state === "reading" ? display.createPen.apply(display, cctColour(reading.kelvin)) : pen.spectrum_ink_faint);
+    display.text(value, MARGIN + 16, wellY + 16, 4096, 10);
+    display.setPen(pen.spectrum_ink_muted);
+    display.text("K", MARGIN + 16 + display.measureText(value, 10) + 8, wellY + 16 + 60 - 18, 4096, 3);
+    var descriptor = state === "reading" ? describeCct(reading.kelvin) : LIGHT_STATE_WORDS[state];
+    display.setPen(pen.spectrum_ink);
+    display.text(descriptor, MARGIN + width - 16 - display.measureText(descriptor, 3), wellY + 16, 4096, 3);
+    var chartTop = wellY + 16 + 60 + 20;
+    spectrumChart(display, pen, MARGIN + 16, chartTop, width - 32, wellY + wellHeight - 16 - chartTop, {
+      irradiance: state === "bright" ? null : reading.irradiance,
+      message: state === "dark" ? "Too dark to read" : state === "bright" ? "Too bright to read" : undefined,
+    });
   }
 
   function historyScreen(display, pen, options) {
     options = options || {};
     display.setPen(pen.surface);
     display.clear();
-    screenHeader(display, pen, { title: "CO2", icon: "co2", iconPen: "series_co2", pages: 3, page: 1 });
-    // The control ends a gutter short of the page dots: 3 dots of 14 px with 8 px gaps take 58 px.
-    segmentedControl(display, pen, SCREEN - MARGIN - 58 - 16 - 144, MARGIN - 12, 144, 48, ["1 h", "24 h"], options.range === "day" ? 1 : 0);
+    screenHeader(display, pen, { title: "CO2", icon: "co2", iconPen: "series_co2", pages: PAGES, page: 2 });
+    // The control ends a gutter short of the page dots: 5 dots of 14 px with 8 px gaps take 102 px.
+    segmentedControl(display, pen, SCREEN - MARGIN - 102 - 16 - 120, MARGIN - 12, 120, 48, ["1 h", "24 h"], options.range === "day" ? 1 : 0);
     display.setPen(pen.ink);
     display.text("612", MARGIN, 76, 4096, 6);
     display.setPen(pen.ink_muted);
@@ -627,7 +949,7 @@
       quantity: "co2", samples: SAMPLE.co2Hour, minimum: 400, maximum: 800, gridlines: [600, 700],
       startLabel: "-60 min", endLabel: "now",
     });
-    quantityPicker(display, pen, MARGIN, SCREEN - MARGIN - 56, SCREEN - 2 * MARGIN, ["temperature", "humidity", "co2", "particles", "gas", "pressure"], 2);
+    quantityPicker(display, pen, MARGIN, SCREEN - MARGIN - 56, SCREEN - 2 * MARGIN, ["pressure", "temperature", "humidity", "co2", "particles", "gas"], 3);
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -680,14 +1002,30 @@
     pawDots: pawDots,
     verdictScale: verdictScale,
     verdictCard: verdictCard,
+    verdictTile: verdictTile,
     metricTile: metricTile,
+    lightTile: lightTile,
+    spectrumChart: spectrumChart,
+    light: {
+      bands: LIGHT.bands,
+      planckianXy: planckianXy,
+      xyToRgb: xyToRgb,
+      cctColour: cctColour,
+      describeCct: describeCct,
+      formatCct: formatCct,
+      visibleIrradiance: visibleIrradiance,
+      isDark: isDark,
+      blueShare: blueShare,
+      lightLevel: lightLevel,
+      spectralDensity: spectralDensity,
+    },
     segmentedControl: segmentedControl,
     button: button,
     notice: notice,
     settlingMeter: settlingMeter,
     historyChart: historyChart,
     quantityPicker: quantityPicker,
-    screens: { sensorCheck: sensorCheckScreen, liveReadout: liveReadoutScreen, home: homeScreen, history: historyScreen },
+    screens: { sensorCheck: sensorCheckScreen, liveReadout: liveReadoutScreen, home: homeScreen, verdicts: verdictsScreen, history: historyScreen, light: lightScreen },
     sample: SAMPLE,
     mount: mount,
   };

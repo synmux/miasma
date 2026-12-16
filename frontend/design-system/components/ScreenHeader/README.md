@@ -2,7 +2,7 @@
 
 The title row at the top of every new screen: an optional quantity icon, the title, an optional aside, and the page dots on the right.
 
-**Status:** proposal for the Home and History screens; not in `src/` yet. The sensor check and the live readout keep their own titles.
+**Status:** proposal for the Home, Verdicts, History and Light screens; not in `src/` yet. The sensor check and the live readout keep their own titles.
 
 ## Provide
 

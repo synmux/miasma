@@ -1,0 +1,23 @@
+<!-- @dsCard group="Verdicts" height=326 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>VerdictTile</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="Verdict tiles: CO2 stale with advice to open a window, PM2.5 foul and pressed with advice to air the room, gas fair, and light with no verdict because the room is too dark"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  var tiles = [
+    { quantity: "co2", label: "CO2", reading: "1240 ppm", level: "stale", advice: "Open a window" },
+    { quantity: "particles", label: "PM2.5", reading: "88 ug/m3", level: "foul", advice: "Air the room, go out", pressed: true },
+    { quantity: "gas", label: "Gas", reading: "92.4 kohm", level: "fair" },
+    { quantity: "light", label: "Light", reading: "too dark", level: null },
+  ];
+  tiles.forEach(function (tile, index) {
+    Miasma.verdictTile(display, pens, 24 + (index % 2) * 222, 12 + Math.floor(index / 2) * 153, 210, 141, tile);
+  });
+}, { width: 480, height: 318 });
+</script>
+</body>
+</html>

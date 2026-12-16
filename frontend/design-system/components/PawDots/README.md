@@ -1,12 +1,12 @@
 # PawDots
 
-Which page of Home, History, and the readout is showing: a paw for the current page and a pip for each of the others.
+Which page is showing, of Home, Verdicts, History, Light and the live readout: a paw for the current page and a pip for each of the others.
 
 **Status:** proposal; not in `src/` yet.
 
 ## Provide
 
-- `pages`: how many pages sit side by side (3: Home, History, the live readout).
+- `pages`: how many pages sit side by side (5: Home, Verdicts, History, Light, and the live readout). Five dots take 102 px.
 - `current`: the index of the page on screen.
 
 ## Use

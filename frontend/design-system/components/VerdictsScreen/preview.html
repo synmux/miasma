@@ -1,0 +1,15 @@
+<!-- @dsCard group="Screens" height=496 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>VerdictsScreen</title></head>
+<body>
+<div class="mi-stage">
+<canvas id="preview" aria-label="The Verdicts screen: the worst verdict, poor because of blue light, over tiles for CO2 fresh, PM2.5 fresh, gas fair and light poor, each with its own scale"></canvas>
+</div>
+<script>
+Miasma.mount("#preview", function (display, pens) {
+  Miasma.screens.verdicts(display, pens);
+}, { width: 480, height: 480 });
+</script>
+</body>
+</html>
