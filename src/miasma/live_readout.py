@@ -23,7 +23,8 @@ every run. Urgent rows go first, which keeps the AS3935's polls within one block
 rest, the row that fell due first goes first. A row schedules its next run from the start of the current one, so it
 never runs more often than its interval.
 
-The serial console gets two kinds of line. A row announces a change: its first reading, each failure, and its recovery.
+The serial console gets three kinds of line. A row announces a change: its first reading, each failure, and its
+recovery.
 A failure that repeats the last one stays quiet while the build keeps failing. It comes again after a retry whose build
 succeeds, as `ReadoutRow.take_announcement()` says. Every HEARTBEAT_INTERVAL_MS the readout also sums itself up in one
 line, the heartbeat, so a log shows that Miasma was running and what each row was doing in the minute before anything
@@ -35,6 +36,12 @@ went wrong:
 Each row gives its state, or the outcome of its failure, then its counts of readings and failures since start-up.
 A probe that keeps details of its own, as the PMSA003I's does, adds a part after the rows, named for its row. The bus
 part comes from the BusGuard, and the slowest run is the longest single `run()` since the last heartbeat.
+
+Every VALUES_INTERVAL_MS each row also logs what it shows, one line per row, so that a log holds the readings and not
+only the counts:
+
+    BME690 live: 21.4 C  41.2 %RH / 1012.63 hPa / gas 52.3 kohm
+    AS7343 failed: not found
 """
 
 import gc
@@ -67,6 +74,8 @@ RETRY_INTERVAL_MS = const(10_000)
 LONGEST_IDLE_MS = const(1000)
 # How often the readout sums itself up on the serial console.
 HEARTBEAT_INTERVAL_MS = const(60_000)
+# How often every row logs what it shows.
+VALUES_INTERVAL_MS = const(30_000)
 
 
 class Probe:
@@ -159,6 +168,11 @@ class ReadoutRow:
     def take_heartbeat_detail(self) -> "str | None":
         """Return the row's own part of the heartbeat, which follows the summaries of every row, or None if it has none."""
         return None
+
+    def values_text(self) -> str:
+        """Return what the row shows, for the serial console: its name, its state, and its lines joined by " / ", as
+        in "AS7343 failed: not found"."""
+        return f"{self.name} {self.status}: {' / '.join(self.lines)}"
 
     def _show(self, status: str, lines: "list[str]", message: str = ""):
         if status != self.status or (status == FAILED and (lines != self.lines or message != self.message)):
@@ -280,6 +294,10 @@ class LiveReadout:
         self._slowest_row_name = None
         return "; ".join(parts)
 
+    def take_values(self) -> "list[str]":
+        """Return one line for each row, in screen order, with what the row shows."""
+        return [row.values_text() for row in self.rows]
+
     def next_due_row(self) -> "ReadoutRow | None":
         """Return the row that should run now, or None if none is due. An urgent row goes before any other, and
         otherwise the row that fell due first, then the one higher on the screen."""
@@ -312,25 +330,59 @@ def _runs_before(row: ReadoutRow, chosen: ReadoutRow) -> bool:
     return due_ms is not None and chosen_due_ms is not None and time.ticks_diff(due_ms, chosen_due_ms) < 0
 
 
+class _PeriodicReport:
+    """Something that run_live_readout sends every `interval_ms`, counted from `started_ms`, by calling `send()`.
+    `started_ms` and `now_ms` are `time.ticks_ms()` values."""
+
+    def __init__(self, interval_ms: int, started_ms, send: "Callable[[], object]"):
+        self.interval_ms = interval_ms
+        self.send = send
+        self.due_ms = time.ticks_add(started_ms, interval_ms)
+
+    def send_if_due(self, now_ms):
+        if time.ticks_diff(now_ms, self.due_ms) >= 0:
+            self.send()
+            self.due_ms = time.ticks_add(self.due_ms, self.interval_ms)
+
+    def ms_until_due(self, now_ms) -> int:
+        return max(0, time.ticks_diff(self.due_ms, now_ms))
+
+
 def run_live_readout(
     readout: LiveReadout,
     after_run: "Callable[[ReadoutRow], object]",
     duration_ms: "int | None" = None,
     heartbeat: "Callable[[str], object] | None" = None,
+    values: "Callable[[str], object] | None" = None,
 ):
     """Run each row as it falls due, and call `after_run(row)` after every run, so that the screen can draw a row
     whose text changed. Sleep while no row is due. Runs forever when `duration_ms` is None, and otherwise returns once
     that long has passed.
 
-    Every HEARTBEAT_INTERVAL_MS, call `heartbeat` with `readout.take_heartbeat()`, unless `heartbeat` is None.
+    Every HEARTBEAT_INTERVAL_MS, call `heartbeat` with `readout.take_heartbeat()`, unless `heartbeat` is None. Every
+    VALUES_INTERVAL_MS, call `values` with each line of `readout.take_values()`, unless `values` is None.
     """
     started_ms = time.ticks_ms()
-    next_heartbeat_ms = time.ticks_add(started_ms, HEARTBEAT_INTERVAL_MS)
+    reports = []
+    if heartbeat is not None:
+        send_heartbeat = heartbeat
+
+        def take_and_send_heartbeat():
+            send_heartbeat(readout.take_heartbeat())
+
+        reports.append(_PeriodicReport(HEARTBEAT_INTERVAL_MS, started_ms, take_and_send_heartbeat))
+    if values is not None:
+        send_values = values
+
+        def take_and_send_values():
+            for line in readout.take_values():
+                send_values(line)
+
+        reports.append(_PeriodicReport(VALUES_INTERVAL_MS, started_ms, take_and_send_values))
     while True:
         now_ms = time.ticks_ms()
-        if heartbeat is not None and time.ticks_diff(now_ms, next_heartbeat_ms) >= 0:
-            heartbeat(readout.take_heartbeat())
-            next_heartbeat_ms = time.ticks_add(next_heartbeat_ms, HEARTBEAT_INTERVAL_MS)
+        for report in reports:
+            report.send_if_due(now_ms)
         elapsed_ms = time.ticks_diff(now_ms, started_ms)
         if duration_ms is not None and elapsed_ms >= duration_ms:
             return
@@ -344,6 +396,6 @@ def run_live_readout(
         idle_ms = readout.ms_until_next_due()
         if duration_ms is not None:
             idle_ms = min(idle_ms, duration_ms - elapsed_ms)
-        if heartbeat is not None:
-            idle_ms = min(idle_ms, max(0, time.ticks_diff(next_heartbeat_ms, now_ms)))
+        for report in reports:
+            idle_ms = min(idle_ms, report.ms_until_due(now_ms))
         time.sleep_ms(idle_ms)

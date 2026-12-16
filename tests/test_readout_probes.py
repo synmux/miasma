@@ -14,6 +14,7 @@ from miasma.readout_probes import (
     SCD41_INTERVAL_MS,
     SCD41_STALE_AFTER_MS,
     As3935Tally,
+    as3935_event_text,
     as3935_lines,
     as7343_lines,
     bme690_lines,
@@ -142,6 +143,22 @@ def test_the_as3935_tally_counts_lightning_flagged_with_noise_as_a_strike():
     tally.count(strike)
     assert (tally.strikes, tally.noise) == (1, 0)
     assert tally.last_strike is strike
+
+
+def test_the_as3935_event_text_gives_a_strike_its_code_energy_and_raw_distance():
+    assert as3935_event_text(As3935Event(INTERRUPT_LIGHTNING, distance_code=0x0C, energy=427882)) == (
+        "lightning, code 0x08, energy 427882, distance code 0x0c, 12 km"
+    )
+    overhead = As3935Event(INTERRUPT_LIGHTNING, distance_code=0x01, storm_overhead=True, energy=7)
+    assert as3935_event_text(overhead) == "lightning, code 0x08, energy 7, distance code 0x01, overhead"
+    out_of_range = As3935Event(INTERRUPT_LIGHTNING | INTERRUPT_NOISE_TOO_HIGH, distance_code=0x3F, energy=9)
+    assert as3935_event_text(out_of_range) == "lightning, code 0x09, energy 9, distance code 0x3f, no distance"
+
+
+def test_the_as3935_event_text_names_every_other_code():
+    assert as3935_event_text(As3935Event(INTERRUPT_DISTURBER)) == "disturber, code 0x04"
+    assert as3935_event_text(As3935Event(INTERRUPT_NOISE_TOO_HIGH)) == "noise too high, code 0x01"
+    assert as3935_event_text(As3935Event(0x02)) == "code not in the datasheet, code 0x02"
 
 
 def test_the_as3935_lines_before_any_event():

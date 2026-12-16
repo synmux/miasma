@@ -26,6 +26,7 @@ from miasma.live_readout import (
     RETRY_INTERVAL_MS,
     STARTING,
     STARTING_TEXT,
+    VALUES_INTERVAL_MS,
     WAITING,
     WAITING_TEXT,
     LiveReadout,
@@ -56,6 +57,7 @@ class ReadoutOnFakeBus:
         self.lines = lines
         self.bus_reports = []
         self.heartbeats = []
+        self.values = []
         # What the probes logged themselves, apart from the rows' announcements and the heartbeats.
         self.logged = []
         self.guard = None
@@ -83,7 +85,7 @@ class ReadoutOnFakeBus:
         return recording_run
 
     def run_for(self, duration_ms: int):
-        run_live_readout(self.readout, self._record, duration_ms, self.heartbeats.append)
+        run_live_readout(self.readout, self._record, duration_ms, self.heartbeats.append, self.values.append)
 
     def clear_reports(self) -> "list[str]":
         """What the guard reported about bus clears, without its announcements of calls into drivers that have no
@@ -294,6 +296,23 @@ def test_an_as3935_strike_shows_on_its_row():
     lines = readout.row("AS3935").lines
     assert lines[0] == "storm 12 km  strikes 1", lines
     assert lines[2] == "last 12 km, energy 5000", lines
+
+
+def test_each_as3935_event_goes_to_the_log_as_it_is_read():
+    readout = ReadoutOnFakeBus(make_boards())
+    readout.run_for(2_000)
+    lightning_sensor = readout.boards["AS3935"]
+    assert isinstance(lightning_sensor, FakeAs3935)
+    readout.logged.clear()
+    lightning_sensor.strike(12, 5000)
+    readout.run_for(1_000)
+    lightning_sensor.disturb()
+    readout.run_for(1_000)
+    events = [message for message in readout.logged if message.startswith("AS3935 event: ")]
+    assert events == [
+        "AS3935 event: lightning, code 0x08, energy 5000, distance code 0x0c, 12 km",
+        "AS3935 event: disturber, code 0x04",
+    ], readout.logged
 
 
 def test_a_row_needs_drawing_only_when_its_text_changes():
@@ -595,6 +614,29 @@ def test_the_heartbeat_names_a_failed_row_by_its_outcome():
     readout = ReadoutOnFakeBus(without(make_boards(), "AS7343"))
     readout.run_for(HEARTBEAT_INTERVAL_MS)
     assert ", AS7343 not found 0/6, " in readout.heartbeats[0], readout.heartbeats[0]
+
+
+def test_every_row_logs_what_it_shows_every_values_interval():
+    readout = ReadoutOnFakeBus(without(make_boards(), "AS7343"))
+    readout.run_for(VALUES_INTERVAL_MS - 1)
+    assert readout.values == []
+    # Each run_for() starts the loop, and its timers, afresh.
+    readout = ReadoutOnFakeBus(without(make_boards(), "AS7343"))
+    readout.run_for(2 * VALUES_INTERVAL_MS)
+    assert len(readout.values) == 2 * len(SENSOR_NAMES), readout.values
+    latest_values = readout.values[len(SENSOR_NAMES) :]
+    for name, values in zip(SENSOR_NAMES, latest_values):
+        row = readout.row(name)
+        assert values == f"{name} {row.status}: {' / '.join(row.lines)}", values
+    assert latest_values[1].startswith("BME690 live: "), latest_values
+    assert latest_values[6] == "AS7343 failed: not found", latest_values
+    assert latest_values[8] == "AS3935 live: storm none  strikes 0 / disturbers 0  noise 0 / no strikes yet", (
+        latest_values
+    )
+
+
+def test_the_values_interval_is_half_the_heartbeat_interval():
+    assert VALUES_INTERVAL_MS * 2 == HEARTBEAT_INTERVAL_MS
 
 
 def test_no_heartbeat_is_built_when_nobody_takes_it():

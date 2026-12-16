@@ -20,7 +20,9 @@ an SCD-41 that lost power: it answers, idle, but no measurement ever becomes rea
 periodic measurement.
 
 The AS3935 row keeps a tally of the events that `poll()` returns, because `poll()` almost always returns None. It
-reads the storm distance every AS3935_DISTANCE_INTERVAL_MS, and from each lightning event as it arrives.
+reads the storm distance every AS3935_DISTANCE_INTERVAL_MS, and from each lightning event as it arrives. Its probe
+logs each event as it reads it, with the strike's energy and raw distance register, because the tally on the screen
+starts again at every restart and says nothing about when an event came.
 
 The PMSA003I refreshes its frame every 2.3 s in steady air, but room air changes over minutes, and each read of the
 sensor risks a NACK that leaves SDA held, as `miasma.sensors.pmsa003i` explains. Its row marks the readings "settling"
@@ -190,28 +192,43 @@ class As3935Tally:
             self.other += 1
 
 
+def _distance_text(distance_km: "int | None", no_distance_text: str) -> str:
+    """A distance as as3935.distance_km() gives it: `no_distance_text` for None, "overhead" for 0, or the km."""
+    if distance_km is None:
+        return no_distance_text
+    if distance_km == 0:
+        return "overhead"
+    return f"{distance_km} km"
+
+
 def as3935_lines(tally: As3935Tally, storm_distance_km: "int | None") -> "list[str]":
     """The storm distance and the strike count, the other events, then the latest strike. A distance of None means
     out of range or no estimate, and 0 means overhead."""
-    if storm_distance_km is None:
-        storm_text = "none"
-    elif storm_distance_km == 0:
-        storm_text = "overhead"
-    else:
-        storm_text = f"{storm_distance_km} km"
     other_events = f"disturbers {tally.disturbers}  noise {tally.noise}"
     if tally.other:
         other_events += f"  other {tally.other}"
     last_strike = tally.last_strike
     if last_strike is None:
         strike_line = "no strikes yet"
-    elif last_strike.distance_km is None:
-        strike_line = f"last strike, energy {last_strike.energy}"
-    elif last_strike.distance_km == 0:
-        strike_line = f"last overhead, energy {last_strike.energy}"
     else:
-        strike_line = f"last {last_strike.distance_km} km, energy {last_strike.energy}"
-    return [f"storm {storm_text}  strikes {tally.strikes}", other_events, strike_line]
+        strike_line = f"last {_distance_text(last_strike.distance_km, 'strike')}, energy {last_strike.energy}"
+    return [f"storm {_distance_text(storm_distance_km, 'none')}  strikes {tally.strikes}", other_events, strike_line]
+
+
+def as3935_event_text(event: as3935.As3935Event) -> str:
+    """One AS3935 event for the serial console: its kind and the interrupt register's code, and for lightning the
+    energy, the raw distance register, and what that register means."""
+    code_text = f"code 0x{event.kind:02x}"
+    if event.lightning:
+        distance_code = event.distance_code
+        distance_code_text = "none" if distance_code is None else f"0x{distance_code:02x}"
+        distance_text = _distance_text(event.distance_km, "no distance")
+        return f"lightning, {code_text}, energy {event.energy}, distance code {distance_code_text}, {distance_text}"
+    if event.kind == as3935.INTERRUPT_DISTURBER:
+        return f"disturber, {code_text}"
+    if event.kind == as3935.INTERRUPT_NOISE_TOO_HIGH:
+        return f"noise too high, {code_text}"
+    return f"code not in the datasheet, {code_text}"
 
 
 class ReadingProbe(Probe):
@@ -343,10 +360,12 @@ class Ds3231Probe(Probe):
 
 
 class As3935Probe(Probe):
-    """The AS3935, polled for events, with the storm distance read on a slower timer."""
+    """The AS3935, polled for events, with the storm distance read on a slower timer. Each event goes to `report` as
+    it is read."""
 
-    def __init__(self):
+    def __init__(self, report: "Callable[[str], object]" = log):
         super().__init__(as3935.SENSOR_NAME, AS3935_INTERVAL_MS, 3, urgent=True)
+        self.report = report
         self.sensor: "as3935.As3935 | None" = None
         self.tally = As3935Tally()
         self._storm_distance_km: "int | None" = None
@@ -364,6 +383,7 @@ class As3935Probe(Probe):
         now_ms = time.ticks_ms()
         if event is not None:
             self.tally.count(event)
+            self.report(f"{self.name} event: {as3935_event_text(event)}")
             if event.lightning:
                 self._storm_distance_km = event.distance_km
                 self._distance_read_ms = now_ms
@@ -381,7 +401,7 @@ def live_readout_rows(
     i2c: "I2CBus", multiplexer: "Multiplexer", report: "Callable[[str], object]" = log
 ) -> "list[ReadoutRow]":
     """Return the live readout's rows in screen order: each sensor behind the PCA9548, in channel order. Nothing
-    touches the bus until a row runs. The PMSA003I's probe sends its own messages to `report`."""
+    touches the bus until a row runs. The PMSA003I's and the AS3935's probes send their own messages to `report`."""
 
     def channel(channel_number: int) -> Route:
         return Route(i2c, multiplexer, channel_number)
@@ -432,5 +452,5 @@ def live_readout_rows(
             channel(AS7343_CHANNEL),
         ),
         SensorRow(Ds3231Probe(), channel(DS3231_CHANNEL)),
-        SensorRow(As3935Probe(), channel(AS3935_CHANNEL)),
+        SensorRow(As3935Probe(report), channel(AS3935_CHANNEL)),
     ]
