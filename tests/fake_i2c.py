@@ -8,6 +8,7 @@ one address fail the test, because on the real bus their replies would collide.
 Give the bus a fake_bus_lines.BusLines to model its two wires. While a board holds one low, every `machine.I2C`
 method raises OSError(ETIMEDOUT), as rp2's does after its 50 ms timeout. Pimoroni's C drivers have no timeout, so on
 the Presto they would never return, and `device_for_firmware_driver()` raises FirmwareDriverHangError in their place.
+A wire that a board takes during a read is different: CollidingReadBackMultiplexer models that.
 """
 
 import errno
@@ -74,6 +75,32 @@ class FakeMultiplexer(FakeDevice):
 
     def handle_read(self, count: int) -> bytes:
         return bytes([self.channel_mask]) * count
+
+
+class CollidingReadBackMultiplexer(FakeMultiplexer):
+    """A PCA9548 with a board behind it that takes SDA while the mask that opens its channel reads back. The PMSA003I on
+    channel 4 did this five times in the soak tests of 2026-12-15 and 2026-12-16, and two clock pulses freed it each
+    time.
+
+    While `opened_mask` is set, each of the next `collisions` reads raises OSError(EIO) and puts a board from
+    `make_holder()` on `lines`, a fake_bus_lines.BusLines, to hold SDA afterwards. The pico-sdk's blocking read returns
+    as soon as a transfer aborts, without waiting for a STOP, so `machine.I2C` reports EIO there. The ETIMEDOUT that
+    FakeI2C raises is for a wire that is already low when a transfer starts.
+    """
+
+    def __init__(self, lines, make_holder, opened_mask: int, collisions: int = 1):
+        super().__init__()
+        self.lines = lines
+        self.make_holder = make_holder
+        self.opened_mask = opened_mask
+        self.collisions = collisions
+
+    def handle_read(self, count: int) -> bytes:
+        if self.collisions > 0 and self.channel_mask == self.opened_mask:
+            self.collisions -= 1
+            self.lines.boards.append(self.make_holder())
+            raise OSError(EIO)
+        return super().handle_read(count)
 
 
 class FirmwareDriverHangError(Exception):

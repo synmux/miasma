@@ -19,8 +19,8 @@ The frame checks and the order of the words are Adafruit's. The rest changed:
 
 On 2026-12-15 the development Presto read the sensor 600 times, 30 ms apart, through `machine.I2C` at 100 kHz:
 
-- 7 reads came back torn. Partway through, the sensor stopped driving SDA, so the rest of the frame read 0xff. The
-  frame's check code catches every one of them, and the next read was whole each time.
+- 7 reads came back torn. Partway through, the rest of the frame read 0xff. The frame's check code catches every one
+  of them, and the next read was whole each time.
 - 4 reads were NACKed, which `machine.I2C` reports as OSError(EIO). After each one the sensor held SDA low, until the
   bus guard's first clock pulse freed it. The PMSA003I's EIO was also the first thing to go wrong on the night of
   2026-12-15, when the bus stuck before Miasma had a guard. Nothing has proved that it caused that night.
@@ -30,9 +30,20 @@ On 2026-12-15 the development Presto read the sensor 600 times, 30 ms apart, thr
 So a read tries again after a torn frame or a NACK, up to ATTEMPTS attempts with ATTEMPT_GAP_MS between them. Each
 attempt runs on its own `run_on_route`, so the bus guard checks the wires after a failed one, and clears any wire that
 the sensor holds, before the next attempt starts. A timeout, a stuck bus, or a failed multiplexer is never retried:
-the guard deals with those, and another attempt only adds traffic to a bus in trouble. At 50 kHz, the bus speed since
+the guard deals with those, and another attempt only adds traffic to a bus in trouble. `Multiplexer.select()` does
+try its own read-back once more after a clear, when the sensor takes SDA during it. At 50 kHz, the bus speed since
 later that day, a whole read takes 6.3 ms, and three failed attempts take about 80 ms, inside the 250 ms that the live
 readout allows a read.
+
+The overnight soak test of 2026-12-16 read the sensor every 10 s for 11 hours at 50 kHz. It tore 1 attempt in 66 and
+NACKed 1 in 117, so the slower clock gave no gain, and 19 of the 35 NACKs left SDA held. Every read that met one got a
+good frame on its second or third attempt. The 4 reads that failed did so in the multiplexer's read-back, which now
+tries again.
+
+The torn bytes show why the clock speed does not matter. The sensor sends a byte's later bits early, as if it had
+counted SCL edges that the Presto never sent. It then reaches its acknowledge bit early, sees none, and lets go of
+SDA. README.md has the bytes. Every byte after the tear reads 0xff, and 0xffff is more than the first 30 bytes can sum
+to, so the check code catches every frame torn before it.
 
 `Pmsa003iDiagnostics` counts what went wrong on the way to each good frame, for the live readout's heartbeat, and logs
 each failed attempt, a torn frame with its bytes in hex and a NACK with its error. A failure that repeats the last one

@@ -2,10 +2,11 @@
 
 GPIO 40 and 41 carry the Qw/ST port as I2C0. The bus runs at 50 kHz, half the 100 kHz top of standard mode, which is
 the only mode the PMSA003I is specified for. At 100 kHz the PMSA003I tore about 1 frame in 40 to 1 in 90, and some of
-its reads failed with EIO and left SDA held low. A torn frame ends in 0xff, sometimes with a garbled byte at the tear,
-as if the sensor lost track of the clock, so the slower clock gives it twice as long for each edge. syn chose 50 kHz on
-2026-12-15, and the soak tests measure whether it helps. Every other board accepts 100 kHz or more, and the AS3935's
-datasheet allows 400 kHz only when it is alone on the bus.
+its reads failed with EIO and left SDA held low. syn chose 50 kHz on 2026-12-15 to give the sensor twice as long for
+each clock edge. The overnight soak test of 2026-12-16 showed no gain, with 1 attempt in 66 torn. The torn bytes show
+the sensor counting SCL edges that the Presto never sent, which depends on how each edge looks at the sensor and not on
+how many come each second, as "PMSA003I" in README.md explains. Every other board accepts 100 kHz or more, and the
+AS3935's datasheet allows 400 kHz only when it is alone on the bus.
 
 Pimoroni's breakout drivers accept this `machine.I2C`, but only a hardware `machine.I2C`, never a `SoftI2C`. They take
 its speed too: pimoroni-pico v1.29.0's `pimoroni_i2c.cpp` builds its own `I2C` from the object's `freq`. On 2026-12-15
@@ -166,11 +167,15 @@ class BusGuard:
         """Return the levels of SDA and SCL, 1 for high and 0 for low."""
         return self._sda(), self._scl()
 
+    def idle(self) -> bool:
+        """Return True if both wires read high, as they do between transfers."""
+        return bool(self._sda() and self._scl())
+
     def ensure_idle(self):
         """Return if both wires are high, as they are between transfers. If one is low, clear the bus, and raise
         BusStuckError if that does not free it. `Route.select()` calls this, through the multiplexer for a board behind
         one, before every operation."""
-        if self._sda() and self._scl():
+        if self.idle():
             if self._reported_stuck_levels is not None:
                 failed_clears = self._failed_clears_in_a_row
                 self._report(
@@ -213,7 +218,7 @@ class BusGuard:
             # The wires may read high again by now. The report still records their levels, and the clear starts the
             # I2C controller again in case the timeout left it stuck.
             self.clear("after a timeout")
-        elif not (self._sda() and self._scl()):
+        elif not self.idle():
             self.clear("after a failed operation")
 
     def announce_untimed(self, sensor_name: str, action: str, route: object):

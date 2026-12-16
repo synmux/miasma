@@ -11,15 +11,16 @@ Qw/ST port in its place still answers on its route. Each `select()` looks for th
 stuck bus hid at start-up, or that is plugged in later, comes back by itself.
 
 Give the multiplexer a `miasma.bus.BusGuard` and every `select()` first checks that no board holds SDA or SCL low,
-and clears the bus if one does. A route behind the multiplexer shares that guard, and a route on the Presto's Qw/ST
-port takes its own. `miasma.bus` explains why a transfer must never start on a stuck bus.
+and clears the bus if one does. After a transfer to the PCA9548 times out, or fails and leaves a wire low, it clears
+the bus and tries the mask once more. A route behind the multiplexer shares that guard, and a route on the Presto's
+Qw/ST port takes its own. `miasma.bus` explains why a transfer must never start on a stuck bus.
 """
 
 import errno
 
 from micropython import const
 
-from miasma.bus import BusError
+from miasma.bus import BusError, line_levels_text
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -70,17 +71,29 @@ class Multiplexer:
             self.present = True
 
     def _write_mask(self, channel_mask: int):
-        """Write the mask and read it back, once. Raises MultiplexerError."""
+        """Write the mask and read it back, once. Raises MultiplexerError.
+
+        The PCA9548 joins a channel to the bus at the STOP that ends the write, so the read-back is the first transfer
+        that the boards behind it see. With a guard, the wires are read between the two, and a failed read-back gives
+        their levels, which tell a board that already held a wire when its channel opened from one that took it during
+        the read-back.
+        """
         step = "writing"
+        levels_after_write = ""
+        guard = self.guard
         try:
             self.i2c.writeto(self.address, bytes([channel_mask]))
+            if guard is not None:
+                sda_level, scl_level = guard.lines()
+                levels_after_write = f", with {line_levels_text(sda_level, scl_level)} after the write"
             step = "reading back"
             read_back = self.i2c.readfrom(self.address, 1)[0]
         except OSError as error:
             error_number = error.errno
             raise MultiplexerError(
                 error_number if isinstance(error_number, int) else errno.EIO,
-                f"PCA9548 at 0x{self.address:02x} failed while {step} mask 0x{channel_mask:02x}: {error}",
+                f"PCA9548 at 0x{self.address:02x} failed while {step} mask 0x{channel_mask:02x}"
+                f"{levels_after_write}: {error}",
             ) from None
         if read_back != channel_mask:
             raise MultiplexerError(
@@ -88,7 +101,8 @@ class Multiplexer:
             )
 
     def _set_mask(self, channel_mask: int):
-        """Check the bus's wires, then write the mask. After a timeout, clear the bus and try once more.
+        """Check the bus's wires, then write the mask. After a timeout, or a failure that leaves a wire low, clear the
+        bus and try once more.
 
         Raises BusStuckError if a board holds a wire low, and MultiplexerError if the PCA9548 does not take the mask.
         """
@@ -98,11 +112,14 @@ class Multiplexer:
         try:
             self._write_mask(channel_mask)
         except MultiplexerError as error:
-            if guard is None or error.errno != errno.ETIMEDOUT:
+            # A timeout means the bus stuck after the wires were checked, and the clear also starts the I2C controller
+            # again. A wire left low after any other failure means a board took it during the transfer. The PMSA003I
+            # took SDA while the mask that opened its channel read back, five times in the soak tests of 2026-12-15 and
+            # 2026-12-16. An EIO that leaves both wires high is a multiplexer that did not answer, and another try only
+            # repeats it.
+            if guard is None or (error.errno != errno.ETIMEDOUT and guard.idle()):
                 raise
-            # A timeout means the bus stuck after the wires were checked, as when the board on the channel that just
-            # opened holds one. The clear also starts the I2C controller again.
-            guard.recover("after the PCA9548 timed out")
+            guard.recover(f"after a failed transfer to the PCA9548 ({error})")
             self._write_mask(channel_mask)
 
     def select(self, channel: int):

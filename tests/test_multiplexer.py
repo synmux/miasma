@@ -4,7 +4,7 @@ import errno
 
 from assertions import expect_error
 from fake_bus_lines import BoardHoldingClock, BoardStuckSending, BusLines
-from fake_i2c import EIO, FakeDevice, FakeI2C, FakeMultiplexer
+from fake_i2c import EIO, CollidingReadBackMultiplexer, FakeDevice, FakeI2C, FakeMultiplexer
 
 from miasma.bus import BusGuard, BusStuckError
 from miasma.multiplexer import CHANNEL_COUNT, Multiplexer, MultiplexerError, Route
@@ -186,7 +186,11 @@ def test_a_timeout_on_idle_wires_gets_one_bus_clear_and_one_more_try():
     assert fake_multiplexer.channel_mask == 0b0010_0000
     assert guarded.lines.clock_pulses == 1
     assert len(guarded.reports) == 1
-    assert guarded.reports[0].startswith("bus: clear after the PCA9548 timed out: was SDA high, SCL high; ")
+    report = guarded.reports[0]
+    assert report.startswith(
+        "bus: clear after a failed transfer to the PCA9548 (PCA9548 at 0x70 failed while writing mask 0x20: "
+    ), report
+    assert "ETIMEDOUT): was SDA high, SCL high; " in report, report
 
 
 def test_a_timeout_after_the_bus_clear_is_raised():
@@ -224,7 +228,49 @@ def test_a_board_that_sticks_the_bus_when_its_channel_opens_is_cleared_through_t
     multiplexer.select(4)
     assert fake_multiplexer.channel_mask == 0b0001_0000
     assert lines.idle()
-    assert reports[0].startswith("bus: clear after the PCA9548 timed out: was SDA low, SCL high; 4 clock pulses; ")
+    report = reports[0]
+    # The wires, read between the write and the read-back, show that the board held SDA as soon as its channel opened.
+    assert report.startswith(
+        "bus: clear after a failed transfer to the PCA9548 (PCA9548 at 0x70 failed while reading back mask 0x10, "
+        "with SDA low, SCL high after the write: "
+    ), report
+    assert "ETIMEDOUT): was SDA low, SCL high; 4 clock pulses; " in report, report
+
+
+def test_a_board_that_takes_sda_while_its_channel_reads_back_is_cleared_and_the_channel_opens():
+    # What the PMSA003I did five times in the soak tests of 2026-12-15 and 2026-12-16. Each time the read-back failed
+    # with EIO, SDA stayed low, and two clock pulses freed it, so one more try would have opened the channel.
+    lines = BusLines()
+    lines.connect()
+    reports = []
+    guard = BusGuard(report=reports.append)
+    fake_multiplexer = CollidingReadBackMultiplexer(lines, lambda: BoardStuckSending([0, 0]), 0b0001_0000)
+    multiplexer = Multiplexer(FakeI2C(fake_multiplexer, lines=lines), guard=guard)
+    multiplexer.select(4)
+    assert fake_multiplexer.channel_mask == 0b0001_0000
+    assert lines.idle()
+    assert guard.freed_count == 1
+    assert len(reports) == 1, reports
+    assert reports[0].startswith(
+        "bus: clear after a failed transfer to the PCA9548 (PCA9548 at 0x70 failed while reading back mask 0x10, "
+        "with SDA high, SCL high after the write: [Errno 5] EIO): was SDA low, SCL high; 2 clock pulses; "
+        "now SDA high, SCL high: freed; "
+    ), reports[0]
+
+
+def test_a_board_that_takes_sda_again_after_the_clear_is_raised_and_left_for_the_operations_own_clear():
+    lines = BusLines()
+    lines.connect()
+    guard = BusGuard(report=lambda message: None)
+    fake_multiplexer = CollidingReadBackMultiplexer(lines, lambda: BoardStuckSending([0, 0]), 0b0001_0000, collisions=2)
+    multiplexer = Multiplexer(FakeI2C(fake_multiplexer, lines=lines), guard=guard)
+    error = expect_error(MultiplexerError, lambda: multiplexer.select(4))
+    assert isinstance(error, MultiplexerError)
+    assert error.errno == EIO
+    assert "reading back mask 0x10" in str(error)
+    assert guard.freed_count == 1
+    # `run_on_route` tells the guard about the failed operation, and the guard clears the second hold then.
+    assert not lines.idle()
 
 
 def test_a_board_that_holds_the_bus_for_good_once_its_channel_opens_raises_bus_stuck():
@@ -241,12 +287,18 @@ def test_a_board_that_holds_the_bus_for_good_once_its_channel_opens_raises_bus_s
     assert guard.stuck_count == 2
 
 
-def test_an_error_that_is_not_a_timeout_gets_no_bus_clear():
+def test_an_eio_that_leaves_both_wires_high_gets_no_bus_clear():
     fake_multiplexer = FailingMultiplexer(EIO)
     guarded = GuardedBus((fake_multiplexer,))
     fake_multiplexer.write_failures = 1
     expect_error(MultiplexerError, lambda: guarded.multiplexer.select(5))
+    fake_multiplexer.read_failures = 1
+    error = expect_error(MultiplexerError, lambda: guarded.multiplexer.select(5))
+    assert str(error).startswith(
+        "PCA9548 at 0x70 failed while reading back mask 0x20, with SDA high, SCL high after the write: "
+    ), str(error)
     assert guarded.lines.clock_pulses == 0
+    assert guarded.reports == []
 
 
 def test_a_multiplexer_that_a_stuck_bus_hid_at_start_up_is_found_once_the_bus_is_free():

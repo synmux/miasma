@@ -9,7 +9,7 @@ import time
 
 from assertions import expect_error
 from fake_bus_lines import BoardHoldingData, BoardStuckSending, BusLines
-from fake_i2c import FakeI2C, FakeMultiplexer
+from fake_i2c import CollidingReadBackMultiplexer, FakeI2C, FakeMultiplexer
 from fake_pmsa003i import (
     ALL_ZERO_FRAME,
     MEASURED_AT_BUS_FREQUENCY_HZ,
@@ -44,9 +44,15 @@ LONGEST_READ_MS = 250
 
 
 class SensorOnFakeBus:
-    """A PMSA003I model behind the PCA9548, the wrapper's route to it, and a record of what the wrapper logged."""
+    """A PMSA003I model behind the PCA9548, the wrapper's route to it, and a record of what the wrapper logged. Pass
+    `multiplexer` for a PCA9548 model other than the plain FakeMultiplexer."""
 
-    def __init__(self, chip: "FakePmsa003i | None" = None, lines: "BusLines | None" = None):
+    def __init__(
+        self,
+        chip: "FakePmsa003i | None" = None,
+        lines: "BusLines | None" = None,
+        multiplexer: "FakeMultiplexer | None" = None,
+    ):
         self.chip = FakePmsa003i(lines=lines) if chip is None else chip
         self.bus_reports = []
         self.logged = []
@@ -54,7 +60,7 @@ class SensorOnFakeBus:
         if lines is not None:
             lines.connect()
             self.guard = BusGuard(report=self.bus_reports.append)
-        self.bus = FakeI2C(FakeMultiplexer(), self.chip, lines=lines)
+        self.bus = FakeI2C(FakeMultiplexer() if multiplexer is None else multiplexer, self.chip, lines=lines)
         self.route = Route(self.bus, Multiplexer(self.bus, guard=self.guard), PMSA003I_CHANNEL)
         self.diagnostics = Pmsa003iDiagnostics(report=self.logged.append)
 
@@ -89,6 +95,15 @@ def test_the_check_code_is_the_sum_of_the_first_30_bytes():
 def test_real_frames_and_synthetic_ones_are_whole():
     for frame in (REAL_FRAME, REAL_LATER_FRAME, SYNTHETIC_FRAME, SYNTHETIC_FRAME_WITH_ERROR_CODE):
         assert frame_is_whole(frame), bytes(frame).hex()
+
+
+def test_a_frame_torn_anywhere_before_its_check_code_can_never_pass_it():
+    # A tear leaves every byte after it reading 0xff, the check code included, and 0xffff is more than 30 bytes can
+    # sum to. So whatever the bytes before the tear hold, the frame fails.
+    assert frame_check_code(bytes([0xFF] * FRAME_LENGTH)) == 30 * 0xFF < 0xFFFF
+    for tear_at in range(FRAME_LENGTH - 2):
+        torn_frame = REAL_FRAME[:tear_at] + bytes([0xFF] * (FRAME_LENGTH - tear_at))
+        assert not frame_is_whole(torn_frame), tear_at
 
 
 def test_every_real_torn_frame_and_an_all_zero_frame_are_caught():
@@ -293,6 +308,27 @@ def test_a_nack_that_leaves_sda_held_is_cleared_by_the_guard_and_the_next_attemp
     assert report.startswith("bus: clear after a failed operation: was SDA low, SCL high; 1 clock pulse; ")
     assert "now SDA high, SCL high: freed" in report
     assert report.endswith("PMSA003I reading a frame on multiplexer channel 4: failed: [Errno 5] EIO")
+    assert lines.idle()
+
+
+def test_a_sensor_that_takes_sda_as_its_channel_opens_still_gives_its_reading():
+    # The soak tests of 2026-12-15 and 2026-12-16 lost five readings this way. The read-back of the mask that opened
+    # channel 4 failed with EIO and left SDA held, so the row failed, rebuilt the wrapper 10 s later, and waited 30 s
+    # for a sensor that had never stopped.
+    lines = BusLines()
+    fake_multiplexer = CollidingReadBackMultiplexer(
+        lines, lambda: BoardStuckSending([0, 0]), 1 << PMSA003I_CHANNEL, collisions=0
+    )
+    setup = SensorOnFakeBus(lines=lines, multiplexer=fake_multiplexer)
+    sensor = setup.build()
+    fake_multiplexer.collisions = 1
+    reads_before = setup.chip.reads
+    assert sensor.read().particles_over_0_3um_per_100ml == 29
+    assert setup.chip.reads == reads_before + 1
+    # The sensor's frame was never in question, so the wrapper's own counts stay at 0.
+    assert (setup.diagnostics.torn_frames, setup.diagnostics.no_answers) == (0, 0)
+    assert len(setup.bus_reports) == 1, setup.bus_reports
+    assert "was SDA low, SCL high; 2 clock pulses; now SDA high, SCL high: freed" in setup.bus_reports[0]
     assert lines.idle()
 
 

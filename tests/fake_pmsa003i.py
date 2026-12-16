@@ -20,9 +20,12 @@ The REAL_ frames come from the development Presto's sensor on 2026-12-15, throug
 indoor air: every PM word was 0, so they cannot show that a decoder takes the words in the right order.
 SYNTHETIC_FRAME has thirteen different words for that, with values above 255 to show the byte order.
 
-The REAL_TORN_FRAMES are reads that came back torn on the same day. Partway through, the sensor stopped driving SDA,
-so the rest of the frame read 0xff, and sometimes the byte where it stopped is garbled too. One read in 40 tore with
-250 ms between reads, and 7 in 600 with 30 ms between them. The read straight after each one was whole. In the 30 ms
+The REAL_TORN_FRAMES are reads that came back torn, on the same day at 100 kHz and in the overnight soak test of
+2026-12-16 at 50 kHz. Partway through, the sensor sent a byte's later bits early, as if it had counted SCL edges that
+the Presto never sent, reached its acknowledge bit early, saw none, and let go of SDA. So one byte reads as its true
+leading bits, then its later bits shifted, then ones, and every byte after it reads 0xff. A tear in the check code's
+last byte leaves no 0xff tail at all. One read in 40 tore with 250 ms between reads at 100 kHz, 7 in 600 with 30 ms
+between them, and 1 attempt in 66 in the soak test. The read straight after each one was whole. In the 30 ms
 run, 4 reads in 600 were NACKed (OSError(EIO)), and after each of those the sensor held SDA low until the bus guard's
 first clock pulse. `Nack(BoardStuckSending([0]))` models that.
 
@@ -51,8 +54,8 @@ REAL_FRAME = bytes.fromhex("424d001c000000000000000000000000001d0014000000000000
 # A later frame from the same run: 34 and 27 particles.
 REAL_LATER_FRAME = bytes.fromhex("424d001c0000000000000000000000000022001b00000000000000009700017f")
 
-# Each with the index of the first byte of its all-0xff tail, from 4 to 30.
 REAL_TORN_FRAMES = (
+    # 100 kHz, 2026-12-15.
     bytes.fromhex("424d001c000000000000000000000000001e0019000000000000000097ffffff"),
     bytes.fromhex("424d001c000000000000000000000000002503ffffffffffffffffffffffffff"),
     bytes.fromhex("424d001c000000000000000000000000002e002200000000000000009703ffff"),
@@ -63,6 +66,15 @@ REAL_TORN_FRAMES = (
     # Torn inside the version byte, which reads 0x5f instead of 0x97.
     bytes.fromhex("424d001c0000000000000000000000000029002700000000000000005fffffff"),
     bytes.fromhex("424d001c0000000000000000000000000022001a00000003ffffffffffffffff"),
+    # 50 kHz, the soak test of 2026-12-16. The frame length's 0x1c reads 0x73: 2 bits skipped, then 11.
+    bytes.fromhex("424d0073ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+    # The check code's high byte, 0x02, reads 0x0b: 2 bits skipped, then 11.
+    bytes.fromhex("424d001c00000000000000000000000000830061000000000000000097000bff"),
+    # Torn in the check code's last byte, so no 0xff tail: 0xd7 reads 0xaf, and 0x1d reads 0x1b.
+    bytes.fromhex("424d001c000000000000000000000000004f00460000000000000000970001af"),
+    bytes.fromhex("424d001c0000000000000000000000000077006300010000000000009700021b"),
+    # Torn cleanly between two bytes, after the start characters.
+    bytes.fromhex("424dffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
 )
 
 
