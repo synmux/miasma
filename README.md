@@ -642,6 +642,8 @@ The datasheet says to discard saturated results. A reading counts as saturated w
 
 `miasma.sensors.as3935` reads the ScioSense AS3935 lightning sensor on DFRobot's Gravity SEN0290 board, through DFRobot's MicroPython driver. The board's switches set its address to `0x01`, `0x02`, or `0x03`. The wrapper reports lightning with its distance and energy. It also reports disturbers, the man-made pulses that the chip rejects as not lightning, and noise, and it can power the chip down.
 
+ScioSense's [AS3935 datasheet](https://www.sciosense.com/wp-content/uploads/2026/09/SC-003226-DS-1-AS3935-Lightning-Sensor-Datasheet.pdf), revision 1-05 of August 2026, is the reference for this section. Two of its application notes cover interference: AN03, on [setting up the demonstration kit](https://www.sciosense.com/wp-content/uploads/2023/12/AS3935-Application-Note-Demonstration-Kit-Set-up.pdf), and AN04, the [hardware design guide](https://www.sciosense.com/wp-content/uploads/2023/12/AS3935-Application-Note-Hardware-Design-Guide.pdf). DFRobot documents the board in its [wiki](https://wiki.dfrobot.com/sen0290/).
+
 Keep the board away from the Presto. Right up against it, the chip reported about 4.5 disturbers a second. On 2026-12-15 syn moved it away, and the disturbers stopped. Nobody has worked out which part of the Presto set them off, and the fix makes that unnecessary.
 
 | Name                                                                                                      | Kind     | Meaning                                                                                                                                                                                                                                                           |
@@ -709,6 +711,76 @@ The development Presto settled two questions on 2026-12-14. The rp2 port reaches
 
 - whether a read clears a lightning event in the same way, which needs a strike to test;
 - how long an unread event stays in the register.
+
+#### Strikes with no storm
+
+On 2026-12-16 the live readout counted 7 strikes while [Blitzortung's map](https://www.blitzortung.org/) showed no lightning. The last one read overhead, with an energy of 427882, and none came straight after start-up. The board sat within a metre of a laptop, monitors, a touchpad, and a keyboard.
+
+The datasheet allows for this. Its validation turns most man-made pulses into disturbers, but some get through. It describes the minimum-strikes setting as one that "eliminates false triggers by man-made disturbers that may pass the validation algorithm". AN03 warns that "some disturbers like cell phones create noise that can actually trigger lightning events", and the datasheet's list of noise sources to avoid includes inductor-based DC-DC converters and phone and smartwatch displays. The energy rules out a misread register, because a bus that reads all ones gives 2097151.
+
+The antenna's tuning may make it worse. The datasheet asks for the antenna to be tuned "with an accuracy of ±3.5% to optimize the performance of the signal validation". The wrapper's 96 pF comes from DFRobot's examples, and nobody has measured this board.
+
+Since that day the readout logs every event as it reads it, as "Live readout" shows, so a log shows when each strike came and whether they came together.
+
+The chip has three settings that trade sensitivity for fewer false strikes, and the wrapper has a method for each.
+
+| Setting            | Method                     | Values             | Effect, according to the datasheet                                                                                                                                                                                                                               |
+| ------------------ | -------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| minimum strikes    | `set_minimum_strikes()`    | 1, 5, 9, or 16     | The chip holds back the lightning interrupt until that many strikes have come within 15 minutes, then reports each strike as usual. It stops false strikes that come alone, not a source that sends them in bursts. Miasma leaves it at the chip's default of 1. |
+| spike rejection    | `set_spike_rejection()`    | 0 to 15, default 2 | "Larger values … correspond to more robust disturber rejection, yet with the drawback of a decrease in detection efficiency"                                                                                                                                     |
+| watchdog threshold | `set_watchdog_threshold()` | 0 to 15, default 2 | A higher threshold makes the chip "more robust against disturbers", and "less sensitive for weaker signals from far away lightning events"                                                                                                                       |
+
+Leave the gain on indoor while the board is indoors. The datasheet calls it "of paramount importance that the gain is set according to the surrounding environment". syn has not chosen any of these changes.
+
+#### Options for a noisy room
+
+The searches of 2026-12-16 found no other lightning sensor chip. ScioSense calls the AS3935 the first, and every hobby board and weather-station sensor that the searches found either names it or matches its specification. A different board therefore keeps the same weakness. A detector resists the interference of a room full of electronics in one of three ways: its antenna sits somewhere quieter, a network of distant sensors confirms each strike, or it measures something else.
+
+| Option                                     | Chip                              | Why the lab's interference troubles it less                                                                        | Fit with Miasma                                      |
+| ------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| The settings in "Strikes with no storm"    | the AS3935 already fitted         | fewer pulses pass validation, at a cost in sensitivity                                                             | register writes that the wrapper already makes       |
+| A factory-tuned board                      | AS3935                            | the antenna is tuned within the datasheet's ±3.5%, so validation works as designed                                 | I2C, on the same cable                               |
+| A differential I2C link                    | the AS3935 already fitted         | the antenna can sit up to 30 m away from the lab                                                                   | no new code or address, but a power budget to settle |
+| An outdoor weather-station sensor          | AS3935, or a chip that matches it | it sits outdoors on its own battery                                                                                | needs Wi-Fi, which Miasma does not use yet           |
+| Strikes from Xweather's network            | none on the Presto                | a network locates a strike from several distant sensors, so a pulse that only Miasma's antenna hears never appears | needs Wi-Fi, an API key, and the Presto's location   |
+| The Met Office's or Blitzortung.org's data | none on the Presto                | the same as Xweather                                                                                               | paid, or forbidden for this use                      |
+| Boltek's detectors                         | Boltek's own                      | a direction finder, or a field mill that senses the charge before the first strike                                 | no I2C, and their own power supplies                 |
+
+[Playing With Fusion](https://www.playingwithfusion.com/files/sen39003_datasheet_r01.pdf) tunes each of its SEN-39003 boards before shipping and writes the capacitance on the label, which no other supplier that the searches found does. The board has a Qwiic connector. Nobody has checked its addresses against the bill of materials.
+
+To tune the SEN0290 instead, put an oscilloscope on its IRQ pin while the chip shows its antenna's oscillator there. DFRobot's example divides that oscillator by 16 and asks for 500/16 kHz ± 3.5%. Playing With Fusion also sells a lightning sensor tester, which could settle whether a read clears a lightning event without waiting for a storm. Nobody has checked whether it works with the SEN0290.
+
+SparkFun's [QwiicBus EndPoint](https://www.sparkfun.com/sparkfun-qwiicbus-endpoint.html) boards carry the bus over Ethernet cable as differential pairs, through NXP's PCA9615, which NXP designed for "rugged high noise environments". Two of them go on channel 7's cable, so the AS3935 keeps its channel and its address. SparkFun recommends up to 100 feet. NXP's [datasheet](https://www.nxp.com/docs/en/data-sheet/PCA9615.pdf) rates 3 m at 1 MHz and longer at lower speeds, and Miasma's bus runs at 50 kHz. A longer plain Qw/ST cable stretches the single-ended bus that has already stuck and adds capacitance and more wire for interference to reach. The PCA9615 needs care in three places.
+
+- A PCA9615 that drives the cable low on both channels draws 70 mA typical and 91 mA at most, by NXP's figures at 5.5 V. The boards' jumpers, as shipped, take that from the 3.3 V rail that "Power" already finds tight.
+- The cable side needs at least 3.0 V, and the rail can dip to 2.97 V. NXP recommends 5 V for that side, and the boards can take a supply of their own there.
+- The single-ended side drives low to between 0.47 V and 0.6 V, an offset that stops two buffers from holding each other low. Nobody has tried that level with the PCA9548, the bus guard's pin readings, or the SEN0290.
+
+Ecowitt's WH57 is an outdoor sensor that runs on two AA batteries and reaches the house by radio every 79 seconds. Ecowitt's gateways answer `get_livedata_info` on the local network over HTTP with no authentication, as [Ecowitt's API documentation](https://doc.ecowitt.net/gw-http-api/live-data) describes. Its lightning entry holds the distance and time of the last strike and a count, without energy or disturbers, and Ecowitt asks for one request a minute at most.
+
+The sources disagree about the gateways that work with the WH57. The [WH57 manual](https://oss.ecowitt.net/uploads/20260605/WH57Manual.pdf) lists the GW1200, GW3000, WS6210, and GW3010, the API documentation covers the GW1100, GW2000, and GW3000, and Ecowitt's shop page names more. Only the GW3000 appears in both documents. Neither document names the WH57's chip, though its 40 km range matches the AS3935's, and Ecowitt's shop page blames some of its false strikes on lithium batteries.
+
+A WeatherFlow Tempest's hub broadcasts each strike on the local network, as UDP on port 50222, in an `evt_strike` message with the time, the distance, and the energy. Its [UDP reference](https://apidocs.tempestwx.com/reference/tempest-udp-broadcast) asks other software to use WeatherFlow's cloud API first and the broadcast only as a backup. WeatherFlow's FAQ lists motors, microwave ovens, computer monitors, speakers, and motion detectors as sources of false strikes. Its crowdfunding page named the AS3935 in the AIR, the Tempest's predecessor. Users on its forum report that the cloud drops strikes from the broadcast that its other data does not confirm.
+
+Seeed's SenseCAP S-Lightning-01A is an outdoor sensor that speaks Modbus over RS-485, so it needs a bridge to reach Miasma. Its energy scale, 0 to 2097151, is the AS3935's.
+
+Xweather, Vaisala's weather API, serves strikes from Vaisala's network through its [lightning endpoint](https://www.xweather.com/docs/weather-api/endpoints/lightning), up to 1000 strikes from the past 5 minutes within 100 km. Its free Developer tier gives 15,000 accesses a month and is for non-commercial use only. A lightning query counts as 10 accesses, so the tier allows 1,500 queries a month, about one every 29 minutes, against a 5-minute window. It suits a check on each strike that the AS3935 reports, not a continuous feed.
+
+Xweather's pages disagree on the limits. The product page offers "full access to every endpoint", while the [terms of use](https://www.xweather.com/terms-of-use) limit "premium lightning endpoints" on developer trials to 20 locations and the current hour. Nobody has asked Xweather which applies. Each query sends the Presto's location to Vaisala, and the API key belongs in `secrets.py`. The firmware's `requests` does not check certificates, as "What the design has to survive" explains, so anyone who can intercept the connection can read the key. Nobody has timed a fetch against `RUN_BUDGET_MS`.
+
+The Met Office retired DataPoint, and with it a lightning imagery API, on 2025-12-01. According to its [retirement FAQ](https://www.metoffice.gov.uk/services/data/datapoint/datapoint-retirement-faqs), lightning data now comes from its Data Provisioning Team for a charge.
+
+Blitzortung.org's [terms](https://www.limaps.org/terms-of-conditions.html) forbid its data "for storm warning systems" and allow its raw data only to the people who run its stations and to projects it approves. A station is a kit with a GPS receiver, two antennas, and a wired internet connection, and Blitzortung's [FAQ](https://docs.lightningmaps.org/faq/) asks for an antenna "as far away from electronic devices and power lines as possible", so it needs the quiet site that the AS3935 lacks.
+
+Boltek's LD-350 finds a strike's direction from its magnetic field and reports over USB. Its EFM-100 field mill measures the electric field that builds under a storm before its first strike, from a mast outdoors, over RS-232 or RS-485. Neither speaks I2C, and both need their own supply.
+
+The datasheet adds one idea that needs no hardware: "In consumer weather stations power can be saved and false triggers avoided by powering down the AS3935 based on humidity and pressure information." The BME690 and ICP-10125 measure both, though indoors the humidity follows the room more than the weather.
+
+We recommend trying these in order. First, read a night's log from a quiet lab. If the false strikes still come one at a time, raise the minimum strikes. Keep the board as far from electronics as its cable allows, since its eventual home may be quiet enough already. If false strikes continue there, a factory-tuned board plugs into the same cable.
+
+A check against Xweather is the only option here that local interference cannot fool, and it waits on Wi-Fi. The differential link suits a Presto that has to stay in a noisy room, once its power is settled.
+
+syn has chosen none of these. Nothing in this subsection is fitted, and Miasma has no code for any of it.
 
 ### DS3231
 
