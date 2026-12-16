@@ -15,7 +15,7 @@ Questions you previously asked when I tried running this in a cloud session befo
 
 > Where do the three taps go? On Home, every tap already does something. A tap on the left or right third changes page, the verdict card opens Verdicts, and the tiles open History or Light. Five taps would trigger those first. I'd put the gesture on the header strip, the top 60 px with the time and date, which has no action.
 
-The header strip is perfect. Do that.
+The header strip is perfect. Do that. I'm aware we have a half-second touch filter, so the tap pattern will be one tap every half second.
 
 > Four pages instead of five? The design makes the readout page 5 of 5. As a hidden engineering screen it drops out, leaving Home, Verdicts, History and Light, with four dots.
 
