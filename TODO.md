@@ -10,3 +10,7 @@ Note: this file is maintained by **humans only**. AI models should never write t
    electronic devices.
 4. After some times, AS3935 disturbers starts to climb. Maybe we should reset the chip every so often, if possible.
 5. OTA is ideal. Alternatively, or in addition, a way to tweak config values remotely would be useful. HTTP fetches over wifi would work for this. Perhaps periodic, with the ability to trigger it manually over MQTT if MQTT can run bidi?
+6. Maybe a watchdog with a 24h period. Rebooting every 24h might clear up issues, and if we use the watchdog, no code
+   errors can get in the way. Actually, perhaps two watchdogs? One refreshed by the code with a 10m period or similar to
+   detect hangs, and one with a 24h period which the code doesn't refresh so that a reboot happens every 24h regardless.
+
