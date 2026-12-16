@@ -9,3 +9,5 @@ Note: this file is maintained by **humans only**. AI models should never write t
    pie chart, each segment coloured as the centre frequency of the band.
 4. If disturbers on the AS3935 spike, warn the user to move the sensor box further away from the Presto or other
    electronic devices.
+5. After some times, AS3935 disturbers starts to climb. Maybe we should reset the chip every so often, if possible.
+
