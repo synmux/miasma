@@ -1,0 +1,31 @@
+"""Scratch files for the tests that write real files, which several test modules share."""
+
+import os
+
+
+def empty_scratch_folder(folder_name: str) -> str:
+    """Return a folder called `folder_name` under the system's temporary folder, created if missing and emptied if not.
+
+    Each test module passes a folder name of its own, so that modules never share files.
+    """
+    folder = (os.getenv("TMPDIR") or "/tmp").rstrip("/") + "/" + folder_name
+    try:
+        entry_names = os.listdir(folder)
+    except OSError:
+        os.mkdir(folder)
+        return folder
+    for entry_name in entry_names:
+        os.remove(folder + "/" + entry_name)
+    return folder
+
+
+def write_text(path: str, text: str):
+    """Put `text` in the file at `path`, replacing what it held."""
+    with open(path, "w") as text_file:
+        text_file.write(text)
+
+
+def read_text(path: str) -> str:
+    """Return everything in the file at `path`."""
+    with open(path) as text_file:
+        return text_file.read()

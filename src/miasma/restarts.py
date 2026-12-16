@@ -6,11 +6,11 @@ RP2350 makes by itself, such as one after a brownout. Note the count before a so
 `just restarts` prints it.
 
 Under `just run`, main.py runs from the /remote mount, and `just run` must never write to flash. `count_boot()`
-therefore counts only when the working directory is the flash root.
+therefore counts only when `miasma.storage.running_from_flash()` says the working directory is the flash root.
 
-The new count goes to a temporary file first, and a rename then puts that file in RESTARTS.txt's place. The Presto's
-flash holds littlefs, whose rename replaces the old file in one step, so a brownout during the write leaves the
-previous count in place.
+The new count goes to a temporary file first, and a rename then puts that file in RESTARTS.txt's place, as
+`miasma.storage.replace_file_text()` does. The Presto's flash holds littlefs, whose rename replaces the old file in one
+step, so a brownout during the write leaves the previous count in place.
 
 `just zero-restarts` sets the count to 0 before a soak test. It calls `request_count_reset()` on the Presto, which
 writes the word in `RESET_REQUEST` in place of the count, then resets the Presto. The boot that follows finds the word,
@@ -18,46 +18,18 @@ writes 0, and does not count itself, so the Presto runs from flash with a count 
 in through the Presto's own code, so a Presto running older code fails with ImportError and keeps its count.
 """
 
-import errno
 import os
 
 from miasma.console import log
+from miasma.storage import read_saved_text, replace_file_text, running_from_flash
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
 
-FLASH_ROOT = "/"
 RESTARTS_PATH = "/RESTARTS.txt"
-TEMPORARY_SUFFIX = ".new"
 # What RESTARTS.txt holds between `request_count_reset()` and the next boot from flash, which sets the count to 0.
 RESET_REQUEST = "reset"
-
-
-def replace_file_text(path: str, text: str) -> None:
-    """Put `text` in `path`, creating the file if needed, by writing `path` + TEMPORARY_SUFFIX and renaming it over
-    `path`. On littlefs the rename takes one step, so a power cut leaves the old text or the new, never part of either.
-
-    Raises OSError if the file system fails.
-    """
-    temporary_path = path + TEMPORARY_SUFFIX
-    with open(temporary_path, "w") as temporary_file:
-        temporary_file.write(text)
-    os.rename(temporary_path, path)
-
-
-def read_saved_text(path: str) -> "str | None":
-    """Return what `path` holds, without surrounding spaces or line endings, or None if the file does not exist.
-
-    Raises OSError if the file system fails.
-    """
-    try:
-        with open(path) as restarts_file:
-            return restarts_file.read().strip()
-    except OSError as error:
-        if error.errno == errno.ENOENT:
-            return None
-        raise
 
 
 def read_restart_count(path: str) -> int:
@@ -109,7 +81,7 @@ def count_boot(
     """
     if working_directory is None:
         working_directory = os.getcwd()
-    if working_directory != FLASH_ROOT:
+    if not running_from_flash(working_directory):
         report(f"boot not counted in {path}, because Miasma runs from {working_directory}, not from flash")
         return None
     try:

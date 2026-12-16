@@ -1,54 +1,34 @@
 """Tests for miasma.restarts: the boot count in RESTARTS.txt.
 
 These tests write real files, in a folder of their own under the system's temporary folder, because the count's
-whole job is to survive on a file system.
+whole job is to survive on a file system. The helpers that do the writing have their own tests in test_storage.py.
 """
 
 import os
 
 from assertions import expect_error
+from scratch_files import empty_scratch_folder, read_text, write_text
 
 from miasma.restarts import (
-    FLASH_ROOT,
     RESET_REQUEST,
     RESTARTS_PATH,
     count_boot,
     count_restart,
     read_restart_count,
-    read_saved_text,
-    replace_file_text,
     request_count_reset,
 )
+from miasma.storage import FLASH_ROOT
 
-TEST_FOLDER_NAME = "miasma-restarts-test"
+SCRATCH_FOLDER_NAME = "miasma-restarts-test"
 
 
 def empty_test_folder() -> str:
     """Return a folder for one test's files, created if missing and emptied if not."""
-    folder = (os.getenv("TMPDIR") or "/tmp").rstrip("/") + "/" + TEST_FOLDER_NAME
-    try:
-        entry_names = os.listdir(folder)
-    except OSError:
-        os.mkdir(folder)
-        return folder
-    for entry_name in entry_names:
-        os.remove(folder + "/" + entry_name)
-    return folder
-
-
-def write_text(path: str, text: str):
-    with open(path, "w") as text_file:
-        text_file.write(text)
-
-
-def read_text(path: str) -> str:
-    with open(path) as text_file:
-        return text_file.read()
+    return empty_scratch_folder(SCRATCH_FOLDER_NAME)
 
 
 def test_the_count_lives_in_restarts_txt_at_the_flash_root():
-    assert FLASH_ROOT == "/"
-    assert RESTARTS_PATH == "/RESTARTS.txt"
+    assert RESTARTS_PATH == FLASH_ROOT + "RESTARTS.txt"
 
 
 def test_a_missing_file_counts_as_no_restarts():
@@ -180,19 +160,3 @@ def test_count_boot_under_just_run_leaves_a_reset_request_for_the_next_boot_from
     request_count_reset(path)
     assert count_boot(path, "/remote", lambda message: None) is None
     assert read_text(path) == "reset\n"
-
-
-def test_replace_file_text_replaces_what_the_file_held_and_leaves_no_temporary_file_behind():
-    folder = empty_test_folder()
-    path = folder + "/RESTARTS.txt"
-    replace_file_text(path, "first\n")
-    replace_file_text(path, "second\n")
-    assert read_text(path) == "second\n"
-    assert os.listdir(folder) == ["RESTARTS.txt"]
-
-
-def test_read_saved_text_strips_the_text_and_gives_none_for_a_missing_file():
-    path = empty_test_folder() + "/RESTARTS.txt"
-    assert read_saved_text(path) is None
-    write_text(path, "  12\n")
-    assert read_saved_text(path) == "12"
