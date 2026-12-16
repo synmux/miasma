@@ -76,6 +76,10 @@ LONGEST_IDLE_MS = const(1000)
 HEARTBEAT_INTERVAL_MS = const(60_000)
 # How often every row logs what it shows.
 VALUES_INTERVAL_MS = const(30_000)
+# How often the loop calls its idle hook while no row is due: the touch panel's poll interval in miasma.screen.
+IDLE_HOOK_INTERVAL_MS = const(20)
+# The name that the heartbeat gives the idle hook when it was the slowest thing to run.
+IDLE_HOOK_NAME = "screen"
 
 
 class Probe:
@@ -271,9 +275,13 @@ class LiveReadout:
 
     def note_run(self, row: ReadoutRow, duration_ms: int):
         """Record how long a run of `row` took, for the heartbeat. `run_live_readout` calls this after every run."""
+        self.note_activity(row.name, duration_ms)
+
+    def note_activity(self, name: str, duration_ms: int):
+        """Record how long something called `name` held the loop, for the heartbeat's slowest run."""
         if self._slowest_row_name is None or duration_ms > self._slowest_run_ms:
             self._slowest_run_ms = duration_ms
-            self._slowest_row_name = row.name
+            self._slowest_row_name = name
 
     def take_heartbeat(self) -> str:
         """Return one line that sums up every row, any row's own details, the bus, the slowest run since the last
@@ -354,6 +362,7 @@ def run_live_readout(
     duration_ms: "int | None" = None,
     heartbeat: "Callable[[str], object] | None" = None,
     values: "Callable[[str], object] | None" = None,
+    idle: "Callable[[], object] | None" = None,
 ):
     """Run each row as it falls due, and call `after_run(row)` after every run, so that the screen can draw a row
     whose text changed. Sleep while no row is due. Runs forever when `duration_ms` is None, and otherwise returns once
@@ -361,6 +370,11 @@ def run_live_readout(
 
     Every HEARTBEAT_INTERVAL_MS, call `heartbeat` with `readout.take_heartbeat()`, unless `heartbeat` is None. Every
     VALUES_INTERVAL_MS, call `values` with each line of `readout.take_values()`, unless `values` is None.
+
+    With `idle`, the loop calls `idle()` only while no row is due, and at least every IDLE_HOOK_INTERVAL_MS while none
+    is. The screens poll the touch panel and draw there. Like a row's run, one call of `idle()` delays a row that falls
+    due during it, so it must stay within RUN_BUDGET_MS, and the heartbeat counts it, as IDLE_HOOK_NAME, when it is the
+    slowest run.
     """
     started_ms = time.ticks_ms()
     reports = []
@@ -393,7 +407,15 @@ def run_live_readout(
             readout.note_run(row, time.ticks_diff(time.ticks_ms(), run_started_ms))
             after_run(row)
             continue
+        if idle is not None:
+            idle_started_ms = time.ticks_ms()
+            idle()
+            readout.note_activity(IDLE_HOOK_NAME, time.ticks_diff(time.ticks_ms(), idle_started_ms))
+            if readout.next_due_row() is not None:
+                continue
         idle_ms = readout.ms_until_next_due()
+        if idle is not None:
+            idle_ms = min(idle_ms, IDLE_HOOK_INTERVAL_MS)
         if duration_ms is not None:
             idle_ms = min(idle_ms, duration_ms - elapsed_ms)
         for report in reports:

@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from typing import Any, Callable
 
     from miasma.bus import I2CBus
+    from miasma.conditions import Conditions
     from miasma.multiplexer import Multiplexer
 
 ICP10125_INTERVAL_MS = const(1000)
@@ -232,8 +233,8 @@ def as3935_event_text(event: as3935.As3935Event) -> str:
 
 
 class ReadingProbe(Probe):
-    """A sensor whose wrapper measures on demand: `open_sensor(route)` builds it, and `read_lines(sensor)` reads it
-    and returns the row's lines."""
+    """A sensor whose wrapper measures on demand: `open_sensor(route)` builds it, `read(sensor)` takes a reading,
+    `lines(reading)` turns it into the row's lines, and `publish(reading)`, when given, passes it on to the conditions."""
 
     def __init__(
         self,
@@ -241,18 +242,25 @@ class ReadingProbe(Probe):
         interval_ms: int,
         line_count: int,
         open_sensor: "Callable[[Route], Any]",
-        read_lines: "Callable[[Any], list[str]]",
+        read: "Callable[[Any], Any]",
+        lines: "Callable[[Any], list[str]]",
+        publish: "Callable[[Any], object] | None" = None,
     ):
         super().__init__(name, interval_ms, line_count)
         self.open_sensor = open_sensor
-        self.read_lines = read_lines
+        self.read = read
+        self.lines = lines
+        self.publish = publish
         self.sensor = None
 
     def open(self, route: Route):
         self.sensor = self.open_sensor(route)
 
     def sample(self) -> "list[str] | None":
-        return self.read_lines(self.sensor)
+        reading = self.read(self.sensor)
+        if self.publish is not None:
+            self.publish(reading)
+        return self.lines(reading)
 
     def close(self):
         self.sensor = None
@@ -260,12 +268,18 @@ class ReadingProbe(Probe):
 
 class Pmsa003iProbe(Probe):
     """The PMSA003I, read every PMSA003I_INTERVAL_MS, with its readings marked "settling" for pmsa003i.WARM_UP_MS after
-    each build. `report` gets the wrapper's failed attempts and the start and end of each settling time. Its
-    diagnostics last across builds, so the heartbeat's counts run from start-up."""
+    each build. `report` gets the wrapper's failed attempts and the start and end of each settling time, and
+    `publish(reading, settling_seconds_left)`, when given, gets each reading. Its diagnostics last across builds, so the
+    heartbeat's counts run from start-up."""
 
-    def __init__(self, report: "Callable[[str], object]" = log):
+    def __init__(
+        self,
+        report: "Callable[[str], object]" = log,
+        publish: "Callable[[pmsa003i.Pmsa003iReading, int], object] | None" = None,
+    ):
         super().__init__(pmsa003i.SENSOR_NAME, PMSA003I_INTERVAL_MS, 2)
         self.report = report
+        self.publish = publish
         self.diagnostics = pmsa003i.Pmsa003iDiagnostics(report)
         self.sensor: "pmsa003i.Pmsa003i | None" = None
         self._settled_at_ms = None
@@ -280,7 +294,10 @@ class Pmsa003iProbe(Probe):
         if sensor is None:
             return None
         reading = sensor.read()
-        return pmsa003i_lines(reading, self._settling_seconds_left(sensor))
+        settling_seconds_left = self._settling_seconds_left(sensor)
+        if self.publish is not None:
+            self.publish(reading, settling_seconds_left)
+        return pmsa003i_lines(reading, settling_seconds_left)
 
     def _settling_seconds_left(self, sensor: pmsa003i.Pmsa003i) -> int:
         """Whole seconds, rounded up, until the readings have settled, or 0 once they have. Logs the moment they do."""
@@ -302,9 +319,10 @@ class Pmsa003iProbe(Probe):
 
 
 class Scd41Probe(Probe):
-    """The SCD-41 in periodic measurement, read when each measurement is ready."""
+    """The SCD-41 in periodic measurement, read when each measurement is ready. `publish(reading)`, when given, gets
+    each reading."""
 
-    def __init__(self):
+    def __init__(self, publish: "Callable[[scd41.Scd41Reading], object] | None" = None):
         super().__init__(
             scd41.SENSOR_NAME,
             SCD41_INTERVAL_MS,
@@ -313,6 +331,7 @@ class Scd41Probe(Probe):
             not_ready_retry_ms=SCD41_NOT_READY_RETRY_MS,
             stale_after_ms=SCD41_STALE_AFTER_MS,
         )
+        self.publish = publish
         self.sensor: "scd41.Scd41 | None" = None
 
     def open(self, route: Route):
@@ -324,24 +343,33 @@ class Scd41Probe(Probe):
         sensor = self.sensor
         if sensor is None or not sensor.ready():
             return None
-        return scd41_lines(sensor.read())
+        reading = sensor.read()
+        if self.publish is not None:
+            self.publish(reading)
+        return scd41_lines(reading)
 
     def close(self):
         self.sensor = None
 
 
 class Ds3231Probe(Probe):
-    """The DS3231's time every second, and its temperature once per conversion."""
+    """The DS3231's time every second, and its temperature once per conversion. Each build copies the DS3231's time
+    into the Presto's clock, unless the oscillator stop flag is set, and then calls `on_clock_set()`, when given."""
 
-    def __init__(self):
+    def __init__(self, on_clock_set: "Callable[[], object] | None" = None):
         super().__init__(ds3231.SENSOR_NAME, DS3231_INTERVAL_MS, 2)
+        self.on_clock_set = on_clock_set
         self.sensor: "ds3231.Ds3231 | None" = None
         self._temperature_celsius = 0.0
         self._temperature_read_ms = None
 
     def open(self, route: Route):
-        self.sensor = ds3231.Ds3231(route)
+        sensor = ds3231.Ds3231(route)
+        clock_set = sensor.restore_system_clock()
+        self.sensor = sensor
         self._temperature_read_ms = None
+        if clock_set and self.on_clock_set is not None:
+            self.on_clock_set()
 
     def sample(self) -> "list[str] | None":
         sensor = self.sensor
@@ -361,11 +389,18 @@ class Ds3231Probe(Probe):
 
 class As3935Probe(Probe):
     """The AS3935, polled for events, with the storm distance read on a slower timer. Each event goes to `report` as
-    it is read."""
+    it is read, and to `publish_event(event)` when given, and each storm distance to `publish_distance(km)`."""
 
-    def __init__(self, report: "Callable[[str], object]" = log):
+    def __init__(
+        self,
+        report: "Callable[[str], object]" = log,
+        publish_event: "Callable[[as3935.As3935Event], object] | None" = None,
+        publish_distance: "Callable[[int | None], object] | None" = None,
+    ):
         super().__init__(as3935.SENSOR_NAME, AS3935_INTERVAL_MS, 3, urgent=True)
         self.report = report
+        self.publish_event = publish_event
+        self.publish_distance = publish_distance
         self.sensor: "as3935.As3935 | None" = None
         self.tally = As3935Tally()
         self._storm_distance_km: "int | None" = None
@@ -384,6 +419,8 @@ class As3935Probe(Probe):
         if event is not None:
             self.tally.count(event)
             self.report(f"{self.name} event: {as3935_event_text(event)}")
+            if self.publish_event is not None:
+                self.publish_event(event)
             if event.lightning:
                 self._storm_distance_km = event.distance_km
                 self._distance_read_ms = now_ms
@@ -391,6 +428,8 @@ class As3935Probe(Probe):
         if last_read_ms is None or time.ticks_diff(now_ms, last_read_ms) >= AS3935_DISTANCE_INTERVAL_MS:
             self._storm_distance_km = sensor.storm_distance_km()
             self._distance_read_ms = now_ms
+            if self.publish_distance is not None:
+                self.publish_distance(self._storm_distance_km)
         return as3935_lines(self.tally, self._storm_distance_km)
 
     def close(self):
@@ -398,14 +437,21 @@ class As3935Probe(Probe):
 
 
 def live_readout_rows(
-    i2c: "I2CBus", multiplexer: "Multiplexer", report: "Callable[[str], object]" = log
+    i2c: "I2CBus",
+    multiplexer: "Multiplexer",
+    report: "Callable[[str], object]" = log,
+    conditions: "Conditions | None" = None,
+    on_clock_set: "Callable[[], object] | None" = None,
 ) -> "list[ReadoutRow]":
     """Return the live readout's rows in screen order: each sensor behind the PCA9548, in channel order. Nothing
-    touches the bus until a row runs. The PMSA003I's and the AS3935's probes send their own messages to `report`."""
+    touches the bus until a row runs. The PMSA003I's and the AS3935's probes send their own messages to `report`.
+    With `conditions`, every probe publishes its readings there too. `on_clock_set()` runs each time the DS3231's row
+    copies a good time into the Presto's clock."""
 
     def channel(channel_number: int) -> Route:
         return Route(i2c, multiplexer, channel_number)
 
+    publish = conditions is not None
     return [
         SensorRow(
             ReadingProbe(
@@ -413,44 +459,60 @@ def live_readout_rows(
                 ICP10125_INTERVAL_MS,
                 1,
                 icp10125.Icp10125,
-                lambda sensor: icp10125_lines(sensor.read()),
+                _read_sensor,
+                icp10125_lines,
+                conditions.note_icp10125 if publish else None,
             ),
             channel(ICP10125_CHANNEL),
         ),
         SensorRow(
             ReadingProbe(
-                bme690.SENSOR_NAME, BME690_INTERVAL_MS, 3, bme690.Bme690, lambda sensor: bme690_lines(sensor.read())
+                bme690.SENSOR_NAME,
+                BME690_INTERVAL_MS,
+                3,
+                bme690.Bme690,
+                _read_sensor,
+                bme690_lines,
+                conditions.note_bme690 if publish else None,
             ),
             channel(BME690_CHANNEL),
         ),
-        SensorRow(Scd41Probe(), channel(SCD41_CHANNEL)),
+        SensorRow(Scd41Probe(conditions.note_scd41 if publish else None), channel(SCD41_CHANNEL)),
         SensorRow(
             ReadingProbe(
-                lsm6dsox.SENSOR_NAME,
-                LSM6DSOX_INTERVAL_MS,
-                3,
-                lsm6dsox.Lsm6dsox,
-                lambda sensor: lsm6dsox_lines(sensor.read()),
+                lsm6dsox.SENSOR_NAME, LSM6DSOX_INTERVAL_MS, 3, lsm6dsox.Lsm6dsox, _read_sensor, lsm6dsox_lines
             ),
             channel(IMU_CHANNEL),
         ),
         SensorRow(
-            ReadingProbe(
-                lis3mdl.SENSOR_NAME,
-                LIS3MDL_INTERVAL_MS,
-                1,
-                lis3mdl.Lis3mdl,
-                lambda sensor: lis3mdl_lines(sensor.read()),
-            ),
+            ReadingProbe(lis3mdl.SENSOR_NAME, LIS3MDL_INTERVAL_MS, 1, lis3mdl.Lis3mdl, _read_sensor, lis3mdl_lines),
             channel(IMU_CHANNEL),
         ),
-        SensorRow(Pmsa003iProbe(report), channel(PMSA003I_CHANNEL)),
+        SensorRow(Pmsa003iProbe(report, conditions.note_pmsa003i if publish else None), channel(PMSA003I_CHANNEL)),
         SensorRow(
             ReadingProbe(
-                as7343.SENSOR_NAME, AS7343_INTERVAL_MS, 5, as7343.As7343, lambda sensor: as7343_lines(sensor.read())
+                as7343.SENSOR_NAME,
+                AS7343_INTERVAL_MS,
+                5,
+                as7343.As7343,
+                _read_sensor,
+                as7343_lines,
+                conditions.note_as7343 if publish else None,
             ),
             channel(AS7343_CHANNEL),
         ),
-        SensorRow(Ds3231Probe(), channel(DS3231_CHANNEL)),
-        SensorRow(As3935Probe(report), channel(AS3935_CHANNEL)),
+        SensorRow(Ds3231Probe(on_clock_set), channel(DS3231_CHANNEL)),
+        SensorRow(
+            As3935Probe(
+                report,
+                conditions.note_as3935_event if publish else None,
+                conditions.note_storm_distance if publish else None,
+            ),
+            channel(AS3935_CHANNEL),
+        ),
     ]
+
+
+def _read_sensor(sensor: "Any") -> "Any":
+    """Take one reading from a wrapper that measures on demand."""
+    return sensor.read()

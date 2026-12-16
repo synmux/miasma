@@ -6,6 +6,7 @@ does, and checks what each row shows, or when each row ran.
 
 import time
 
+import machine
 from fake_as3935 import FakeAs3935
 from fake_boards import DRIVER_MODULES, SENSOR_NAMES, make_boards, without
 from fake_bus_lines import BoardHoldingClock, BoardHoldingData, BoardStuckSending, BusLines
@@ -18,9 +19,11 @@ from fake_scd41 import FakeScd41
 from missing_module import call_without_module
 
 from miasma.bus import BusGuard
+from miasma.conditions import Conditions
 from miasma.live_readout import (
     FAILED,
     HEARTBEAT_INTERVAL_MS,
+    IDLE_HOOK_INTERVAL_MS,
     LIVE,
     LONGEST_IDLE_MS,
     RETRY_INTERVAL_MS,
@@ -42,6 +45,10 @@ from miasma.sensors.as3935 import POLL_INTERVAL_MS
 from miasma.sensors.common import SensorError, SensorNotFoundError
 from miasma.sensors.ds3231 import Ds3231
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable
+
 # Long enough for every sensor to open and read, the SCD-41's first periodic measurement included.
 SETTLE_MS = 7_000
 # By then every row has opened and taken its first reading, so the gaps between runs show the steady rates.
@@ -51,8 +58,15 @@ STEADY_AFTER_MS = 3_000
 class ReadoutOnFakeBus:
     """The live readout's rows on a fake bus holding `boards`, with a record of every run and announcement."""
 
-    def __init__(self, boards: "dict[str, FakeDevice]", lines: "BusLines | None" = None):
-        """Pass `lines` to model the bus's wires. The readout then runs with a bus guard, as the application does."""
+    def __init__(
+        self,
+        boards: "dict[str, FakeDevice]",
+        lines: "BusLines | None" = None,
+        conditions: "Conditions | None" = None,
+        on_clock_set: "Callable[[], object] | None" = None,
+    ):
+        """Pass `lines` to model the bus's wires. The readout then runs with a bus guard, as the application does.
+        Pass `conditions` and `on_clock_set` to receive the probes' readings and the DS3231's clock."""
         self.boards = boards
         self.lines = lines
         self.bus_reports = []
@@ -66,7 +80,9 @@ class ReadoutOnFakeBus:
             self.guard = BusGuard(report=self.bus_reports.append)
         self.bus = FakeI2C(*boards.values(), lines=lines)
         self.multiplexer = Multiplexer(self.bus, guard=self.guard)
-        self.readout = LiveReadout(live_readout_rows(self.bus, self.multiplexer, self.logged.append), self.guard)
+        self.readout = LiveReadout(
+            live_readout_rows(self.bus, self.multiplexer, self.logged.append, conditions, on_clock_set), self.guard
+        )
         self.started_ms = time.ticks_ms()
         self.run_starts_ms = {row.name: [] for row in self.readout.rows}
         self.announcements = {row.name: [] for row in self.readout.rows}
@@ -643,3 +659,86 @@ def test_no_heartbeat_is_built_when_nobody_takes_it():
     readout = ReadoutOnFakeBus(make_boards())
     run_live_readout(readout.readout, lambda row: None, HEARTBEAT_INTERVAL_MS + 1_000)
     assert readout.heartbeats == []
+
+
+def test_every_probe_publishes_its_readings_to_the_conditions():
+    conditions = Conditions()
+    readout = ReadoutOnFakeBus(make_boards(), conditions=conditions)
+    readout.run_for(SETTLE_MS)
+    for quantity in ("pressure", "temperature", "humidity", "co2", "particles"):
+        assert conditions.latest(quantity) is not None, quantity
+    pressure = conditions.latest("pressure")
+    assert pressure is not None and pressure.source == "ICP-10125"
+    assert conditions.particles_settling_seconds() > 0
+    assert conditions.latest_light() is not None
+
+
+def test_the_ds3231_sets_the_presto_clock_when_its_time_is_good():
+    boards = make_boards()
+    clock_board = boards["DS3231"]
+    assert isinstance(clock_board, FakeDs3231)
+    clock_board.registers[0x0F] = 0x08
+    clock_board.set_time_registers(bytes((0x05, 0x32, 0x14, 0x03, 0x16, 0x12, 0x26)))
+    clock_set_calls = []
+    readout = ReadoutOnFakeBus(boards, on_clock_set=lambda: clock_set_calls.append(True))
+    readout.run_for(SETTLE_MS)
+    assert clock_set_calls == [True]
+    assert machine.RTC().datetime()[:3] == (2026, 12, 16)
+
+
+def test_a_ds3231_whose_oscillator_stopped_leaves_the_clock_alone():
+    clock_set_calls = []
+    readout = ReadoutOnFakeBus(make_boards(), on_clock_set=lambda: clock_set_calls.append(True))
+    readout.run_for(SETTLE_MS)
+    assert clock_set_calls == []
+
+
+class RepeatingRow(ReadoutRow):
+    """A row that runs every `interval_ms` and takes `duration_ms` of fake time each run."""
+
+    def __init__(self, name: str, interval_ms: int, duration_ms: int):
+        super().__init__(name, 1)
+        self.interval_ms = interval_ms
+        self.duration_ms = duration_ms
+
+    def run(self):
+        started_ms = time.ticks_ms()
+        time.sleep_ms(self.duration_ms)
+        self.due_ms = time.ticks_add(started_ms, self.interval_ms)
+
+
+def test_the_idle_hook_runs_between_rows_at_its_interval():
+    readout = LiveReadout([RepeatingRow("slow", 500, 100)])
+    idle_starts_ms = []
+    started_ms = time.ticks_ms()
+
+    def idle():
+        idle_starts_ms.append(time.ticks_diff(time.ticks_ms(), started_ms))
+
+    run_live_readout(readout, lambda row: None, 2_000, idle=idle)
+    gaps_ms = [later - earlier for earlier, later in zip(idle_starts_ms, idle_starts_ms[1:])]
+    assert max(gaps_ms) <= IDLE_HOOK_INTERVAL_MS + 100, gaps_ms
+    assert min(gaps_ms) > 0, gaps_ms
+    assert len(idle_starts_ms) >= 2_000 // (IDLE_HOOK_INTERVAL_MS + 100)
+
+
+def test_the_idle_hook_never_runs_while_a_row_is_due():
+    readout = LiveReadout([RepeatingRow("busy", 30, 10)])
+    due_rows_at_idle = []
+
+    def idle():
+        due_rows_at_idle.append(readout.next_due_row())
+
+    run_live_readout(readout, lambda row: None, 1_000, idle=idle)
+    assert due_rows_at_idle
+    assert all(row is None for row in due_rows_at_idle)
+
+
+def test_a_slow_idle_hook_counts_towards_the_slowest_run():
+    readout = LiveReadout([RepeatingRow("quick", 1_000, 1)])
+
+    def idle():
+        time.sleep_ms(150)
+
+    run_live_readout(readout, lambda row: None, 1_000, idle=idle)
+    assert "slowest run 150 ms by screen" in readout.take_heartbeat()
