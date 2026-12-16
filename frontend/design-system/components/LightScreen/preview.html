@@ -1,19 +1,40 @@
 <!-- @dsCard group="Screens" height=992 -->
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>LightScreen</title></head>
-<body>
-<div class="mi-stage">
-<canvas id="warm" aria-label="The Light screen under a warm white LED: 2700 K, warm, fresh, with 7% blue light"></canvas>
-<canvas id="cool" aria-label="The Light screen under a cool white LED: 6600 K, cool, poor, with 23% blue light"></canvas>
-</div>
-<script>
-Miasma.mount("#warm", function (display, pens) {
-  Miasma.screens.light(display, pens, { reading: Miasma.sample.light.warmLed });
-}, { width: 480, height: 480 });
-Miasma.mount("#cool", function (display, pens) {
-  Miasma.screens.light(display, pens, { reading: Miasma.sample.light.coolLed });
-}, { width: 480, height: 480 });
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>LightScreen</title>
+  </head>
+  <body>
+    <div class="mi-stage">
+      <canvas
+        id="warm"
+        aria-label="The Light screen under a warm white LED: 2700 K, warm, fresh, with 7% blue light"
+      ></canvas>
+      <canvas
+        id="cool"
+        aria-label="The Light screen under a cool white LED: 6600 K, cool, poor, with 23% blue light"
+      ></canvas>
+    </div>
+    <script>
+      Miasma.mount(
+        "#warm",
+        function (display, pens) {
+          Miasma.screens.light(display, pens, {
+            reading: Miasma.sample.light.warmLed,
+          });
+        },
+        { width: 480, height: 480 },
+      );
+      Miasma.mount(
+        "#cool",
+        function (display, pens) {
+          Miasma.screens.light(display, pens, {
+            reading: Miasma.sample.light.coolLed,
+          });
+        },
+        { width: 480, height: 480 },
+      );
+    </script>
+  </body>
 </html>

@@ -1,27 +1,45 @@
 <!-- @dsCard group="Home" height=436 -->
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>LightTile</title></head>
-<body>
-<div class="mi-stage">
-<canvas id="preview" aria-label="Light tiles: 1900 K warm, 4100 K neutral, 6600 K cool and pressed, 12000 K cool, then coloured, dark, too bright and missing"></canvas>
-</div>
-<script>
-Miasma.mount("#preview", function (display, pens) {
-  var tiles = [
-    { state: "reading", kelvin: 1900 },
-    { state: "reading", kelvin: 4100 },
-    { state: "reading", kelvin: 6600, pressed: true },
-    { state: "reading", kelvin: 12000 },
-    { state: "coloured", colour: Miasma.light.xyToRgb(0.2, 0.15) },
-    { state: "dark" },
-    { state: "bright" },
-    { state: "missing" },
-  ];
-  tiles.forEach(function (tile, index) {
-    Miasma.lightTile(display, pens, 24 + (index % 2) * 222, 12 + Math.floor(index / 2) * 102, 210, 90, tile);
-  });
-}, { width: 480, height: 420 });
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>LightTile</title>
+  </head>
+  <body>
+    <div class="mi-stage">
+      <canvas
+        id="preview"
+        aria-label="Light tiles: 1900 K warm, 4100 K neutral, 6600 K cool and pressed, 12000 K cool, then coloured, dark, too bright and missing"
+      ></canvas>
+    </div>
+    <script>
+      Miasma.mount(
+        "#preview",
+        function (display, pens) {
+          var tiles = [
+            { state: "reading", kelvin: 1900 },
+            { state: "reading", kelvin: 4100 },
+            { state: "reading", kelvin: 6600, pressed: true },
+            { state: "reading", kelvin: 12000 },
+            { state: "coloured", colour: Miasma.light.xyToRgb(0.2, 0.15) },
+            { state: "dark" },
+            { state: "bright" },
+            { state: "missing" },
+          ];
+          tiles.forEach(function (tile, index) {
+            Miasma.lightTile(
+              display,
+              pens,
+              24 + (index % 2) * 222,
+              12 + Math.floor(index / 2) * 102,
+              210,
+              90,
+              tile,
+            );
+          });
+        },
+        { width: 480, height: 420 },
+      );
+    </script>
+  </body>
 </html>

@@ -1,72 +1,161 @@
 <!-- @dsCard height=288 -->
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Miasma</title>
-<style>
-  html, body { margin: 0; height: 100%; }
-  body { background: var(--surface); color: var(--ink); overflow: hidden; }
-  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; }
-  .art { position: absolute; top: 0; left: 480px; width: 480px; height: 288px; overflow: hidden; }
-  .art svg { display: block; width: 480px; height: 288px; shape-rendering: crispEdges; }
-  .lime { fill: var(--lime); }
-  .ink { fill: var(--ink); }
-  .faint { fill: var(--ink-faint); }
-  .foul { fill: var(--verdict-foul); }
-  .ground { fill: var(--surface); }
-  .card { rx: var(--radius-lg); }
-  .tile { rx: var(--radius-md); }
-  .pip { rx: 0; }
-  .words { position: absolute; left: var(--space-6); bottom: var(--space-6); max-width: 440px; }
-  .name { margin: 0; font-family: var(--font-pixel); font-weight: 400; font-size: 78px; line-height: 70px; color: var(--ink); -webkit-font-smoothing: none; }
-  .tag { margin: var(--space-3) 0 0 0; font-family: var(--font-pixel8); font-size: 16px; line-height: 18px; color: var(--ink-muted); -webkit-font-smoothing: none; }
-</style>
-</head>
-<body>
-<div class="cover">
-<div class="art" aria-hidden="true">
-<svg viewBox="0 0 480 288" width="480" height="288">
-<!--
+  <head>
+    <meta charset="utf-8" />
+    <title>Miasma</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        background: var(--surface);
+        color: var(--ink);
+        overflow: hidden;
+      }
+      .cover {
+        position: relative;
+        width: 960px;
+        height: 288px;
+        overflow: hidden;
+      }
+      .art {
+        position: absolute;
+        top: 0;
+        left: 480px;
+        width: 480px;
+        height: 288px;
+        overflow: hidden;
+      }
+      .art svg {
+        display: block;
+        width: 480px;
+        height: 288px;
+        shape-rendering: crispEdges;
+      }
+      .lime {
+        fill: var(--lime);
+      }
+      .ink {
+        fill: var(--ink);
+      }
+      .faint {
+        fill: var(--ink-faint);
+      }
+      .foul {
+        fill: var(--verdict-foul);
+      }
+      .ground {
+        fill: var(--surface);
+      }
+      .card {
+        rx: var(--radius-lg);
+      }
+      .tile {
+        rx: var(--radius-md);
+      }
+      .pip {
+        rx: 0;
+      }
+      .words {
+        position: absolute;
+        left: var(--space-6);
+        bottom: var(--space-6);
+        max-width: 440px;
+      }
+      .name {
+        margin: 0;
+        font-family: var(--font-pixel);
+        font-weight: 400;
+        font-size: 78px;
+        line-height: 70px;
+        color: var(--ink);
+        -webkit-font-smoothing: none;
+      }
+      .tag {
+        margin: var(--space-3) 0 0 0;
+        font-family: var(--font-pixel8);
+        font-size: 16px;
+        line-height: 18px;
+        color: var(--ink-muted);
+        -webkit-font-smoothing: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="cover">
+      <div class="art" aria-hidden="true">
+        <svg viewBox="0 0 480 288" width="480" height="288">
+          <!--
   blocks      lime 312x160 (the verdict card, the brand's own colour, biggest) · ink 128x232 slab bled off the top and right · ink-faint 152x104 tile · verdict-foul 56x56 once (the miasma level, a state, kept small) ≈ 38% of 960x288
   arrangement Home's own grid in miniature: the wide card over its tiles, a space-4 gutter between all of them, bottoms on one line space-6 above the edge
   pattern     square pixels, from "everything sits on a 4 px grid" and bitmap6's square dots: space-2 pips on a space-4 pitch, drifting up and out of the foul tile like a miasma thinning, lime on the ground and ground cut into the slab
   scales      sides in space-2 multiples; gutters space-4; pitch space-4; corners radius-lg (card), radius-md (tiles), pips square like the wordmark's dot
 -->
-<rect class="lime card" x="40" y="-16" width="312" height="160" rx="16"/>
-<rect class="ink tile" x="368" y="-24" width="128" height="288" rx="8"/>
-<rect class="faint tile" x="40" y="160" width="152" height="104" rx="8"/>
-<rect class="foul tile" x="208" y="208" width="56" height="56" rx="8"/>
-<rect class="lime pip" x="280" y="248" width="8" height="8"/>
-<rect class="lime pip" x="296" y="232" width="8" height="8"/>
-<rect class="lime pip" x="280" y="216" width="8" height="8"/>
-<rect class="lime pip" x="312" y="248" width="8" height="8"/>
-<rect class="lime pip" x="312" y="216" width="8" height="8"/>
-<rect class="lime pip" x="328" y="200" width="8" height="8"/>
-<rect class="lime pip" x="296" y="184" width="8" height="8"/>
-<rect class="lime pip" x="344" y="232" width="8" height="8"/>
-<rect class="lime pip" x="344" y="184" width="8" height="8"/>
-<rect class="lime pip" x="328" y="168" width="8" height="8"/>
-<rect class="lime pip" x="248" y="184" width="8" height="8"/>
-<rect class="lime pip" x="232" y="168" width="8" height="8"/>
-<rect class="ground pip" x="376" y="216" width="8" height="8"/>
-<rect class="ground pip" x="392" y="200" width="8" height="8"/>
-<rect class="ground pip" x="376" y="184" width="8" height="8"/>
-<rect class="ground pip" x="408" y="168" width="8" height="8"/>
-<rect class="ground pip" x="392" y="152" width="8" height="8"/>
-<rect class="ground pip" x="424" y="136" width="8" height="8"/>
-<rect class="ground pip" x="408" y="120" width="8" height="8"/>
-<rect class="ground pip" x="440" y="104" width="8" height="8"/>
-<rect class="ground pip" x="456" y="72" width="8" height="8"/>
-<rect class="ground pip" x="424" y="56" width="8" height="8"/>
-<rect class="ground pip" x="472" y="40" width="8" height="8"/>
-<rect class="ground pip" x="456" y="8" width="8" height="8"/>
-</svg>
-</div>
-<div class="words">
-<h1 class="name">Miasma</h1>
-<p class="tag">Is the air all right? Ask the Presto.</p>
-</div>
-</div>
-</body>
+          <rect
+            class="lime card"
+            x="40"
+            y="-16"
+            width="312"
+            height="160"
+            rx="16"
+          />
+          <rect
+            class="ink tile"
+            x="368"
+            y="-24"
+            width="128"
+            height="288"
+            rx="8"
+          />
+          <rect
+            class="faint tile"
+            x="40"
+            y="160"
+            width="152"
+            height="104"
+            rx="8"
+          />
+          <rect
+            class="foul tile"
+            x="208"
+            y="208"
+            width="56"
+            height="56"
+            rx="8"
+          />
+          <rect class="lime pip" x="280" y="248" width="8" height="8" />
+          <rect class="lime pip" x="296" y="232" width="8" height="8" />
+          <rect class="lime pip" x="280" y="216" width="8" height="8" />
+          <rect class="lime pip" x="312" y="248" width="8" height="8" />
+          <rect class="lime pip" x="312" y="216" width="8" height="8" />
+          <rect class="lime pip" x="328" y="200" width="8" height="8" />
+          <rect class="lime pip" x="296" y="184" width="8" height="8" />
+          <rect class="lime pip" x="344" y="232" width="8" height="8" />
+          <rect class="lime pip" x="344" y="184" width="8" height="8" />
+          <rect class="lime pip" x="328" y="168" width="8" height="8" />
+          <rect class="lime pip" x="248" y="184" width="8" height="8" />
+          <rect class="lime pip" x="232" y="168" width="8" height="8" />
+          <rect class="ground pip" x="376" y="216" width="8" height="8" />
+          <rect class="ground pip" x="392" y="200" width="8" height="8" />
+          <rect class="ground pip" x="376" y="184" width="8" height="8" />
+          <rect class="ground pip" x="408" y="168" width="8" height="8" />
+          <rect class="ground pip" x="392" y="152" width="8" height="8" />
+          <rect class="ground pip" x="424" y="136" width="8" height="8" />
+          <rect class="ground pip" x="408" y="120" width="8" height="8" />
+          <rect class="ground pip" x="440" y="104" width="8" height="8" />
+          <rect class="ground pip" x="456" y="72" width="8" height="8" />
+          <rect class="ground pip" x="424" y="56" width="8" height="8" />
+          <rect class="ground pip" x="472" y="40" width="8" height="8" />
+          <rect class="ground pip" x="456" y="8" width="8" height="8" />
+        </svg>
+      </div>
+      <div class="words">
+        <h1 class="name">Miasma</h1>
+        <p class="tag">Is the air all right? Ask the Presto.</p>
+      </div>
+    </div>
+  </body>
 </html>

@@ -6,20 +6,20 @@ The design system is also published as a Claude artifact, which shows every toke
 
 ## Layout
 
-| Path | What it holds |
-| --- | --- |
-| `design-system/README.md` | The brand book, covering principles, content, colour, type, layout, shape, motion, icons, and screens. Read it first. |
-| `design-system/contrast.md` | Every colour pair the system relies on, measured after RGB565 quantisation, in both themes. |
-| `design-system/tokens.json`, `design-system/tokens.css` | The tokens, with 60 colours per theme, six type styles, spacing, sizes, radii, and strokes. The spectrum and band colours are the same in both themes. |
-| `design-system/fonts/` | `Bitmap6` and `Bitmap8`, PicoGraphics' `bitmap6` and `bitmap8` converted pixel for pixel to TrueType (`.ttf`) and WOFF2 web fonts. |
-| `design-system/components/` | One folder per component, each with a live `preview.html` and a README that says what to provide, how to use it, what to avoid, and how to draw it in `MicroPython`. `bundle.js` draws them the way PicoGraphics does. |
-| `design-system/assets/Icons/` | The pixel icons as SVGs, with seven mood cats, nine quantities, the paw, the pip, and three trend arrows. |
-| `device/miasma_theme.py` | Generated. Both themes' colours as (red, green, blue) tuples, the type scales, the sizes, and a `Pens` class. |
-| `device/miasma_draw.py` | Generated. The icon bitmaps, `draw_icon()`, `icon_size()` and `rounded_rectangle()`. |
-| `device/miasma_light.py` | Hand-written. Colour temperature and Duv from a chromaticity, the colour of light at a temperature, the blue share and its verdict, the dark limit, and the bands' peaks and widths. |
-| `tools/` | The generators, and `bundle/miasma.js`, the source of `components/bundle.js`. |
-| `tests/test_device_modules.py` | Tests for the two generated device modules against a fake display that fills pixels as PicoGraphics does. |
-| `tests/test_light.py` | Tests for `miasma_light.py`, against the CIE's chromaticities for illuminant A, D65 and FL2. |
+| Path                                                    | What it holds                                                                                                                                                                                                          |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `design-system/README.md`                               | The brand book, covering principles, content, colour, type, layout, shape, motion, icons, and screens. Read it first.                                                                                                  |
+| `design-system/contrast.md`                             | Every colour pair the system relies on, measured after RGB565 quantisation, in both themes.                                                                                                                            |
+| `design-system/tokens.json`, `design-system/tokens.css` | The tokens, with 60 colours per theme, six type styles, spacing, sizes, radii, and strokes. The spectrum and band colours are the same in both themes.                                                                 |
+| `design-system/fonts/`                                  | `Bitmap6` and `Bitmap8`, PicoGraphics' `bitmap6` and `bitmap8` converted pixel for pixel to TrueType (`.ttf`) and WOFF2 web fonts.                                                                                     |
+| `design-system/components/`                             | One folder per component, each with a live `preview.html` and a README that says what to provide, how to use it, what to avoid, and how to draw it in `MicroPython`. `bundle.js` draws them the way PicoGraphics does. |
+| `design-system/assets/Icons/`                           | The pixel icons as SVGs, with seven mood cats, nine quantities, the paw, the pip, and three trend arrows.                                                                                                              |
+| `device/miasma_theme.py`                                | Generated. Both themes' colours as (red, green, blue) tuples, the type scales, the sizes, and a `Pens` class.                                                                                                          |
+| `device/miasma_draw.py`                                 | Generated. The icon bitmaps, `draw_icon()`, `icon_size()` and `rounded_rectangle()`.                                                                                                                                   |
+| `device/miasma_light.py`                                | Hand-written. Colour temperature and Duv from a chromaticity, the colour of light at a temperature, the blue share and its verdict, the dark limit, and the bands' peaks and widths.                                   |
+| `tools/`                                                | The generators, and `bundle/miasma.js`, the source of `components/bundle.js`.                                                                                                                                          |
+| `tests/test_device_modules.py`                          | Tests for the two generated device modules against a fake display that fills pixels as PicoGraphics does.                                                                                                              |
+| `tests/test_light.py`                                   | Tests for `miasma_light.py`, against the CIE's chromaticities for illuminant A, D65 and FL2.                                                                                                                           |
 
 ## Rebuilding
 
@@ -28,7 +28,7 @@ Run these from the repository root. Each writes only under `frontend/`.
 ```bash
 uv run --no-project python frontend/tools/build_tokens.py
 git clone --depth 1 --branch v1.29.0 https://github.com/pimoroni/pimoroni-pico.git /tmp/pimoroni-pico
-uv run --no-project --with fonttools --with brotli python frontend/tools/build_fonts.py /tmp/pimoroni-pico
+uv run --no-project --with fonttools --with brotli --with numpy --with colour-science python frontend/tools/build_fonts.py /tmp/pimoroni-pico
 uv run --no-project python frontend/tools/build_icons.py
 uv run --no-project python frontend/tools/build_bundle.py
 ```

@@ -1,17 +1,39 @@
 <!-- @dsCard group="Home" height=334 -->
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>VerdictCard</title></head>
-<body>
-<div class="mi-stage">
-<canvas id="preview" aria-label="Verdict cards at the fresh, stale and poor levels, the poor one set by blue light"></canvas>
-</div>
-<script>
-Miasma.mount("#preview", function (display, pens) {
-  Miasma.verdictCard(display, pens, 24, 12, 432, 90, { level: "fresh", reason: "CO2 612 ppm  PM2.5 3", advice: "" });
-  Miasma.verdictCard(display, pens, 24, 114, 432, 90, { level: "stale", reason: "CO2 1240 ppm", advice: "Open a window" });
-  Miasma.verdictCard(display, pens, 24, 216, 432, 90, { level: "poor", reason: "Blue light 23%", advice: "Use a warmer lamp" });
-}, { width: 480, height: 318 });
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>VerdictCard</title>
+  </head>
+  <body>
+    <div class="mi-stage">
+      <canvas
+        id="preview"
+        aria-label="Verdict cards at the fresh, stale and poor levels, the poor one set by blue light"
+      ></canvas>
+    </div>
+    <script>
+      Miasma.mount(
+        "#preview",
+        function (display, pens) {
+          Miasma.verdictCard(display, pens, 24, 12, 432, 90, {
+            level: "fresh",
+            reason: "CO2 612 ppm  PM2.5 3",
+            advice: "",
+          });
+          Miasma.verdictCard(display, pens, 24, 114, 432, 90, {
+            level: "stale",
+            reason: "CO2 1240 ppm",
+            advice: "Open a window",
+          });
+          Miasma.verdictCard(display, pens, 24, 216, 432, 90, {
+            level: "poor",
+            reason: "Blue light 23%",
+            advice: "Use a warmer lamp",
+          });
+        },
+        { width: 480, height: 318 },
+      );
+    </script>
+  </body>
 </html>

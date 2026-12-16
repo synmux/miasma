@@ -1,10 +1,11 @@
-"""Turn PicoGraphics' bitmap6 and bitmap8 fonts into web fonts, pixel for pixel, for the design system's specimens.
+r"""Turn PicoGraphics' bitmap6 and bitmap8 fonts into web fonts, pixel for pixel, for the design system's specimens.
 
 Run it on the computer, not the Presto, from the repository root, with a checkout of pimoroni-pico at v1.29.0, the
 source that the Presto's firmware built:
 
     git clone --depth 1 --branch v1.29.0 https://github.com/pimoroni/pimoroni-pico.git /tmp/pimoroni-pico
-    uv run --no-project --with fonttools --with brotli python frontend/tools/build_fonts.py /tmp/pimoroni-pico
+    uv run --no-project --with fonttools --with brotli --with numpy --with colour-science \
+        python frontend/tools/build_fonts.py /tmp/pimoroni-pico
 
 It writes Bitmap6 and Bitmap8 as .woff2 and .ttf into frontend/design-system/fonts/, and the glyph tables as JSON into
 frontend/tools/generated/bitmap-fonts.json, which build_bundle.py puts into the design system's canvas renderer.

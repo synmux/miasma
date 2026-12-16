@@ -1,16 +1,26 @@
 <!-- @dsCard group="Layout" height=76 -->
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>PawDots</title></head>
-<body>
-<div class="mi-stage">
-<canvas id="preview" aria-label="Page dots for five pages: Home, Verdicts, History, Light and the readout, the first and the fourth current"></canvas>
-</div>
-<script>
-Miasma.mount("#preview", function (display, pens) {
-  Miasma.pawDots(display, pens, 24 + 102, 30, 5, 0);
-  Miasma.pawDots(display, pens, 456, 30, 5, 3);
-}, { width: 480, height: 60 });
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>PawDots</title>
+  </head>
+  <body>
+    <div class="mi-stage">
+      <canvas
+        id="preview"
+        aria-label="Page dots for five pages: Home, Verdicts, History, Light and the readout, the first and the fourth current"
+      ></canvas>
+    </div>
+    <script>
+      Miasma.mount(
+        "#preview",
+        function (display, pens) {
+          Miasma.pawDots(display, pens, 24 + 102, 30, 5, 0);
+          Miasma.pawDots(display, pens, 456, 30, 5, 3);
+        },
+        { width: 480, height: 60 },
+      );
+    </script>
+  </body>
 </html>

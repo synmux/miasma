@@ -1,15 +1,33 @@
 <!-- @dsCard group="History" height=96 -->
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>QuantityPicker</title></head>
-<body>
-<div class="mi-stage">
-<canvas id="preview" aria-label="Six quantity chips with CO2 chosen"></canvas>
-</div>
-<script>
-Miasma.mount("#preview", function (display, pens) {
-  Miasma.quantityPicker(display, pens, 24, 12, 432, ["pressure", "temperature", "humidity", "co2", "particles", "gas"], 3);
-}, { width: 480, height: 80 });
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>QuantityPicker</title>
+  </head>
+  <body>
+    <div class="mi-stage">
+      <canvas
+        id="preview"
+        aria-label="Six quantity chips with CO2 chosen"
+      ></canvas>
+    </div>
+    <script>
+      Miasma.mount(
+        "#preview",
+        function (display, pens) {
+          Miasma.quantityPicker(
+            display,
+            pens,
+            24,
+            12,
+            432,
+            ["pressure", "temperature", "humidity", "co2", "particles", "gas"],
+            3,
+          );
+        },
+        { width: 480, height: 80 },
+      );
+    </script>
+  </body>
 </html>

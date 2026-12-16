@@ -1,24 +1,50 @@
 <!-- @dsCard group="Readout" height=200 -->
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>ReadoutRow</title></head>
-<body>
-<div class="mi-stage">
-<canvas id="preview" aria-label="Live readout rows in each state: live, starting, waiting, failed"></canvas>
-</div>
-<script>
-Miasma.mount("#preview", function (display, pens) {
-  var rows = [
-    { name: "SCD-41", status: "live", lines: ["612 ppm CO2", "22.1 C  46.9 %RH"] },
-    { name: "LIS3MDL", status: "starting", lines: ["starting"] },
-    { name: "PMSA003I", status: "waiting", lines: ["PM1 2  PM2.5 3  PM10 4 ug/m3", "settling, 23 s left"] },
-    { name: "AS3935", status: "failed", lines: ["not found"] },
-    { name: "DS3231", status: "live", lines: ["clock not set", "chip 23.25 C"] },
-  ];
-  var layout = Miasma.readoutLayout(display, rows);
-  layout.tops = layout.tops.map(function (top) { return top - 32; });
-  rows.forEach(function (row, index) { Miasma.readoutRow(display, pens, layout, index, row); });
-}, { width: 480, height: 184 });
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>ReadoutRow</title>
+  </head>
+  <body>
+    <div class="mi-stage">
+      <canvas
+        id="preview"
+        aria-label="Live readout rows in each state: live, starting, waiting, failed"
+      ></canvas>
+    </div>
+    <script>
+      Miasma.mount(
+        "#preview",
+        function (display, pens) {
+          var rows = [
+            {
+              name: "SCD-41",
+              status: "live",
+              lines: ["612 ppm CO2", "22.1 C  46.9 %RH"],
+            },
+            { name: "LIS3MDL", status: "starting", lines: ["starting"] },
+            {
+              name: "PMSA003I",
+              status: "waiting",
+              lines: ["PM1 2  PM2.5 3  PM10 4 ug/m3", "settling, 23 s left"],
+            },
+            { name: "AS3935", status: "failed", lines: ["not found"] },
+            {
+              name: "DS3231",
+              status: "live",
+              lines: ["clock not set", "chip 23.25 C"],
+            },
+          ];
+          var layout = Miasma.readoutLayout(display, rows);
+          layout.tops = layout.tops.map(function (top) {
+            return top - 32;
+          });
+          rows.forEach(function (row, index) {
+            Miasma.readoutRow(display, pens, layout, index, row);
+          });
+        },
+        { width: 480, height: 184 },
+      );
+    </script>
+  </body>
 </html>

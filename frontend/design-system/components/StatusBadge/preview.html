@@ -1,19 +1,43 @@
 <!-- @dsCard group="Status" height=132 -->
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>StatusBadge</title></head>
-<body>
-<div class="mi-stage">
-<canvas id="preview" aria-label="Status badges: checking, OK, not found, no driver, no response, settling"></canvas>
-</div>
-<script>
-Miasma.mount("#preview", function (display, pens) {
-  var width = Miasma.badgeWidth(display);
-  [["checking", "pending"], ["OK", "ok"], ["not found", "fail"], ["no driver", "fail"], ["no response", "fail"], ["settling", "warn"]]
-    .forEach(function (badge, index) {
-      Miasma.statusBadge(display, pens, 24 + (index % 3) * (width + 12), 24 + Math.floor(index / 3) * 42, badge[0], badge[1], width);
-    });
-}, { width: 480, height: 116 });
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>StatusBadge</title>
+  </head>
+  <body>
+    <div class="mi-stage">
+      <canvas
+        id="preview"
+        aria-label="Status badges: checking, OK, not found, no driver, no response, settling"
+      ></canvas>
+    </div>
+    <script>
+      Miasma.mount(
+        "#preview",
+        function (display, pens) {
+          var width = Miasma.badgeWidth(display);
+          [
+            ["checking", "pending"],
+            ["OK", "ok"],
+            ["not found", "fail"],
+            ["no driver", "fail"],
+            ["no response", "fail"],
+            ["settling", "warn"],
+          ].forEach(function (badge, index) {
+            Miasma.statusBadge(
+              display,
+              pens,
+              24 + (index % 3) * (width + 12),
+              24 + Math.floor(index / 3) * 42,
+              badge[0],
+              badge[1],
+              width,
+            );
+          });
+        },
+        { width: 480, height: 116 },
+      );
+    </script>
+  </body>
 </html>

@@ -1,5 +1,6 @@
 /* Miasma design system — generated from tokens.json */
-:root, [data-theme="mocha"] {
+:root,
+[data-theme="mocha"] {
   --surface: #1e1e2e;
   --surface-well: #181825;
   --surface-tile: #313244;
@@ -147,11 +148,53 @@
   --font-pixel: "Bitmap6", ui-monospace, monospace;
   --font-pixel8: "Bitmap8", ui-monospace, monospace;
 }
-.display { font-family: var(--font-pixel); font-size: 60px; line-height: 70px; font-weight: 400; }
-.numeral { font-family: var(--font-pixel); font-size: 36px; line-height: 42px; font-weight: 400; }
-.title { font-family: var(--font-pixel); font-size: 30px; line-height: 36px; font-weight: 400; }
-.heading { font-family: var(--font-pixel); font-size: 18px; line-height: 24px; font-weight: 400; }
-.body { font-family: var(--font-pixel); font-size: 12px; line-height: 16px; font-weight: 400; }
-.prose { font-family: var(--font-pixel8); font-size: 16px; line-height: 18px; font-weight: 400; }
-@font-face { font-family: "Bitmap6"; src: url("fonts/Bitmap6.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
-@font-face { font-family: "Bitmap8"; src: url("fonts/Bitmap8.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+.display {
+  font-family: var(--font-pixel);
+  font-size: 60px;
+  line-height: 70px;
+  font-weight: 400;
+}
+.numeral {
+  font-family: var(--font-pixel);
+  font-size: 36px;
+  line-height: 42px;
+  font-weight: 400;
+}
+.title {
+  font-family: var(--font-pixel);
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 400;
+}
+.heading {
+  font-family: var(--font-pixel);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 400;
+}
+.body {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+.prose {
+  font-family: var(--font-pixel8);
+  font-size: 16px;
+  line-height: 18px;
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Bitmap6";
+  src: url("fonts/Bitmap6.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Bitmap8";
+  src: url("fonts/Bitmap8.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}

@@ -12,9 +12,12 @@ dependencies = []
 # Host-side tooling. `uv sync` installs this group into .venv.
 dev = [
   "basedpyright>=1.39",
+  # colour-science and numpy run the light tools in frontend/tools/, which fit and check the AS7343's XYZ matrices.
+  "colour-science>=0.4.6",
   # Keep mpremote and mpy-cross on the same minor version as the Presto firmware (MicroPython 1.29).
   "mpremote~=1.29.0",
   "mpy-cross~=1.29.0",
+  "numpy>=2.0",
   "ruff>=0.14",
 ]
 # MicroPython type stubs. Never installed into .venv: `just stubs` installs the locked

@@ -15,13 +15,13 @@ Page 4 of 5: what the room's light is like, and how much of it is blue.
 
 Less blue light is better. The blue share is the 450 nm and 475 nm bands' estimates over those of the visible bands, 405 nm to 690 nm. A white LED puts its blue in those two bands, close to the peak of melanopsin, the eye's body-clock pigment. The violet bands at 405 nm and 425 nm stay out, because counting them made a cool LED look less blue than a blackbody of the same colour temperature.
 
-| Level | Blue share up to | Blackbody at the limit | CIE lamps, seen the same way |
-| --- | --- | --- | --- |
-| `fresh` | 9% | 3300 K | filament bulb (A) 7%, 2700 K LED 8% |
-| `fair` | 17% | 5300 K | 4100 K LED 14%, fluorescent (FL2) 15% |
-| `stale` | 20% | 6500 K | daylight (D65) 20% |
-| `poor` | 24% | 10000 K | 6600 K LED 23% |
-| `foul` | above 24% | | |
+| Level   | Blue share up to | Blackbody at the limit | CIE lamps, seen the same way          |
+| ------- | ---------------- | ---------------------- | ------------------------------------- |
+| `fresh` | 9%               | 3300 K                 | filament bulb (A) 7%, 2700 K LED 8%   |
+| `fair`  | 17%              | 5300 K                 | 4100 K LED 14%, fluorescent (FL2) 15% |
+| `stale` | 20%              | 6500 K                 | daylight (D65) 20%                    |
+| `poor`  | 24%              | 10000 K                | 6600 K LED 23%                        |
+| `foul`  | above 24%        |                        |                                       |
 
 The limits are blackbodies at those temperatures, seen through the datasheet's band peaks and widths, then rounded. The lamps are CIE reference spectra, seen through the same bands. Nobody has checked either against real lamps under Miasma's own sensor, and the datasheet allows each band's responsivity to vary between parts.
 

@@ -164,9 +164,11 @@ Two MicroPython-specific project managers exist, and neither beats `uv` here. [m
 | [mpy-cross](https://pypi.org/project/mpy-cross/)                                                 | 1.29    | Compiles sources with MicroPython's own compiler, to catch syntax it rejects                   |
 | [basedpyright](https://docs.basedpyright.com/)                                                   | 1.40    | Type checker and language server                                                               |
 | [ruff](https://docs.astral.sh/ruff/)                                                             | 0.17    | Linter and formatter                                                                           |
+| [colour-science](https://www.colour-science.org/)                                                | 0.4     | CIE observers, illuminants and colour temperature for the light tools in `frontend/tools/`     |
+| [numpy](https://numpy.org/)                                                                      | 2.5     | Arrays and least squares for the same light tools                                              |
 | [micropython-rp2-rpi_pico2_w-stubs](https://pypi.org/project/micropython-rp2-rpi_pico2_w-stubs/) | 1.29    | Type stubs for MicroPython 1.29 on an RP2350 with a CYW43 radio                                |
 
-`mpremote` and `mpy-cross` stay on the firmware's minor version, MicroPython 1.29. The Pico 2 W board stubs are the closest published match for the Presto, which uses the same RP2350 microcontroller and the same CYW43 wireless chip.
+`mpremote` and `mpy-cross` stay on the firmware's minor version, MicroPython 1.29. The Pico 2 W board stubs are the closest published match for the Presto, which uses the same RP2350 microcontroller and the same CYW43 wireless chip. colour-science and numpy serve only the host tools that fit and check the AS7343's colour matrices; nothing on the Presto uses them.
 
 ## The Presto
 
@@ -1749,3 +1751,11 @@ The firmware changes only over USB. "Over-the-air updates" covers Miasma's own f
 ## Licence
 
 The MIT licence in [LICENSE](LICENSE) covers Miasma. The vendored files in `stubs/` keep their upstream licences, which [stubs/README.md](stubs/README.md) lists.
+
+### Data under other licences
+
+Miasma takes no code from GPL projects, because distributing it combined with Miasma would put the whole program under the GPL. It can use their data, kept in a folder that carries its own licence.
+
+ESPHome's table that turns the AS7343's bands into CIE XYZ colour coordinates is planned for `src/miasma/data/esphome/`, under its original GPL-3.0-only licence. The folder holds the JSON, a REUSE `.license` file beside it, a `LICENSE` with the GPL's text, and a `README.md` that says the root MIT licence does not cover the folder. `just deploy` copies the folder to the Presto with the rest of `src/`, so the licence travels with the data.
+
+Two rules keep the rest of Miasma under MIT: the file stays data, never imported as code or compiled in, and Miasma works without the folder, falling back to a matrix of its own in `src/miasma/data/`. Nothing in the repository works this way yet. [frontend/HANDOFF.md](frontend/HANDOFF.md) plans the first case.

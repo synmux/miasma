@@ -13,4 +13,3 @@ Note: this file is maintained by **humans only**. AI models should never write t
 6. Maybe a watchdog with a 24h period. Rebooting every 24h might clear up issues, and if we use the watchdog, no code
    errors can get in the way. Actually, perhaps two watchdogs? One refreshed by the code with a 10m period or similar to
    detect hangs, and one with a 24h period which the code doesn't refresh so that a reboot happens every 24h regardless.
-

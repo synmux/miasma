@@ -1,5 +1,25 @@
 /* Miasma's preview frame: the canvas is the screen, drawn at device pixels and never smoothed. */
-html, body { margin: 0; background: var(--surface); color: var(--ink); }
-body { font-family: var(--font-pixel); font-size: 12px; line-height: 16px; -webkit-font-smoothing: none; }
-.mi-stage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4); }
-.mi-canvas { display: block; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; }
+html,
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+body {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  line-height: 16px;
+  -webkit-font-smoothing: none;
+}
+.mi-stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.mi-canvas {
+  display: block;
+  height: auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
