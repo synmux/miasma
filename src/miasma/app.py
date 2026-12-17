@@ -9,8 +9,9 @@ describes, and the heartbeat gains a `network:` line. MQTT carries the telemetry
 line. Commands arrive on the MQTT commands topic, as `miasma.commands` describes, and `restart` restarts the Presto.
 Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs as before.
 
-TODO: network time (the TODO under "DS3231" in README.md). The engineering screen has no room left for the network's
-state, so it goes to the console.
+Once Wi-Fi is up, network time sets the Presto's clock and the DS3231's row copies it into the DS3231, so HTTPS works
+without a DS3231, and the DS3231 keeps good time for the next start-up. The engineering screen has no room left for
+the network's state, so it goes to the console.
 """
 
 import binascii
@@ -32,7 +33,8 @@ from miasma.monitor import Monitor
 from miasma.mqtt_link import MqttLink
 from miasma.multiplexer import Multiplexer
 from miasma.network_service import NetworkService
-from miasma.readout_probes import live_readout_rows
+from miasma.network_time import NetworkTime, set_system_clock
+from miasma.readout_probes import ClockSave, live_readout_rows
 from miasma.screen import draw_centred_png, wait_for_timeout_or_touch
 from miasma.sensor_check import sensor_checks
 from miasma.sensor_check_screen import show_sensor_check
@@ -40,6 +42,10 @@ from miasma.storage import forbid_flash_writes, mount_sd_card
 from miasma.telemetry import telemetry_payload
 from miasma.ui import Ui
 from miasma.wifi import WifiLink, open_station, read_credentials
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable
 
 # Relative to the src/ root, which is the working directory under both `just run` and a deployed boot.
 SPLASH_IMAGE_PATH = "images/splash.png"
@@ -52,7 +58,10 @@ def _client_id() -> str:
 
 
 def _start_network(
-    credentials: "tuple[str, str] | None", monitor: Monitor, log_relay: "LogRelay | None"
+    credentials: "tuple[str, str] | None",
+    monitor: Monitor,
+    log_relay: "LogRelay | None",
+    on_network_time: "Callable[[int], object]",
 ) -> "NetworkService | None":
     """The network service, or None when secrets.py names no Wi-Fi network."""
     if credentials is None:
@@ -70,6 +79,8 @@ def _start_network(
         mqtt=MqttLink(_client_id()),
         telemetry=telemetry,
         log_relay=log_relay,
+        network_time=NetworkTime(),
+        on_network_time=on_network_time,
     )
 
 
@@ -121,10 +132,21 @@ def run(duration_ms: "int | None" = None):
         if log_relay is not None:
             log_relay.clock_set = True
 
-    rows = live_readout_rows(i2c, multiplexer, conditions=monitor.conditions, on_clock_set=clock_restored)
+    clock_save = ClockSave()
+    rows = live_readout_rows(
+        i2c, multiplexer, conditions=monitor.conditions, on_clock_set=clock_restored, clock_save=clock_save
+    )
     readout = LiveReadout(rows, guard)
     ui = Ui(presto, readout, monitor)
-    network = _start_network(credentials, monitor, log_relay)
+
+    def network_time_set(epoch_s: int):
+        """Network time: set the Presto's clock, start the history's UTC if the DS3231 has not, and have the DS3231's
+        row save the time."""
+        set_system_clock(epoch_s)
+        clock_restored()
+        clock_save.request()
+
+    network = _start_network(credentials, monitor, log_relay, network_time_set)
     if network is not None:
         started_network = network
 

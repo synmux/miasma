@@ -7,10 +7,12 @@ one step of the network operation in progress, or starts the next one that is du
 lookup of about 100 ms, or one step of a TLS handshake's arithmetic, up to 650 ms on the Presto. syn agreed on
 2026-12-17 that a stall of about 2 s every 10 minutes is acceptable.
 
-One operation runs at a time. The config check, which `miasma.remote_config` describes, comes first whenever it is
-due. Otherwise the MQTT link, which `miasma.mqtt_link` describes, hands out its next step towards a session: fetching
-the broker's CA, or connecting. Every operation needs verified HTTPS or TLS, or settings that came over it, so nothing
-starts until the DS3231 has set the clock, because mbedtls checks every certificate's dates. An operation is
+One operation runs at a time. Network time, which `miasma.network_time` describes, comes first whenever it is due,
+because it needs no clock and the rest do: every other operation needs verified HTTPS or TLS, or settings that came
+over it, and mbedtls checks every certificate's dates. So nothing else starts until network time or the DS3231 has
+set the clock. Then the config check, which `miasma.remote_config` describes, comes first whenever it is due.
+Otherwise the MQTT link, which `miasma.mqtt_link` describes, hands out its next step towards a session: fetching the
+broker's CA, or connecting. An operation is
 abandoned, and counts as a failure, when the Wi-Fi link drops or when it runs past OPERATION_TIMEOUT_MS. Abandoning it
 closes its generator, which closes its connection.
 
@@ -26,6 +28,7 @@ from micropython import const
 
 from miasma.console import log
 from miasma.http_client import http_request
+from miasma.local_time import utc_stamp
 from miasma.remote_config import ConfigPoller
 from miasma.telemetry import TELEMETRY_INTERVAL_MS
 
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
     from miasma.log_relay import LogRelay
     from miasma.mqtt import InboundMessage
     from miasma.mqtt_link import MqttLink
+    from miasma.network_time import NetworkTime
     from miasma.remote_config import RemoteConfig
 
     class Link(Protocol):
@@ -58,6 +62,7 @@ LOG_HIGH_WATER_BYTES = const(4_096)
 RESTART_FLUSH_MS = const(500)
 
 CONFIG_CHECK = "config check"
+NETWORK_TIME = "network time"
 
 
 class _Operation:
@@ -73,6 +78,13 @@ class _Operation:
         self.finished = finished
         self.failed = failed
         self.started_ms = time.ticks_ms()
+
+
+def _clock_error(offset_s: int) -> str:
+    """How far the clock was out before network time set it, in words."""
+    if offset_s == 0:
+        return "the clock was right"
+    return f"the clock was {abs(offset_s)} s {'slow' if offset_s > 0 else 'fast'}"
 
 
 def describe_error(error: BaseException) -> str:
@@ -98,6 +110,8 @@ class NetworkService:
         telemetry: "Callable[[], bytes] | None" = None,
         log_relay: "LogRelay | None" = None,
         on_message: "Callable[[InboundMessage], object] | None" = None,
+        network_time: "NetworkTime | None" = None,
+        on_network_time: "Callable[[int], object] | None" = None,
     ):
         self.wifi = wifi
         self.clock_ready = clock_ready
@@ -109,6 +123,8 @@ class NetworkService:
         self.telemetry = telemetry
         self.log_relay = log_relay
         self.on_message = on_message
+        self.network_time = network_time
+        self.on_network_time = on_network_time
         self.telemetry_sent = 0
         self.telemetry_skipped = 0
         self.log_lines_sent = 0
@@ -141,12 +157,6 @@ class NetworkService:
             return
         if self._operation is not None:
             self._step()
-        elif not self.clock_ready():
-            if not self._told_about_clock:
-                self._told_about_clock = True
-                self.report(
-                    "network: waiting for the clock, which the DS3231 sets, because HTTPS checks certificate dates"
-                )
         else:
             self._start_next()
         self._serve_mqtt()
@@ -155,6 +165,13 @@ class NetworkService:
         """One line for the heartbeat: the Wi-Fi link, the config file, MQTT, the operation in progress, and the
         slowest tick since the last call."""
         parts = [self.wifi.status_text()]
+        network_time = self.network_time
+        if network_time is not None:
+            if network_time.synced_ms is None:
+                parts.append("time not synced yet")
+            else:
+                minutes = time.ticks_diff(time.ticks_ms(), network_time.synced_ms) // 60_000
+                parts.append(f"time synced {minutes} min ago")
         if self._config_checked_ms is None:
             parts.append("config not loaded yet" if self.poller.config is None else "config loaded")
         else:
@@ -173,6 +190,18 @@ class NetworkService:
         return ", ".join(parts)
 
     def _start_next(self):
+        network_time = self.network_time
+        if network_time is not None and network_time.due():
+            self._start(_Operation(NETWORK_TIME, network_time.sync_steps(), self._time_synced, self._time_failed))
+            return
+        if not self.clock_ready():
+            if not self._told_about_clock:
+                self._told_about_clock = True
+                self.report(
+                    "network: waiting for the clock, which network time or the DS3231 sets, because HTTPS checks"
+                    " certificate dates"
+                )
+            return
         if self.poller.due():
             steps = self.poller.check_steps(self.request)
             self._start(_Operation(CONFIG_CHECK, steps, self._config_checked, self._config_failed))
@@ -262,6 +291,24 @@ class NetworkService:
         operation.steps.close()
         self.report(f"network: abandoned the {operation.name}, because {reason}")
         operation.failed(f"abandoned because {reason}")
+
+    def _time_synced(self, result: object):
+        host, time_ms = result  # pyright: ignore[reportGeneralTypeIssues] - sync_steps() returns this tuple
+        epoch_s = (time_ms + 500) // 1000
+        previous_s = int(time.time())
+        if self.network_time is not None:
+            self.network_time.succeeded()
+        if self.on_network_time is not None:
+            self.on_network_time(epoch_s)
+        self.report(
+            f"network time: set the clock to {utc_stamp(epoch_s)} from {host}; {_clock_error(epoch_s - previous_s)}"
+        )
+
+    def _time_failed(self, problem: str):
+        if self.network_time is None:
+            return
+        delay_ms = self.network_time.failed()
+        self.report(f"network time: {problem}; next try in {delay_ms // 1000} s")
 
     def _config_checked(self, config: object):
         self.poller.check_succeeded()

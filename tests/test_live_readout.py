@@ -40,7 +40,7 @@ from miasma.live_readout import (
     run_live_readout,
 )
 from miasma.multiplexer import DS3231_CHANNEL, Multiplexer, Route
-from miasma.readout_probes import SCD41_STALE_AFTER_MS, live_readout_rows
+from miasma.readout_probes import SCD41_STALE_AFTER_MS, ClockSave, live_readout_rows
 from miasma.sensor_check import DRIVER_MISSING, NOT_FOUND, NOT_RESPONDING
 from miasma.sensors.as3935 import POLL_INTERVAL_MS
 from miasma.sensors.common import SensorError, SensorNotFoundError
@@ -65,9 +65,11 @@ class ReadoutOnFakeBus:
         lines: "BusLines | None" = None,
         conditions: "Conditions | None" = None,
         on_clock_set: "Callable[[], object] | None" = None,
+        clock_save: "ClockSave | None" = None,
     ):
         """Pass `lines` to model the bus's wires. The readout then runs with a bus guard, as the application does.
-        Pass `conditions` and `on_clock_set` to receive the probes' readings and the DS3231's clock."""
+        Pass `conditions` and `on_clock_set` to receive the probes' readings and the DS3231's clock, and `clock_save`
+        to ask the DS3231's row to save the Presto's clock."""
         self.boards = boards
         self.lines = lines
         self.bus_reports = []
@@ -82,7 +84,8 @@ class ReadoutOnFakeBus:
         self.bus = FakeI2C(*boards.values(), lines=lines)
         self.multiplexer = Multiplexer(self.bus, guard=self.guard)
         self.readout = LiveReadout(
-            live_readout_rows(self.bus, self.multiplexer, self.logged.append, conditions, on_clock_set), self.guard
+            live_readout_rows(self.bus, self.multiplexer, self.logged.append, conditions, on_clock_set, clock_save),
+            self.guard,
         )
         self.started_ms = time.ticks_ms()
         self.run_starts_ms = {row.name: [] for row in self.readout.rows}
@@ -791,3 +794,44 @@ def test_a_slow_background_hook_counts_under_its_own_name():
 
     run_live_readout(readout, lambda row: None, 2_000, idle=idle, background=background)
     assert f"slowest run 620 ms by {BACKGROUND_HOOK_NAME}" in readout.take_heartbeat()
+
+
+def ds3231_time_registers(clock_board: FakeDs3231) -> bytes:
+    return bytes(clock_board.registers[0x00:0x07])
+
+
+def test_a_clock_save_copies_the_presto_clock_into_the_ds3231_at_its_rows_next_run():
+    boards = make_boards()
+    clock_board = boards["DS3231"]
+    assert isinstance(clock_board, FakeDs3231)
+    clock_board.registers[0x0F] = 0x08
+    clock_board.set_time_registers(bytes((0x05, 0x32, 0x14, 0x03, 0x16, 0x12, 0x26)))
+    clock_save = ClockSave()
+    readout = ReadoutOnFakeBus(boards, clock_save=clock_save)
+    readout.run_for(SETTLE_MS)
+    # Network time has set the Presto's clock to 21:30:00 on Thursday 2026-12-17, and asks for a save.
+    machine.RTC().datetime((2026, 12, 17, 3, 21, 30, 0, 0))
+    clock_save.request()
+    readout.run_for(2_000)
+    assert not clock_save.pending
+    assert ds3231_time_registers(clock_board) == bytes((0x00, 0x30, 0x21, 0x04, 0x17, 0x12, 0x26))
+    assert clock_board.registers[0x0F] & 0x80 == 0, "the oscillator stop flag is clear"
+    assert any("DS3231" in line and "network time" in line for line in readout.logged), readout.logged
+
+
+def test_a_save_that_is_waiting_when_the_ds3231_is_built_saves_rather_than_restores():
+    boards = make_boards()
+    clock_board = boards["DS3231"]
+    assert isinstance(clock_board, FakeDs3231)
+    clock_board.registers[0x0F] = 0x08
+    clock_board.set_time_registers(bytes((0x05, 0x32, 0x14, 0x03, 0x16, 0x12, 0x26)))
+    machine.RTC().datetime((2026, 12, 17, 3, 21, 30, 0, 0))
+    clock_save = ClockSave()
+    clock_save.request()
+    clock_set_calls = []
+    readout = ReadoutOnFakeBus(boards, on_clock_set=lambda: clock_set_calls.append(True), clock_save=clock_save)
+    readout.run_for(SETTLE_MS)
+    assert machine.RTC().datetime()[:3] == (2026, 12, 17), "the DS3231's older time never replaced network time"
+    assert ds3231_time_registers(clock_board)[4:] == bytes((0x17, 0x12, 0x26))
+    assert not clock_save.pending
+    assert clock_set_calls == []

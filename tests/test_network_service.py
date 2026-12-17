@@ -6,10 +6,13 @@ from fake_http_server import FakeHttpServer, response
 from sample_config import PUBLISHED
 
 from miasma.connection import NetworkError
+from miasma.local_time import epoch_from_civil
 from miasma.log_relay import LogRelay
 from miasma.mqtt import disconnect_packet, publish_packet
 from miasma.mqtt_link import MqttLink
 from miasma.network_service import LOG_LINES_PER_TICK, OPERATION_TIMEOUT_MS, NetworkService
+from miasma.network_time import NTP_SERVERS, NetworkTime, NtpError
+from miasma.network_time import RETRY_DELAYS_MS as TIME_RETRY_DELAYS_MS
 from miasma.remote_config import CHECK_INTERVAL_MS, CONFIG_URL, RETRY_DELAYS_MS, ConfigPoller
 from miasma.telemetry import TELEMETRY_INTERVAL_MS
 
@@ -322,3 +325,104 @@ def test_preparing_for_a_restart_without_a_session_does_nothing():
     service, connection, _, _ = mqtt_service()
     service.prepare_for_restart()
     assert bytes(connection.sent) == b""
+
+
+NTP_EPOCH_S = epoch_from_civil(2026, 12, 17, 21, 30, 0)
+
+
+class TimeAnswers:
+    """Stands in for miasma.network_time.query_steps(), answering from a script, one step per query."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.hosts = []
+
+    def __call__(self, host: str, addresses):
+        self.hosts.append(host)
+        answer = self.answers.pop(0)
+        yield
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def timed_service(answers: TimeAnswers, clock: Clock, server: "FakeHttpServer | None" = None):
+    messages = Messages()
+    times = []
+
+    def on_network_time(epoch_s: int):
+        times.append(epoch_s)
+        clock.ready = True
+
+    service = NetworkService(
+        StubLink(),
+        clock,
+        poller=ConfigPoller(report=messages),
+        request=FakeHttpServer() if server is None else server,
+        report=messages,
+        network_time=NetworkTime(query=answers, addresses=object(), report=messages),
+        on_network_time=on_network_time,
+    )
+    return service, messages, times
+
+
+def test_network_time_comes_first_even_before_the_clock_is_set_and_unlocks_https():
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)))
+    service, messages, times = timed_service(TimeAnswers(NTP_EPOCH_S * 1000 + 499), Clock(ready=False), server)
+    tick_times(service, 3)
+    assert times == [NTP_EPOCH_S]
+    assert len(messages.containing("network time: set the clock to 2026-12-17T21:30:00Z from " + NTP_SERVERS[0])) == 1
+    tick_times(service, 5)
+    assert [request[0] for request in server.requests] == ["GET"]
+    assert not messages.containing("waiting for the clock")
+
+
+def test_a_failed_sync_is_logged_and_tried_again_from_the_next_server():
+    answers = TimeAnswers(NtpError("no answer from time.cloudflare.com after 3 tries"), NTP_EPOCH_S * 1000)
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)))
+    service, messages, times = timed_service(answers, Clock(ready=False), server)
+    tick_times(service, 3)
+    failures = messages.containing("network time: NtpError: no answer")
+    assert len(failures) == 1, messages.lines
+    assert f"next try in {TIME_RETRY_DELAYS_MS[0] // 1000} s" in failures[0], failures[0]
+    assert len(messages.containing("waiting for the clock")) == 1
+    advance(TIME_RETRY_DELAYS_MS[0])
+    tick_times(service, 3)
+    assert times == [NTP_EPOCH_S]
+    assert answers.hosts == [NTP_SERVERS[0], NTP_SERVERS[1]]
+
+
+def test_a_failed_sync_blocks_nothing_once_the_ds3231_has_set_the_clock():
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)))
+    service, _, _ = timed_service(TimeAnswers(NtpError("no answer")), Clock(ready=True), server)
+    tick_times(service, 8)
+    assert [request[0] for request in server.requests] == ["GET"]
+
+
+def test_the_status_text_says_when_the_time_was_last_synced():
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)))
+    service, _, _ = timed_service(TimeAnswers(NTP_EPOCH_S * 1000), Clock(ready=False), server)
+    assert "time not synced yet" in service.status_text(), service.status_text()
+    tick_times(service, 3)
+    advance(180_000)
+    assert "time synced 3 min ago" in service.status_text(), service.status_text()
+
+
+def test_the_log_says_how_far_out_the_clock_was():
+    for clock_before_s, words in (
+        (NTP_EPOCH_S - 2, "the clock was 2 s slow"),
+        (NTP_EPOCH_S + 5, "the clock was 5 s fast"),
+        (NTP_EPOCH_S, "the clock was right"),
+    ):
+        service, messages, _ = timed_service(
+            TimeAnswers(NTP_EPOCH_S * 1000), Clock(ready=True), FakeHttpServer(("GET", response(body=PUBLISHED)))
+        )
+        import time
+
+        real_time = time.time
+        time.time = lambda clock_before_s=clock_before_s: clock_before_s
+        try:
+            tick_times(service, 2)
+        finally:
+            time.time = real_time
+        assert len(messages.containing(words)) == 1, (words, messages.lines)

@@ -352,19 +352,45 @@ class Scd41Probe(Probe):
         self.sensor = None
 
 
+class ClockSave:
+    """A request to copy the Presto's clock into the DS3231 at its row's next run. Network time makes one each time it
+    sets the clock, as `miasma.network_time` describes, so that the DS3231 keeps the right time across a power cut."""
+
+    def __init__(self):
+        self.pending = False
+
+    def request(self):
+        self.pending = True
+
+
 class Ds3231Probe(Probe):
     """The DS3231's time every second, and its temperature once per conversion. Each build copies the DS3231's time
-    into the Presto's clock, unless the oscillator stop flag is set, and then calls `on_clock_set()`, when given."""
+    into the Presto's clock, unless the oscillator stop flag is set, and then calls `on_clock_set()`, when given.
 
-    def __init__(self, on_clock_set: "Callable[[], object] | None" = None):
+    While `clock_save` holds a request, the next run copies the Presto's clock into the DS3231 instead, and a build
+    does that in place of the copy the other way, so that the DS3231's older time never replaces network time."""
+
+    def __init__(
+        self,
+        on_clock_set: "Callable[[], object] | None" = None,
+        clock_save: "ClockSave | None" = None,
+        report: "Callable[[str], object]" = log,
+    ):
         super().__init__(ds3231.SENSOR_NAME, DS3231_INTERVAL_MS, 2)
         self.on_clock_set = on_clock_set
+        self.clock_save = clock_save
+        self.report = report
         self.sensor: "ds3231.Ds3231 | None" = None
         self._temperature_celsius = 0.0
         self._temperature_read_ms = None
 
     def open(self, route: Route):
         sensor = ds3231.Ds3231(route)
+        if self._save_requested():
+            self._save(sensor)
+            self.sensor = sensor
+            self._temperature_read_ms = None
+            return
         clock_set = sensor.restore_system_clock()
         self.sensor = sensor
         self._temperature_read_ms = None
@@ -375,6 +401,8 @@ class Ds3231Probe(Probe):
         sensor = self.sensor
         if sensor is None:
             return None
+        if self._save_requested():
+            self._save(sensor)
         datetime_tuple = sensor.read_time()
         now_ms = time.ticks_ms()
         last_read_ms = self._temperature_read_ms
@@ -385,6 +413,15 @@ class Ds3231Probe(Probe):
 
     def close(self):
         self.sensor = None
+
+    def _save_requested(self) -> bool:
+        return self.clock_save is not None and self.clock_save.pending
+
+    def _save(self, sensor: "ds3231.Ds3231"):
+        sensor.save_system_clock()
+        if self.clock_save is not None:
+            self.clock_save.pending = False
+        self.report(f"{ds3231.SENSOR_NAME}: set from network time")
 
 
 class As3935Probe(Probe):
@@ -442,11 +479,12 @@ def live_readout_rows(
     report: "Callable[[str], object]" = log,
     conditions: "Conditions | None" = None,
     on_clock_set: "Callable[[], object] | None" = None,
+    clock_save: "ClockSave | None" = None,
 ) -> "list[ReadoutRow]":
     """Return the live readout's rows in screen order: each sensor behind the PCA9548, in channel order. Nothing
     touches the bus until a row runs. The PMSA003I's and the AS3935's probes send their own messages to `report`.
     With `conditions`, every probe publishes its readings there too. `on_clock_set()` runs each time the DS3231's row
-    copies a good time into the Presto's clock."""
+    copies a good time into the Presto's clock, and `clock_save` carries network time's requests the other way."""
 
     def channel(channel_number: int) -> Route:
         return Route(i2c, multiplexer, channel_number)
@@ -501,7 +539,7 @@ def live_readout_rows(
             ),
             channel(AS7343_CHANNEL),
         ),
-        SensorRow(Ds3231Probe(on_clock_set), channel(DS3231_CHANNEL)),
+        SensorRow(Ds3231Probe(on_clock_set, clock_save, report), channel(DS3231_CHANNEL)),
         SensorRow(
             As3935Probe(
                 report,

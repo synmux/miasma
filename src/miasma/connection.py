@@ -78,7 +78,7 @@ class NetworkError(OSError):
 _default_addresses = None
 
 
-def _shared_addresses() -> "AddressCache":
+def shared_addresses() -> "AddressCache":
     """The address cache that every connection shares, built on first use. `miasma.dns` imports this module, so it
     is imported here, when the first connection opens."""
     global _default_addresses
@@ -140,7 +140,7 @@ def open_connection(
     CONNECT_TIMEOUT_MS. With `tls_context`, wrap it in TLS for `host`, whose handshake then runs in steps as the
     connection is used. `new_socket` and `new_poll` stand in for the `socket` and `select` modules in the tests."""
     if addresses is None:
-        addresses = _shared_addresses()
+        addresses = shared_addresses()
     address = yield from addresses.address_steps(host, port)
     raw_socket: "RawSocket" = socket.socket() if new_socket is None else new_socket()
     try:

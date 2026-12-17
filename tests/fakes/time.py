@@ -15,6 +15,8 @@ to a deadline that `time_us_64()` sets, so it never returns early, there or here
 
 _now_us = 0
 _sleep_ms_returns_early = False
+# Where rp2's clock starts after a reset: 2021-01-01 00:00:00 UTC, in seconds since 1970.
+_CLOCK_START_S = 1_609_459_200
 
 
 def advance(duration_ms: int):
@@ -64,3 +66,9 @@ def sleep_us(duration_us: int):
 def sleep(duration_seconds: float):
     # MicroPython's time.sleep() calls mp_hal_delay_ms(), as sleep_ms() does.
     sleep_ms(int(duration_seconds * 1000))
+
+
+def time() -> int:
+    """UTC seconds since 1970, as `time.time()` gives them on the Presto: from 2021-01-01, where rp2's clock starts after
+    a reset, moving with the fake clock. A test that needs a set clock passes its own wall clock instead."""
+    return _CLOCK_START_S + _now_us // 1_000_000
