@@ -19,9 +19,8 @@ src/secrets.py
 .DS_Store
 .idea/
 
-# Serial console logs from `just logger`.
-# while we're soak testing, we'll commit these
-# /logs/
+# Serial console logs from `just logger`, and card logs pulled from the Presto.
+/logs/
 
 # Anything unencrypted in the backups
 /backups/*
