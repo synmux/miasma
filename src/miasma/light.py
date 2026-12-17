@@ -45,14 +45,17 @@ BANDS = (
 BLUE_CHANNELS = ("FZ", "F3")
 VISIBLE_CHANNELS = ("F1", "F2", "FZ", "F3", "F4", "F5", "FY", "FXL", "F6", "F7")
 
-# The highest blue share for each light level, rounded from blackbodies at 3300 K, 5300 K, 6500 K and 10000 K seen
-# through the bands' datasheet peaks and widths. Above the last limit the level is foul. A proposal, to check against
-# real lamps.
+# The highest blue share for each light level, at the colour temperatures where the levels change: 3300 K, 5300 K,
+# 6500 K and 10000 K. Calibrated on 2026-12-17 against one tunable LED lamp of syn's, under the AS7343's curve-peak
+# responsivity: 18.3% blue at its warmest, taken as 2700 K, and 29.2% at its coolest, taken as 6500 K, interpolated
+# linearly in mired and extended to 10000 K. Ideal blackbodies through ideal bands gave 9%, 17%, 20% and 24%, which
+# judged warm LED light stale. Recalibrate against lamps of known colour temperature when that is possible. Above the
+# last limit the level is foul.
 BLUE_SHARE_LIMITS = (
-    ("fresh", 0.09),
-    ("fair", 0.17),
-    ("stale", 0.20),
-    ("poor", 0.24),
+    ("fresh", 0.217),
+    ("fair", 0.274),
+    ("stale", 0.292),
+    ("poor", 0.319),
 )
 
 # Below this total of the visible bands' irradiance estimates, about 5 lux of warm or daylight-white light, the light is

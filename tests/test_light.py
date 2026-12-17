@@ -111,12 +111,19 @@ def test_less_blue_is_better():
     limits = [limit for _, limit in light.BLUE_SHARE_LIMITS]
     assert limits == sorted(limits)
     assert light.light_level(0.06) == "fresh"
-    assert light.light_level(0.09) == "fresh"
-    assert light.light_level(0.0901) == "fair"
-    assert light.light_level(0.19) == "stale"
-    assert light.light_level(0.23) == "poor"
-    assert light.light_level(0.30) == "foul"
+    assert light.light_level(0.217) == "fresh"
+    assert light.light_level(0.2171) == "fair"
+    assert light.light_level(0.28) == "stale"
+    assert light.light_level(0.30) == "poor"
+    assert light.light_level(0.33) == "foul"
     assert light.light_level(None) is None
+
+
+def test_the_limits_place_syns_lamp_where_its_colour_temperature_belongs():
+    # On 2026-12-17 a tunable LED lamp read 18.3% blue at its warmest, taken as 2700 K, and 29.2% at its coolest,
+    # taken as 6500 K, with the AS7343's curve-peak responsivity.
+    assert light.light_level(0.183) == "fresh"
+    assert light.light_level(0.292) == "stale"
 
 
 def test_dim_light_is_dark_and_saturated_light_is_not():

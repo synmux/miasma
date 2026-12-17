@@ -81,7 +81,10 @@ CHANNEL_PEAK_WAVELENGTHS_NM = {
 }
 CHANNELS_BY_WAVELENGTH = ("F1", "F2", "FZ", "F3", "F4", "F5", "FY", "FXL", "F6", "F7", "F8", "NIR")
 
-# Typical irradiance responsivity in raw counts, from the datasheet's optical characteristics.
+# Typical irradiance responsivity in raw counts, from the datasheet's optical characteristics (Figure 8). ams measures
+# each band with two LEDs either side of its peak, never at it, so these figures understate a narrow band's response at
+# its own peak: F3's 770 counts, from LEDs at 448 nm and 500 nm, made 475 nm read about three times too bright. Miasma
+# estimates irradiance from PEAK_RESPONSIVITY_COUNTS instead, and keeps these for their overall scale.
 TYPICAL_RESPONSIVITY_COUNTS = {
     "F1": 5749,
     "F2": 1756,
@@ -96,6 +99,30 @@ TYPICAL_RESPONSIVITY_COUNTS = {
     "F8": 864,
     "NIR": 10581,
 }
+# Each band's peak spectral responsivity, scaled to silicon's, read by eye from the datasheet's Figure 11 (DS001046
+# v6-00), to about 0.01. On 2026-12-17, under one tunable LED lamp at its warmest and its coolest, these made the
+# spectrum follow the light, red-led when warm and blue-led when cool, where the LED table pinned 475 nm at the top.
+CURVE_PEAK_RESPONSIVITY = {
+    "F1": 0.19,
+    "F2": 0.265,
+    "FZ": 0.36,
+    "F3": 0.415,
+    "F4": 0.52,
+    "F5": 0.56,
+    "FY": 0.595,
+    "FXL": 0.655,
+    "F6": 0.69,
+    "F7": 0.80,
+    "F8": 0.70,
+    "NIR": 0.40,
+}
+_VISIBLE_CHANNELS = ("F1", "F2", "FZ", "F3", "F4", "F5", "FY", "FXL", "F6", "F7")
+# The curves give each band's shape, and the LED table the overall scale: the counts that a band would read at its peak,
+# scaled so that the visible bands add up to the same total as the LED table's.
+_PEAK_SCALE = sum(TYPICAL_RESPONSIVITY_COUNTS[name] for name in _VISIBLE_CHANNELS) / sum(
+    CURVE_PEAK_RESPONSIVITY[name] for name in _VISIBLE_CHANNELS
+)
+PEAK_RESPONSIVITY_COUNTS = {name: peak * _PEAK_SCALE for name, peak in CURVE_PEAK_RESPONSIVITY.items()}
 RESPONSIVITY_GAIN = const(1024)
 RESPONSIVITY_INTEGRATION_TIME_MS = 27.8
 RESPONSIVITY_IRRADIANCE_MW_PER_M2 = const(155)
@@ -140,15 +167,17 @@ def full_scale_count(atime: int, astep: int) -> int:
     return min((atime + 1) * (astep + 1), MAX_COUNT)
 
 
-def basic_counts(raw_count: int, gain: float, integration_time: float) -> float:
+def basic_counts(raw_count: float, gain: float, integration_time: float) -> float:
     """Return ams's basic counts: `raw_count` divided by `gain` and by `integration_time` in milliseconds."""
     return raw_count / (gain * integration_time)
 
 
 def irradiance_mw_per_m2(channel_name: str, basic_count: float) -> float:
-    """Estimate a channel's irradiance in mW/m² from its basic counts, by the datasheet's typical responsivity."""
+    """Estimate a channel's irradiance in mW/m² from its basic counts, by its peak responsivity
+    (PEAK_RESPONSIVITY_COUNTS). The estimate assumes light spread evenly across the band, so a spiky LED spectrum moves
+    it, and the datasheet allows each part's responsivity to vary by about a quarter either way."""
     reference_basic_counts = basic_counts(
-        TYPICAL_RESPONSIVITY_COUNTS[channel_name], RESPONSIVITY_GAIN, RESPONSIVITY_INTEGRATION_TIME_MS
+        PEAK_RESPONSIVITY_COUNTS[channel_name], RESPONSIVITY_GAIN, RESPONSIVITY_INTEGRATION_TIME_MS
     )
     return basic_count * RESPONSIVITY_IRRADIANCE_MW_PER_M2 / reference_basic_counts
 

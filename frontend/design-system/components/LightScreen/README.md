@@ -15,15 +15,15 @@ Page 4 of 4: what the room's light is like, and how much of it is blue.
 
 Less blue light is better. The blue share is the 450 nm and 475 nm bands' estimates over those of the visible bands, 405 nm to 690 nm. A white LED puts its blue in those two bands, close to the peak of melanopsin, the eye's body-clock pigment. The violet bands at 405 nm and 425 nm stay out, because counting them made a cool LED look less blue than a blackbody of the same colour temperature.
 
-| Level   | Blue share up to | Blackbody at the limit | CIE lamps, seen the same way          |
-| ------- | ---------------- | ---------------------- | ------------------------------------- |
-| `fresh` | 9%               | 3300 K                 | filament bulb (A) 7%, 2700 K LED 8%   |
-| `fair`  | 17%              | 5300 K                 | 4100 K LED 14%, fluorescent (FL2) 15% |
-| `stale` | 20%              | 6500 K                 | daylight (D65) 20%                    |
-| `poor`  | 24%              | 10000 K                | 6600 K LED 23%                        |
-| `foul`  | above 24%        |                        |                                       |
+| Level   | Blue share up to | Colour temperature at the limit | First design, from ideal blackbodies |
+| ------- | ---------------- | ------------------------------- | ------------------------------------ |
+| `fresh` | 21.7%            | 3300 K                          | 9%                                   |
+| `fair`  | 27.4%            | 5300 K                          | 17%                                  |
+| `stale` | 29.2%            | 6500 K                          | 20%                                  |
+| `poor`  | 31.9%            | 10000 K                         | 24%                                  |
+| `foul`  | above 31.9%      |                                 |                                      |
 
-The limits are blackbodies at those temperatures, seen through the datasheet's band peaks and widths, then rounded. The lamps are CIE reference spectra, seen through the same bands. Nobody has checked either against real lamps under Miasma's own sensor, and the datasheet allows each band's responsivity to vary between parts.
+The limits were calibrated on 2026-12-17 against one tunable LED lamp of syn's, under the AS7343's curve-peak responsivity. The lamp read 18.3% blue at its warmest, taken as 2700 K, and 29.2% at its coolest, taken as 6500 K. The limits interpolate between those two linearly in mired, and extend the line to 10000 K. The first design's limits came from ideal blackbodies seen through ideal bands, and they judged that warm LED light `stale`. Nobody knows the lamp's real colour temperatures, and the datasheet allows each band's responsivity to vary between parts, so recalibrate against lamps of known colour temperature when that is possible.
 
 Below 35 mW/m² over the visible bands, about 5 lux, the Light page shows a notice in place of the card. Home's verdict leaves the light out below 70 mW/m², about 10 lux. Above that, the light's level is one more reading for Home's verdict, and the worst reading decides, but only inside the blue-light window, and never while the clock is not set. The window runs from the later of 20:30 and civil dusk to the earlier of 06:00 and civil dawn, in UK time, with dusk and dawn worked out by `miasma.twilight`. On Home and the Verdicts page the light counts as `stale` at worst. The Light page keeps all five levels, and outside the window its card still shows the share's level, with the advice that says when the window opens. "Verdicts" in the repository's `README.md` gives the reasons for the window, the limits and the cap.
 

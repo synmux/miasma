@@ -208,11 +208,11 @@ def test_gas_shows_its_resistance_without_a_level_once_settled():
 
 def test_blue_light_counts_in_the_evening_capped_at_stale():
     room = Room(EVENING_S)
-    room.conditions.note_as7343(light_reading(0.23))
+    room.conditions.note_as7343(light_reading(0.30))
     verdict = room.verdicts()["light"]
     assert verdict.level == LIGHT_LEVEL_CAP == "stale"
-    assert verdict.reading == "23% blue"
-    assert verdict.reason == "Blue light 23%"
+    assert verdict.reading == "30% blue"
+    assert verdict.reason == "Blue light 30%"
     assert verdict.advice == ADVICE["light"]["stale"]
 
 
@@ -254,7 +254,7 @@ def test_with_nothing_to_judge_the_card_waits():
 
 def test_the_light_card_keeps_all_five_levels():
     conditions = Conditions()
-    conditions.note_as7343(light_reading(0.30))
+    conditions.note_as7343(light_reading(0.34))
     card = light_card(conditions, EVENING_S, True, VerdictMemory())
     assert not isinstance(card, NoticeView)
     assert card.level == "foul"

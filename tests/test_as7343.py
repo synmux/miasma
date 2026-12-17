@@ -12,6 +12,7 @@ from miasma.sensors.as7343 import (
     DEFAULT_ASTEP,
     DEFAULT_ATIME,
     DEFAULT_GAIN,
+    PEAK_RESPONSIVITY_COUNTS,
     TYPICAL_RESPONSIVITY_COUNTS,
     As7343,
     basic_counts,
@@ -42,10 +43,26 @@ def test_basic_counts_remove_gain_and_integration_time():
     assert close_to(basic_counts(12_800, 256, 50.0), 1.0)
 
 
-def test_irradiance_matches_the_datasheet_at_its_test_conditions():
-    for channel_name, responsivity_counts in TYPICAL_RESPONSIVITY_COUNTS.items():
+def test_irradiance_follows_each_bands_peak_responsivity():
+    for channel_name, responsivity_counts in PEAK_RESPONSIVITY_COUNTS.items():
         reference_basic_counts = basic_counts(responsivity_counts, 1024, 27.8)
         assert close_to(irradiance_mw_per_m2(channel_name, reference_basic_counts), 155.0), channel_name
+
+
+def test_peak_responsivity_follows_the_datasheets_curves_at_the_led_tables_overall_scale():
+    visible = ("F1", "F2", "FZ", "F3", "F4", "F5", "FY", "FXL", "F6", "F7")
+    led_total = sum(TYPICAL_RESPONSIVITY_COUNTS[name] for name in visible)
+    peak_total = sum(PEAK_RESPONSIVITY_COUNTS[name] for name in visible)
+    assert close_to(peak_total, led_total, 1e-3)
+    for first, second in (("F1", "F2"), ("F2", "FZ"), ("FZ", "F3"), ("F3", "F4"), ("F6", "F7")):
+        assert PEAK_RESPONSIVITY_COUNTS[first] < PEAK_RESPONSIVITY_COUNTS[second], (first, second)
+
+
+def test_the_475_nm_band_no_longer_outweighs_its_neighbours():
+    # Under the LED test table, F3's 770 counts made the same light read nearly three times brighter at 475 nm than
+    # at 450 nm. Figure 11 puts F3's peak above FZ's.
+    same_counts = 1.0
+    assert irradiance_mw_per_m2("F3", same_counts) < irradiance_mw_per_m2("FZ", same_counts)
 
 
 def test_channels_by_wavelength_lists_all_twelve_spectral_channels_once():
