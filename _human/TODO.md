@@ -20,7 +20,7 @@ Note: this file is maintained by **humans only**. AI models should never write t
 - When there are strikes, switch to the 'fresh' cat with a count of strikes in the last 1h and the estimated distance of the last strike if you can fit it.
 - Switch back to the asleep/alert cat after no strikes in 1h
 - Lose the bottom warning about interference
-- When a strike occurs, replace the entire screen with a short lightning strike animation for 5s (animation 1s long max, repeating for the 5s the alert lasts) and the 'alert' cat to represent the cat's surprise
+- When a strike occurs, flash the back LEDs twice very briefly at full brightness to simulate lightning (returning to the previous state, controlled by `ambient_light=True` afterward), replace the entire screen with a short lightning strike animation for 5s (animation 1s long max, repeating for the 5s the alert lasts) and the 'alert' cat to represent the cat's surprise
 - Decided with Claude on 2026-12-17, not built yet:
   - "The top bar" is Home's verdict card. It shrinks to 324 px, 75% of the 432 px content width, pinned left. The lightning card takes the rest: 96 by 90 px at (360, 60), after a 12 px gutter.
   - The narrower verdict card drops its five-step scale, which stays on the Verdicts page's tiles. Its reason line drops "over N min" (for example "CO2 1240 ppm"). The waiting reason becomes "No readings yet". The cat moves to 14 px in, with a 12 px gap, which leaves 229 px for text: enough for "Waiting" (185 px) and the longest advice, "Find and stop the source" (228 px).
