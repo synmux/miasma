@@ -2,7 +2,7 @@
 
 A row of chips along the bottom of the History screen, one per quantity, that picks what the chart shows.
 
-**Status:** proposal; not in `src/` yet.
+**Status:** in `src/miasma/components.py`, as `draw_quantity_picker()`. The History page draws each chip as its own region with `draw_quantity_chip()`, so that a tap redraws one chip.
 
 ## Provide
 

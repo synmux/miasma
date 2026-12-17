@@ -2,7 +2,7 @@
 
 Where the air sits on Miasma's five levels, from `fresh` to `foul`: five equal steps, with the current one raised, coloured, and marked with a paw.
 
-**Status:** proposal; drawn in the `VerdictCard`'s top right corner, 160 px wide, and along the bottom of each `VerdictTile`, 186 px wide.
+**Status:** in `src/miasma/components.py`, as `draw_verdict_scale()`, drawn in the `VerdictCard`'s top right corner, 160 px wide, and along the bottom of each `VerdictTile`, 186 px wide.
 
 ## Provide
 

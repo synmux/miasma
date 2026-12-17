@@ -2,7 +2,7 @@
 
 One sensor on the live readout: its name, then its latest lines, on an opaque panel that redraws alone.
 
-**Status:** drawn by `miasma.live_readout_screen` today. This is the same row in the system's colours.
+**Status:** in `src/miasma/components.py`, as `draw_readout_panel()`, which `miasma.engineering_screen` calls for each row.
 
 ## Provide
 

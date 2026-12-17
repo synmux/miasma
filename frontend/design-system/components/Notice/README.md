@@ -2,7 +2,7 @@
 
 A sentence or two that wants attention, with an icon, on a calm ground. It asks for an action or gives news, and it never shows a reading.
 
-**Status:** proposal; not in `src/` yet. The first two notices it is for come from the AS3935: disturbers climbing, which means the sensor box is too close to the Presto, and lightning nearby.
+**Status:** in `src/miasma/components.py`, as `draw_notice()`, with `miasma.views.home_notice()` choosing Home's. The first two notices it is for come from the AS3935: disturbers climbing, which means the sensor box is too close to the Presto, and lightning nearby.
 
 ## Provide
 

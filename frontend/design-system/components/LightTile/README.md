@@ -2,15 +2,15 @@
 
 The room's light on Home: its colour temperature in kelvin, drawn in the light's own colour on a well that stays dark in both themes. Touching the tile opens the Light screen.
 
-**Status:** proposal; not in `src/` yet. A colour temperature needs a matrix from the AS7343's bands to CIE XYZ, the colour space of the International Commission on Illumination, and Miasma has not chosen one, so `miasma.light.chromaticity()` takes the matrix as an argument. The other states need nothing the wrapper lacks.
+**Status:** in `src/miasma/components.py`, as `draw_light_tile()`, with `miasma.views.light_tile()` choosing the state. A colour temperature needs a matrix from the AS7343's bands to CIE XYZ, the colour space of the International Commission on Illumination, and Miasma has not chosen one, so `miasma.light.chromaticity()` takes the matrix as an argument. Until then the tile has an `unmeasured` state, which shows `--`. The other states need nothing the wrapper lacks.
 
 ## Provide
 
-- `state`: `reading`, `dark`, `bright`, `coloured` or `missing`.
+- `state`: `reading`, `dark`, `bright`, `coloured`, `missing` or `unmeasured`.
 - `kelvin`: the correlated colour temperature, for `reading`, from `miasma.light.cct_and_duv()`.
 - `colour` (optional): the light's own colour as `(r, g, b)`, for `coloured`, from `miasma.light.xy_to_rgb()`.
 
-Settle the state in this order. With no sensor, it is `missing`. A saturated reading is `bright`, and `is_dark()` makes it `dark`. If the light has no temperature, or its Duv is further from zero than `COLOURED_LIGHT_DUV` (0.05), it is `coloured`. Anything else is `reading`.
+Settle the state in this order. With no sensor, it is `missing`. A saturated reading is `bright`, and `is_dark()` makes it `dark`. If the light has no temperature, or its Duv is further from zero than `COLOURED_LIGHT_DUV` (0.05), it is `coloured`. Anything else is `reading`. While Miasma has no matrix, a light that is neither saturated nor dark is `unmeasured`, which draws like `missing`: `--` with no word, and the icon in `spectrum-ink-faint`.
 
 ## Use
 
@@ -32,7 +32,7 @@ from miasma.draw import draw_icon, rounded_rectangle
 from miasma.light import cct_colour, describe_cct, format_cct
 from miasma.theme import BODY_SCALE, NUMERAL_SCALE, RADIUS_MD
 
-STATE_WORDS = {"dark": "dark", "bright": "bright", "coloured": "coloured", "missing": ""}
+STATE_WORDS = {"dark": "dark", "bright": "bright", "coloured": "coloured", "missing": "", "unmeasured": ""}
 
 
 def draw_light_tile(display, pens, x, y, width, height, state, kelvin=None, colour=None, pressed=False):

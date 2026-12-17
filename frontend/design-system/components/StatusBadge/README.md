@@ -2,7 +2,7 @@
 
 A fixed-width badge that names one module's state in a word, on a fill that says the same thing in colour.
 
-**Status:** drawn by `miasma.sensor_check_screen` today as a square badge in `PASSED_RGB`, `FAILED_RGB` or `PENDING_RGB`. This is the same badge in the system's colours, with `radius-sm` corners.
+**Status:** in `src/miasma/components.py`, as `draw_status_badge()`, which `miasma.sensor_check_screen` calls, with `radius-sm` corners. It replaces the square badge in `PASSED_RGB`, `FAILED_RGB` or `PENDING_RGB`.
 
 ## Provide
 

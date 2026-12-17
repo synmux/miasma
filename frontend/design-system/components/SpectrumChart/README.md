@@ -2,7 +2,7 @@
 
 The light, band by band: a bar for each of the AS7343's twelve bands, each in the colour of its own light, so a lamp's spectrum shows its shape at a glance. A bracket marks the two blue bands that the light verdict counts.
 
-**Status:** proposal; not in `src/` yet. It needs only what the AS7343 wrapper reports today.
+**Status:** in `src/miasma/components.py`, as `draw_spectrum_chart()`, on the Light page. It needs only what the AS7343 wrapper reports today.
 
 ## Provide
 

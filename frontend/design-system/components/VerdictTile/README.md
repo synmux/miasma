@@ -2,7 +2,7 @@
 
 One reading's own verdict on the Verdicts screen: what it reads, which level that is, what to do about it at `stale` or worse, and where it sits on the scale.
 
-**Status:** proposal; not in `src/` yet. Which readings feed the verdict, and at what thresholds, is still open. The candidates are CO2 from the SCD-41, PM2.5 from the PMSA003I, the BME690's gas excursion, and the light's blue share, whose limits the LightScreen README proposes.
+**Status:** in `src/miasma/components.py`, as `draw_verdict_tile()`. `miasma.verdicts` decides which readings feed the verdict and at what limits, and "Verdicts" in the repository's `README.md` gives them.
 
 ## Provide
 

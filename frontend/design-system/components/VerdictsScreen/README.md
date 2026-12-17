@@ -2,14 +2,14 @@
 
 Page 2 of 4, beside Home: why the verdict is what it is. Home's verdict is the worst of several readings, and this screen shows each one with its own level, its own scale, and what to do about it.
 
-**Status:** proposal; not in `src/` yet. Which readings feed the verdict, and at what thresholds, is still open.
+**Status:** in `src/miasma/pages.py`, as the Verdicts page. `miasma.verdicts` decides which readings feed the verdict and at what limits, and "Verdicts" in the repository's `README.md` gives them.
 
 ## What it shows
 
 - A `ScreenHeader` with the title `Verdicts`, the aside `worst decides`, and `PawDots` for 4 pages, with page 1 current.
 - The `VerdictCard` at (24, 60), 432 by 90, the same card as Home's: the worst reading's level, its reason (`Blue light 23%`) and its advice.
 - A `VerdictTile` for each reading that feeds the verdict, two by two, 210 by 141 with `space-3` (12 px) gutters, from y 162 to the bottom margin. In order, they are CO2, PM2.5, gas and the light.
-- A reading with no level, such as the light in a dark room or the PMSA003I while it settles, keeps its tile with `--` and is left out of the worst.
+- A reading with no level keeps its tile and is left out of the worst. That covers the gas, which has no level, the PMSA003I while it settles, and the light in a dark room or outside the blue-light window. Its tile shows `--`, or a word such as `settling` or `too dark`, or its reading.
 - When two readings share the worst level, the card names the first in that order.
 
 ## How to reach it

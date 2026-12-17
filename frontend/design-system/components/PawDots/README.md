@@ -2,7 +2,7 @@
 
 Which page is showing, of Home, Verdicts, History and Light: a paw for the current page and a pip for each of the others.
 
-**Status:** proposal; not in `src/` yet.
+**Status:** in `src/miasma/components.py`, as `draw_paw_dots()`.
 
 ## Provide
 

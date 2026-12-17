@@ -80,7 +80,7 @@ Icons are pixel art on bitmap6's grid, in a single ink, drawn with the current p
 
 ## Logo and imagery
 
-The wordmark exists only inside `splash.png`, as lime running to yellow on a dark ground, with a cyan tagline. Show that PNG as it is, centred on the splash screen, in both themes. Never redraw the wordmark in bitmap6 or recolour it. Miasma uses no other imagery. Give every screen a flat `surface` in place of the old grey wallpaper, `images/bg.png`, which lies outside the palette and bands on the panel.
+The wordmark exists only inside `splash.png`, as lime running to yellow on a dark ground, with a cyan tagline. Show that PNG as it is, centred on the splash screen, in both themes. Never redraw the wordmark in bitmap6 or recolour it. Miasma uses no other imagery. Every screen but the splash has a flat `surface`. The old grey wallpaper, `images/bg.png`, lay outside the palette and banded on the panel, so it is gone.
 
 ## Light
 
@@ -88,12 +88,12 @@ The AS7343 sees the light in twelve bands, from violet at 405 nm to the near inf
 
 - **Colour temperature.** The bands give CIE XYZ, the International Commission on Illumination's colour space, through a matrix, XYZ gives a chromaticity, and the chromaticity gives the colour temperature and its distance from the blackbody line, Duv. `miasma.light` does the last two steps and takes the matrix as an argument, because Miasma has not chosen one. The `LightTile` on Home and the Light screen draw the number in the light's own colour, on `spectrum-well`.
 - **Coloured light.** When the Duv is further from zero than 0.05, the light is too far from white for a colour temperature to mean much, so the screens say `coloured` instead of a number.
-- **Blue light.** Less blue light is better. The blue share is the 450 nm and 475 nm bands over the visible bands, and it sets the light's verdict, which feeds Home's like any other reading. The LightScreen README gives the limits and how they were found. Below about 5 lux there is no light verdict.
+- **Blue light.** Less blue light is better. The blue share is the 450 nm and 475 nm bands over the visible bands, and it sets the light's verdict. The LightScreen README gives the limits and how they were found. The verdict feeds Home's like any other reading, but only in the evening and at night, between civil dusk and dawn as `miasma.twilight` works them out, and "Verdicts" in the repository's `README.md` gives the window, the limits and the lux floor.
 - **Spectrum.** The Light screen's `SpectrumChart` draws one bar per band, each in its own light's colour, divided by the band's width so that the bands compare.
 
 ## Screens
 
-Miasma shows the splash first, which exists today. The sensor check follows, recoloured and now with a summary cat, and then Home, which is new. Four pages sit side by side, in this order: Home, Verdicts, History and Light. `PawDots` shows which page is open. The live readout is not a page. It is the engineering screen, recoloured as the diagnostic view, and nothing on screen leads to it. Each screen has a component under Screens, drawn pixel for pixel.
+Miasma shows the splash first. The sensor check follows, in the system's colours and with a summary cat, and then Home. Four pages sit side by side, in this order: Home, Verdicts, History and Light. `PawDots` shows which page is open. The live readout is not a page. It is the engineering screen, in the system's colours as the diagnostic view, and nothing on screen leads to it. Each screen has a component under Screens, drawn pixel for pixel.
 
 The theme setting offers `Latte`, `Mocha` and `Auto` in a `SegmentedControl`, with Mocha as the default. Auto is meant to choose from the AS7343's light reading, with a gap between its two switching points so that it cannot flicker. Nobody has chosen or tested those points yet, so Auto means Mocha until somebody does.
 
@@ -102,7 +102,7 @@ The theme setting offers `Latte`, `Mocha` and `Auto` in a `SegmentedControl`, wi
 - Swipe left anywhere below the header to turn to the next page, and swipe right to turn back.
 - A tap on a card, tile or chip opens what it leads to. Home's verdict card opens Verdicts, a reading's tile opens its History, and the light's tile opens Light.
 - A tap on blank space below the header, in the left third of the screen, turns back a page, and one in the right third turns to the next.
-- Three taps on the header strip, the top 60 px, open the engineering screen from any page. The panel takes a press only after half a second untouched, so the taps come about half a second apart. The next tap leaves it. Nothing else opens it.
+- Three taps on the header strip, the top 60 px, open the engineering screen from any page. The panel takes a press only after half a second untouched, so the taps come about half a second apart, and each must lift within 1.5 s of the one before. A tap on History's range control does not count. The next tap or swipe leaves it, unless it lifts within a second of the third tap. Nothing else opens it.
 - A page other than Home returns to Home after 2 minutes untouched. The engineering screen never times out.
 
 ## Using this system

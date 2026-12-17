@@ -2,7 +2,7 @@
 
 One quantity at a glance: its icon, its name, its latest value, its unit, and which way it is heading. Touching the tile opens that quantity's history.
 
-**Status:** proposal; not in `src/` yet.
+**Status:** in `src/miasma/components.py`, as `draw_metric_tile()`, with `miasma.views.metric_tile()` working out what it shows.
 
 ## Provide
 

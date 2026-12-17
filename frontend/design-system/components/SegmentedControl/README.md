@@ -2,7 +2,7 @@
 
 One choice from two to four, side by side: the theme (`Latte`, `Mocha`, `Auto`) or the history range (`1 h`, `24 h`).
 
-**Status:** proposal; not in `src/` yet.
+**Status:** in `src/miasma/components.py`, as `draw_segmented_control()`, for History's range.
 
 ## Provide
 

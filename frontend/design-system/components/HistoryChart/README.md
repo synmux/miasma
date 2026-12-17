@@ -2,7 +2,7 @@
 
 One quantity over the last hour or the last 24 hours, as one bar per sample, the newest on the right.
 
-**Status:** proposal; not in `src/` yet. On-device history covers the last hour and the last 24 hours.
+**Status:** in `src/miasma/components.py`, as `draw_history_chart()`. On-device history covers the last hour and the last 24 hours, and `miasma.history` keeps it.
 
 ## Provide
 

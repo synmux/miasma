@@ -2,7 +2,7 @@
 
 Page 3 of 4: one quantity over the last hour or the last 24 hours, picked from a row of chips.
 
-**Status:** proposal; not in `src/` yet.
+**Status:** in `src/miasma/pages.py`, as the History page. `miasma.views.history_view()` works out what it shows, and `miasma.ui` runs it.
 
 ## What it shows
 

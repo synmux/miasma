@@ -14,7 +14,8 @@ order of preference:
 | particles   | ug/m3 | PMSA003I (PM2.5)             | The atmospheric PM2.5, the figure for room air.                      |
 | gas         | kohm  | BME690                       | The gas plate's resistance, when the reading is valid.               |
 
-A source's reading is fresh for STALE_AFTER_MS after it arrives, three of its read intervals. A quantity takes the first
+A source's reading is fresh for STALE_AFTER_MS after it arrives, about three or four of its read intervals and never
+under 10 s. A quantity takes the first
 source in its list with a fresh reading, and otherwise the newest reading of any source, which then shows as stale. A
 reading older than MISSING_AFTER_MS is gone, so a sensor that stops answering turns its tile to `--` two minutes later.
 
@@ -46,7 +47,7 @@ SOURCES = {
     "gas": (bme690.SENSOR_NAME,),
 }
 
-# Three read intervals of each source, as `miasma.readout_probes` sets them, and never under 10 s.
+# About three or four read intervals of each source, as `miasma.readout_probes` sets them, and never under 10 s.
 STALE_AFTER_MS = {
     icp10125.SENSOR_NAME: 10_000,
     bme690.SENSOR_NAME: 15_000,

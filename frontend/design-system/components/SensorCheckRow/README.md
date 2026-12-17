@@ -2,7 +2,7 @@
 
 One module on the sensor check: its name on the left and a `StatusBadge` on the right.
 
-**Status:** drawn by `miasma.sensor_check_screen` today. This is the same row in the system's colours.
+**Status:** drawn by `miasma.sensor_check_screen`, in the system's colours.
 
 ## Provide
 

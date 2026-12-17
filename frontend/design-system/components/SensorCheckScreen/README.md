@@ -2,7 +2,7 @@
 
 The screen between the splash and Home that checks every module once and shows each result as it lands.
 
-**Status:** in `src/miasma/sensor_check_screen.py` today. This is it in the system's colours, on a flat `surface` instead of the wallpaper, with a summary cat.
+**Status:** in `src/miasma/sensor_check_screen.py`, as `show_sensor_check(presto, checks, theme=MOCHA)`, in the system's colours on a flat `surface`, with a summary cat. The wallpaper, `images/bg.png`, is gone.
 
 ## What it shows
 

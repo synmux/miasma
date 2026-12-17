@@ -6,12 +6,13 @@ it as each quarter hour closes, polls the touch panel, acts on each gesture, and
 of the page whose view changed. `after_run()` logs each row's announcement, and redraws a changed row while the
 engineering screen is open.
 
-A whole page takes about 120 ms to draw and 24 ms to send, measured on the development Presto on 2026-12-16, and a
-tile about 9 ms and 3 ms. One call of `idle()` delays a row that falls due during it, so its slowest path, a page
-turn, stays inside `readout_probes.RUN_BUDGET_MS` with room for a garbage collection.
+A whole page took 124 ms to 195 ms to work out, draw and send on the development Presto on 2026-12-16, and a tile
+about 9 ms and 3 ms. One call of `idle()` delays a row that falls due during it, so its slowest path, a page turn,
+stays inside `readout_probes.RUN_BUDGET_MS` with room for a garbage collection.
 
-As UI code, this module has no logic tests. `miasma.navigation`, `miasma.touch_gestures`, `miasma.pages` and
-`miasma.views` hold its logic, and their tests cover it. Check the result on the device.
+tests/test_ui.py runs the whole `Ui` on a fake Presto and the fake clock, through real taps, swipes and header taps,
+and draws every page in every state on a canvas that checks each call lands on the screen. It cannot judge how the
+screen looks, so check that on the device with the screenshot method in AGENTS.md.
 """
 
 import time

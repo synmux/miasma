@@ -2,7 +2,7 @@
 
 The title row at the top of every new screen: an optional quantity icon, the title, an optional aside, and the page dots on the right.
 
-**Status:** proposal for the Home, Verdicts, History and Light screens; not in `src/` yet. The sensor check and the live readout keep their own titles.
+**Status:** in `src/miasma/components.py`, as `draw_screen_header()`, for the Home, Verdicts, History and Light pages. The sensor check and the engineering screen draw their own titles.
 
 ## Provide
 

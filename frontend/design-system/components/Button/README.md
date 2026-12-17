@@ -2,7 +2,7 @@
 
 A labelled action, such as `Set the clock` or `Back`. Primary is lime and is the one thing a screen is for; secondary sits on `surface-tile`.
 
-**Status:** proposal; not in `src/` yet. Miasma's screens today take no input beyond touching to continue.
+**Status:** proposal; not in `src/` yet. Miasma's screens take taps and swipes, but no screen has a button.
 
 ## Provide
 

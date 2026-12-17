@@ -2,7 +2,7 @@
 
 Whether the air is all right, in one card: a cat's face, a word, the reading that decided it, what to do, and its place on the scale. Home and the Verdicts screen show the worst reading's card, and the Light screen shows the light's own.
 
-**Status:** proposal; not in `src/` yet. Which readings set the level, and at what thresholds, is still open. CO2 from the SCD-41, PM2.5 from the PMSA003I and the BME690's gas excursion are the candidates, with the light's blue share, whose limits the LightScreen README proposes. The worst reading sets Home's level.
+**Status:** in `src/miasma/components.py`, as `draw_verdict_card()`. `miasma.verdicts` decides which readings set the level and at what limits, and "Verdicts" in the repository's `README.md` gives them. The worst reading sets Home's level.
 
 ## Provide
 
@@ -17,7 +17,7 @@ Whether the air is all right, in one card: a cat's face, a word, the reading tha
 - A `VerdictScale` 160 px wide sits in the top right corner, 20 px in and 15 px down, so its bar meets the word's baseline.
 - Under the word come the reason in `body` and `ink`, 50 px down, and the advice in `prose` and `ink-muted`, 66 px down.
 - Redraw the whole card when the level changes, and only the reason line when only a reading changes.
-- With no reading that can set a level, draw `cat-asleep` in `ink-faint` on `surface-tile`, with the word `Waiting` in `ink-faint` and no scale.
+- With no reading that can set a level, draw `cat-asleep` in `ink-muted` on `surface-tile`, with the word `Waiting` in `ink-muted` and no scale. `ink-faint` never goes on `surface-tile`.
 
 ## Don't
 

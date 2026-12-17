@@ -2,7 +2,7 @@
 
 The screen Miasma lives on: the verdict at a glance, then six readings, with air pressure first, because Miasma is first of all Mog's barometer.
 
-**Status:** proposal; not in `src/` yet. It replaces the live readout as the screen after the sensor check.
+**Status:** in `src/miasma/pages.py`, as the Home page. It is the screen after the sensor check, `miasma.views` works out what it shows, and `miasma.ui` runs it.
 
 ## What it shows
 
