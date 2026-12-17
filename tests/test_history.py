@@ -24,6 +24,7 @@ from miasma.history import (
     History,
     HistoryStore,
 )
+from miasma.storage import TEMPORARY_SUFFIX
 
 SCRATCH_FOLDER_NAME = "miasma-history-test"
 
@@ -935,3 +936,27 @@ def test_a_save_cut_short_by_a_power_failure_leaves_the_old_file_loadable():
     assert restored.hour_samples("co2", SAVED_NOW_S) == saved.hour_samples("co2", SAVED_NOW_S)
     store.save(saved)
     assert os.listdir(folder) == ["history.json"]
+
+
+def test_a_save_cut_off_between_its_delete_and_its_rename_still_loads():
+    # On the card's FAT file system, MicroPython's rename deletes the old file and then renames the new one, so a power
+    # cut between the two leaves only the new file, complete, under its temporary name.
+    path = empty_test_folder() + "/history.json"
+    store = HistoryStore(path, enabled=True)
+    saved = history_with_data()
+    store.save(saved)
+    os.rename(path, path + TEMPORARY_SUFFIX)
+    restored = History()
+    assert store.load(restored, SAVED_NOW_S) is True
+    assert restored.hour_samples("co2", SAVED_NOW_S) == saved.hour_samples("co2", SAVED_NOW_S)
+
+
+def test_a_save_cut_off_while_writing_keeps_the_old_file():
+    path = empty_test_folder() + "/history.json"
+    store = HistoryStore(path, enabled=True)
+    saved = history_with_data()
+    store.save(saved)
+    write_text(path + TEMPORARY_SUFFIX, '{"format": 1, "minu')
+    restored = History()
+    assert store.load(restored, SAVED_NOW_S) is True
+    assert restored.hour_samples("co2", SAVED_NOW_S) == saved.hour_samples("co2", SAVED_NOW_S)

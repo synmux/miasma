@@ -87,8 +87,8 @@ class Ui:
     def idle(self):
         now_ms = time.ticks_ms()
         self.monitor.tick()
-        touched, x, y = self._poll_touch()
-        event = self.gestures.update(touched, x, y, now_ms)
+        touched, x, y, panel_read = self._poll_touch()
+        event = self.gestures.update(touched, x, y, now_ms, panel_read)
         if event is not None:
             self._handle(event, now_ms)
         if self.navigator.tick(now_ms):
@@ -136,14 +136,19 @@ class Ui:
 
     # Touch
 
-    def _poll_touch(self) -> "tuple[bool, int, int]":
-        self.presto.touch_poll()
+    def _poll_touch(self) -> "tuple[bool, int, int, bool]":
+        """Poll the panel. Returns whether a finger is down, where, and whether the poll read the panel. The firmware's
+        FT6236 driver counts down `_i2c_skip` while it backs off after a NACK, and reports no touch without reading,
+        so a poll that starts or ends with the count above 0 did not read the panel."""
         touch = self.presto.touch
+        skipped_before = getattr(touch, "_i2c_skip", 0)
+        self.presto.touch_poll()
+        panel_read = skipped_before == 0 and getattr(touch, "_i2c_skip", 0) == 0
         if touch.state:
-            return True, touch.x, touch.y
+            return True, touch.x, touch.y, panel_read
         if touch.state2:
-            return True, touch.x2, touch.y2
-        return False, 0, 0
+            return True, touch.x2, touch.y2, panel_read
+        return False, 0, 0, panel_read
 
     def _notice_shown(self) -> bool:
         return any(region.kind == NOTICE_KIND for region in self.regions)

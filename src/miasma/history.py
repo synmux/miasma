@@ -30,7 +30,7 @@ from array import array
 
 from micropython import const
 
-from miasma.storage import read_saved_text, replace_file_text
+from miasma.storage import TEMPORARY_SUFFIX, read_saved_text, replace_file_text
 
 QUANTITIES = ("pressure", "temperature", "humidity", "co2", "particles", "gas")
 
@@ -460,12 +460,17 @@ class HistoryStore:
     def load(self, history: History, now_s: int) -> bool:
         """Load the file into `history`, rolled forward to `now_s`. Returns True when it did.
 
-        Returns False, and leaves `history` alone, when the store is disabled or there is no file. Raises ValueError,
+        Returns False, and leaves `history` alone, when the store is disabled or there is no file. Reads the temporary
+        file when the file itself is missing, which a power cut between a save's delete and its rename leaves behind. Raises ValueError,
         with `history` left empty, for a file that is not a saved history, and OSError if the file system fails.
         """
         if not self.enabled:
             return False
         saved_text = read_saved_text(self.path)
+        if saved_text is None:
+            # On the card's FAT file system, MicroPython's rename deletes the old file before it renames the new one,
+            # so a power cut between the two leaves only the new file, complete, under its temporary name.
+            saved_text = read_saved_text(self.path + TEMPORARY_SUFFIX)
         if saved_text is None:
             return False
         history.load_text(saved_text, now_s)

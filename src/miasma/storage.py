@@ -117,6 +117,9 @@ def running_from_flash(working_directory: "str | None" = None) -> bool:
 def replace_file_text(path: str, text: str) -> None:
     """Put `text` in `path`, creating the file if needed, by writing `path` + TEMPORARY_SUFFIX and renaming it over
     `path`. On littlefs the rename takes one step, so a power cut leaves the old text or the new, never part of either.
+    On the microSD card's FAT file system, MicroPython's rename deletes `path` first, so a power cut between the two
+    steps leaves only the temporary file, complete. A reader that finds `path` missing should read that one instead,
+    as `HistoryStore.load()` does.
 
     Raises FlashWriteForbiddenError for a path off the microSD card once `forbid_flash_writes()` has run, and OSError
     if the file system fails.

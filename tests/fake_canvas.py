@@ -100,6 +100,8 @@ class FakeTouch:
         self.y = 0
         self.x2 = 0
         self.y2 = 0
+        # The firmware's FT6236 driver counts this down while it backs off after a NACK, without reading the panel.
+        self._i2c_skip = 0
 
 
 class FakePresto:
@@ -122,8 +124,20 @@ class FakePresto:
     def lift(self):
         self.touch.state = False
 
+    def drop_sample(self, skipped_polls: int = 20):
+        """Act as the driver does when the panel NACKs: report no touch, then skip `skipped_polls` polls unread."""
+        self._finger_after_skip = self.touch.state
+        self.touch.state = False
+        self.touch._i2c_skip = skipped_polls
+
     def touch_poll(self):
-        pass
+        """Count down a back-off as the driver does. When it ends, the next poll reads the finger again."""
+        if self.touch._i2c_skip:
+            self.touch._i2c_skip -= 1
+            return
+        if getattr(self, "_finger_after_skip", False):
+            self.touch.state = True
+            self._finger_after_skip = False
 
     def update(self):
         self.updates += 1

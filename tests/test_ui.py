@@ -14,9 +14,9 @@ from miasma.live_readout import IDLE_HOOK_INTERVAL_MS, LiveReadout, ReadoutRow
 from miasma.local_time import epoch_from_civil
 from miasma.monitor import Monitor
 from miasma.navigation import HISTORY, HOME, IDLE_RETURN_MS, LIGHT, PAGES, VERDICTS
-from miasma.screen import RELEASE_SETTLE_MS
 from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
 from miasma.theme import LATTE, MOCHA
+from miasma.touch_gestures import CONTACT_SETTLE_MS
 from miasma.ui import Ui
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 21, 5, 0)
@@ -64,14 +64,14 @@ class Screen:
             self.ui.idle()
 
     def tap(self, x: int, y: int):
-        self.wait(RELEASE_SETTLE_MS + 40)
+        self.wait(CONTACT_SETTLE_MS + 40)
         self.presto.finger(x, y)
         self.wait(80)
         self.presto.lift()
         self.wait(40)
 
     def swipe(self, start_x: int, end_x: int, y: int):
-        self.wait(RELEASE_SETTLE_MS + 40)
+        self.wait(CONTACT_SETTLE_MS + 40)
         for step in range(8):
             self.presto.finger(start_x + (end_x - start_x) * step // 7, y)
             self.wait(IDLE_HOOK_INTERVAL_MS)
@@ -157,7 +157,7 @@ def test_a_tap_on_the_verdict_card_opens_verdicts():
 def test_a_finger_on_a_tile_draws_it_pressed_then_opens_its_history():
     screen = Screen()
     rect = home_tile_rect(1, 0)
-    screen.wait(RELEASE_SETTLE_MS + 40)
+    screen.wait(CONTACT_SETTLE_MS + 40)
     screen.presto.finger(*centre(rect))
     screen.wait(40)
     assert rect in screen.presto.partial_updates
@@ -241,3 +241,27 @@ def test_the_idle_hook_is_quick_when_nothing_changes():
     started_ms = time.ticks_ms()
     screen.ui.idle()
     assert time.ticks_diff(time.ticks_ms(), started_ms) == 0
+
+
+def test_a_dropped_sample_under_a_resting_finger_does_not_tap():
+    screen = Screen()
+    screen.wait(CONTACT_SETTLE_MS + 40)
+    screen.presto.finger(*centre(CARD))
+    screen.wait(200)
+    screen.presto.drop_sample()
+    screen.wait(600)
+    assert screen.page() == HOME
+    screen.presto.lift()
+    screen.wait(40)
+    assert screen.page() == VERDICTS
+
+
+def test_header_taps_every_half_second_open_the_engineering_screen():
+    screen = Screen()
+    screen.wait(CONTACT_SETTLE_MS + 40)
+    for _ in range(3):
+        screen.presto.finger(240, HEADER_HEIGHT // 2)
+        screen.wait(100)
+        screen.presto.lift()
+        screen.wait(400)
+    assert screen.ui.navigator.engineering
