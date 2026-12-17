@@ -6,12 +6,18 @@ back into blocking mode with no timeout, so a later publish on a dead link could
 would ever reset the Presto. Its callback also never sees a message's retain flag. MQTT's few packets are simple, so
 `MqttSession` sends and reads them itself, over `miasma.connection`'s non-blocking connections.
 
-A session publishes at QoS 0, which MQTT delivers at most once with no reply. `publish()` only adds the packet to an
+A session publishes at QoS 0, which MQTT delivers at most once with no reply, and subscribes at QoS 0 too. `publish()` only adds the packet to an
 outgoing buffer of OUTGOING_LIMIT_BYTES, and `service()`, which the network service calls on every tick, sends what
 the socket takes, reads what has arrived, and keeps the connection alive. MQTT's keepalive asks the client to send a
 packet at least every KEEPALIVE_S, so the session sends a PINGREQ once it has sent nothing for half that, and ends the
 session when no answer comes within PING_TIMEOUT_MS. A dead link can also fill the socket, which leaves no room for a
 ping, so the session also ends when queued bytes wait STALL_TIMEOUT_MS with none of them sent.
+
+`establish_steps(subscriptions)` subscribes after CONNACK and waits for each SUBACK. `service()` returns the messages
+that arrived on the subscribed topics, each with its retain flag, which the broker sets on a message it kept from
+before the session. A message that arrives before the SUBACK waits for the first `service()`. A broker may still
+send at QoS 1, which the session acknowledges with PUBACK. QoS 2 needs a four-packet exchange that Miasma never asks
+for, so a message at QoS 2 ends the session.
 """
 
 import time
@@ -28,6 +34,7 @@ if TYPE_CHECKING:
 
 KEEPALIVE_S = const(60)
 CONNACK_TIMEOUT_MS = const(15_000)
+SUBACK_TIMEOUT_MS = const(15_000)
 PING_TIMEOUT_MS = const(20_000)
 # How long queued bytes may wait with none of them sent before the session counts as dead. On 2026-12-17, at about
 # -85 dBm, a session to test.mosquitto.org sent nothing for over 30 s and then would likely have recovered: TCP waits
@@ -44,6 +51,10 @@ MAX_READS_PER_SERVICE = const(8)
 CONNECT = const(0x10)
 CONNACK = const(0x20)
 PUBLISH = const(0x30)
+PUBACK = const(0x40)
+SUBSCRIBE = const(0x82)
+SUBACK = const(0x90)
+SUBACK_FAILURE = const(0x80)
 PINGREQ = const(0xC0)
 PINGRESP = const(0xD0)
 DISCONNECT = const(0xE0)
@@ -94,6 +105,49 @@ def connect_packet(client_id: str, keepalive_s: int) -> bytes:
 def publish_packet(topic: str, payload: bytes, retain: bool = False) -> bytes:
     """PUBLISH at QoS 0, which carries no packet identifier."""
     return _packet(PUBLISH | (1 if retain else 0), _string(topic) + payload)
+
+
+def subscribe_packet(packet_id: int, topic: str, qos: int = 0) -> bytes:
+    """SUBSCRIBE to one topic, asking for messages at `qos`."""
+    return _packet(SUBSCRIBE, packet_id.to_bytes(2, "big") + _string(topic) + bytes((qos,)))
+
+
+def puback_packet(packet_id: int) -> bytes:
+    return bytes((PUBACK, 2)) + packet_id.to_bytes(2, "big")
+
+
+class InboundMessage:
+    """A message from the broker: its topic, its payload, whether the broker kept it from before the session, its
+    QoS, and its packet identifier, which only QoS 1 and 2 carry."""
+
+    def __init__(self, topic: str, payload: bytes, retained: bool, qos: int, packet_id: "int | None"):
+        self.topic = topic
+        self.payload = payload
+        self.retained = retained
+        self.qos = qos
+        self.packet_id = packet_id
+
+
+def parse_publish(first_byte: int, body: bytes) -> InboundMessage:
+    """The message in an incoming PUBLISH. Raises MqttError for one that breaks the format."""
+    qos = (first_byte >> 1) & 0x03
+    if len(body) < 2:
+        raise MqttError("a PUBLISH is too short for its topic")
+    topic_length = int.from_bytes(body[:2], "big")
+    offset = 2 + topic_length
+    if offset > len(body):
+        raise MqttError("a PUBLISH's topic runs past its end")
+    try:
+        topic = bytes(body[2:offset]).decode()
+    except UnicodeError:
+        raise MqttError("a PUBLISH's topic is not UTF-8") from None
+    packet_id = None
+    if qos:
+        if offset + 2 > len(body):
+            raise MqttError("a PUBLISH is too short for its packet identifier")
+        packet_id = int.from_bytes(body[offset : offset + 2], "big")
+        offset += 2
+    return InboundMessage(topic, bytes(body[offset:]), bool(first_byte & 0x01), qos, packet_id)
 
 
 def pingreq_packet() -> bytes:
@@ -153,6 +207,10 @@ class MqttSession:
         self.client_id = client_id
         self.keepalive_s = keepalive_s
         self.published = 0
+        self.received = 0
+        self._next_packet_id = 1
+        # Packets that arrived while the session waited for a SUBACK, for the first `service()`.
+        self._early_packets = []
         self._reader = PacketReader()
         self._outgoing = bytearray()
         self._last_sent_ms = time.ticks_ms()
@@ -170,9 +228,10 @@ class MqttSession:
     def pending_bytes(self) -> int:
         return len(self._outgoing)
 
-    def establish_steps(self) -> "Generator[None, None, None]":
-        """Send CONNECT, and wait up to CONNACK_TIMEOUT_MS for the broker to accept it. Raises MqttError when it
-        refuses, closes, or does not answer."""
+    def establish_steps(self, subscriptions: "list[str] | tuple[str, ...]" = ()) -> "Generator[None, None, None]":
+        """Send CONNECT, and wait up to CONNACK_TIMEOUT_MS for the broker to accept it, then subscribe to each topic in
+        `subscriptions` and wait up to SUBACK_TIMEOUT_MS for each SUBACK. Raises MqttError when the broker refuses,
+        closes, or does not answer."""
         yield from send_all(self.connection, connect_packet(self.client_id, self.keepalive_s))
         self._last_sent_ms = time.ticks_ms()
         started_ms = time.ticks_ms()
@@ -185,9 +244,31 @@ class MqttSession:
                 if body[1] != 0:
                     reason = CONNACK_REFUSALS.get(body[1], f"the broker refused the session with code {body[1]}")
                     raise MqttError(reason)
-                return
+                break
             if time.ticks_diff(time.ticks_ms(), started_ms) >= CONNACK_TIMEOUT_MS:
                 raise MqttError(f"no CONNACK within {CONNACK_TIMEOUT_MS // 1000} s")
+            yield
+        for topic in subscriptions:
+            yield from self._subscribe_steps(topic)
+
+    def _subscribe_steps(self, topic: str) -> "Generator[None, None, None]":
+        packet_id = self._next_packet_id
+        self._next_packet_id = packet_id % 65_535 + 1
+        yield from send_all(self.connection, subscribe_packet(packet_id, topic))
+        self._last_sent_ms = time.ticks_ms()
+        started_ms = time.ticks_ms()
+        while True:
+            packet = self._read_packet()
+            if packet is not None:
+                first_byte, body = packet
+                if first_byte == SUBACK and len(body) == 3 and int.from_bytes(body[:2], "big") == packet_id:
+                    if body[2] == SUBACK_FAILURE:
+                        raise MqttError(f"the broker refused the subscription to {topic}")
+                    return
+                self._early_packets.append(packet)
+                continue
+            if time.ticks_diff(time.ticks_ms(), started_ms) >= SUBACK_TIMEOUT_MS:
+                raise MqttError(f"no SUBACK for {topic} within {SUBACK_TIMEOUT_MS // 1000} s")
             yield
 
     def publish(self, topic: str, payload: bytes, retain: bool = False) -> bool:
@@ -199,20 +280,33 @@ class MqttSession:
         self.published += 1
         return True
 
-    def service(self) -> "list[tuple[int, bytes]]":
-        """Send what the socket takes, read what has arrived, and keep the session alive. Returns the packets that
-        arrived, as (first byte, body), apart from the ones the session handles itself. Raises MqttError, or
-        OSError from the connection, when the session has ended."""
+    def service(self) -> "list[InboundMessage]":
+        """Send what the socket takes, read what has arrived, and keep the session alive. Returns the messages that
+        arrived on the subscribed topics. Raises MqttError, or OSError from the connection, when the session has
+        ended."""
         now_ms = time.ticks_ms()
         self._flush(now_ms)
-        packets = []
+        messages = []
+        packets = self._early_packets
+        self._early_packets = []
         for _ in range(MAX_READS_PER_SERVICE):
             packet = self._read_packet()
             if packet is None:
                 break
             self._ping_sent_ms = None
-            if packet[0] != PINGRESP:
-                packets.append(packet)
+            packets.append(packet)
+        for first_byte, body in packets:
+            if first_byte & 0xF0 != PUBLISH:
+                continue
+            message = parse_publish(first_byte, body)
+            if message.qos == 2:
+                raise MqttError(f"the broker sent a message on {message.topic} at QoS 2, which Miasma never asks for")
+            if message.qos == 1 and message.packet_id is not None:
+                self._queue(puback_packet(message.packet_id))
+            self.received += 1
+            messages.append(message)
+        if messages:
+            self._flush(now_ms)
         if self._outgoing and time.ticks_diff(now_ms, self._waiting_since_ms) >= STALL_TIMEOUT_MS:
             raise MqttError(f"nothing could be sent for {STALL_TIMEOUT_MS // 1000} s")
         if self._ping_sent_ms is not None:
@@ -222,7 +316,7 @@ class MqttSession:
             self._queue(pingreq_packet())
             self._ping_sent_ms = now_ms
             self._flush(now_ms)
-        return packets
+        return messages
 
     def close(self):
         """Say goodbye if the socket will take it, and close the connection. Closing again does nothing."""

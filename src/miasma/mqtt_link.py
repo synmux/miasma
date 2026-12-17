@@ -12,7 +12,8 @@ A plaintext session tries TLS again after TLS_RETRY_INTERVAL_MS, so that one bad
 Presto on plaintext for good. New settings from the config file drop the session, and the link connects with them at
 once, keeping the CA unless its URL changed.
 
-Each step that waits is an operation that the network service runs, as `miasma.network_service` describes.
+Each session subscribes to the config file's commands topic as it connects, and `service()` hands the messages that
+arrive there to the network service. Each step that waits is an operation that the network service runs, as `miasma.network_service` describes.
 `next_operation()` hands out the next one as (name, steps, finished, failed).
 """
 
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
     from miasma.connection import ByteConnection
     from miasma.http_client import HttpResponse
+    from miasma.mqtt import InboundMessage
     from miasma.remote_config import MqttSettings
 
     Operation = tuple[str, Generator[None, None, object], Callable[[object], object], Callable[[str], object]]
@@ -123,8 +125,9 @@ class MqttLink:
             return False
         return self.session.publish(topic, payload)
 
-    def service(self) -> "list[tuple[int, bytes]]":
-        """Keep the session going, and return the packets that arrived. A session that fails is dropped."""
+    def service(self) -> "list[InboundMessage]":
+        """Keep the session going, and return the messages that arrived on the commands topic. A session that fails is
+        dropped."""
         session = self.session
         if session is None:
             return []
@@ -187,7 +190,7 @@ class MqttLink:
         connection = yield from self.connect(settings.host, port, context)
         session = MqttSession(connection, self.client_id)
         try:
-            yield from session.establish_steps()
+            yield from session.establish_steps([settings.commands_topic])
         except BaseException:
             connection.close()
             raise

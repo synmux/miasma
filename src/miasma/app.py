@@ -6,7 +6,8 @@ own schedule and runs the screen between reads, as `miasma.ui` describes.
 
 Wi-Fi, the config file on syn.horse and MQTT run from the loop's background hook, as `miasma.network_service`
 describes, and the heartbeat gains a `network:` line. MQTT carries the telemetry every 30 s and a copy of every console
-line. Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs as before.
+line. Commands arrive on the MQTT commands topic, as `miasma.commands` describes, and `restart` restarts the Presto.
+Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs as before.
 
 TODO: network time (the TODO under "DS3231" in README.md). The engineering screen has no room left for the network's
 state, so it goes to the console.
@@ -22,7 +23,8 @@ from presto import Presto
 from miasma import VERSION
 from miasma.bus import open_guarded_qwst_bus
 from miasma.card_log import CardLog
-from miasma.console import add_line_sink, log, running_ms
+from miasma.commands import RESTART, CommandHandler
+from miasma.console import add_line_sink, drain, log, running_ms
 from miasma.history import HistoryStore
 from miasma.live_readout import LiveReadout, run_live_readout
 from miasma.log_relay import LogRelay
@@ -123,6 +125,19 @@ def run(duration_ms: "int | None" = None):
     readout = LiveReadout(rows, guard)
     ui = Ui(presto, readout, monitor)
     network = _start_network(credentials, monitor, log_relay)
+    if network is not None:
+        started_network = network
+
+        def restart(command: dict):
+            """The `restart` command: send what the log holds, say goodbye to the broker, save the card log, and
+            reset the RP2350, which boots from flash, counting the boot in /RESTARTS.txt."""
+            log("commands: restarting the Presto, as the commands topic asked")
+            started_network.prepare_for_restart()
+            card_log.flush()
+            drain()
+            machine.reset()
+
+        network.on_message = CommandHandler({RESTART: restart}).handle
 
     def log_heartbeat(heartbeat: str):
         log(f"live readout: {heartbeat}")

@@ -8,11 +8,12 @@ from fake_http_server import FakeHttpServer, response
 from sample_config import PUBLISHED
 
 from miasma.connection import NetworkError, run_steps
-from miasma.mqtt import publish_packet
+from miasma.mqtt import publish_packet, subscribe_packet
 from miasma.mqtt_link import RECONNECT_DELAYS_MS, TLS_RETRY_INTERVAL_MS, MqttLink
 from miasma.remote_config import parse_config
 
-ACCEPTED = b"\x20\x02\x00\x00"
+# CONNACK accepting the session, then SUBACK granting the subscription to the commands topic at QoS 0.
+ACCEPTED = b"\x20\x02\x00\x00" + b"\x90\x03\x00\x01\x00"
 CA_PEM = b"-----BEGIN CERTIFICATE-----\nbW9zcXVpdHRv\n-----END CERTIFICATE-----\n"
 WEB_CONTEXT = "the web context"
 
@@ -265,3 +266,14 @@ def test_the_status_text_follows_the_session():
     run_next(link)
     advance(125_000)
     assert link.status_text().startswith("mqtt over TLS to test.mosquitto.org for 2 min"), link.status_text()
+
+
+def test_each_session_subscribes_to_the_commands_topic_and_hands_on_its_messages():
+    link, _, _ = connected_link()
+    connection = session_connection(link)
+    assert subscribe_packet(1, "syn.horse/miasma/in/commands") in bytes(connection.sent)
+    connection.arrive(publish_packet("syn.horse/miasma/in/commands", b'{"action": "restart"}'))
+    messages = link.service()
+    assert [(message.topic, message.payload) for message in messages] == [
+        ("syn.horse/miasma/in/commands", b'{"action": "restart"}')
+    ]

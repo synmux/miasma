@@ -16,8 +16,8 @@ closes its generator, which closes its connection.
 
 While an MQTT session is up, every tick also publishes the telemetry when TELEMETRY_INTERVAL_MS has passed, and up to
 LOG_LINES_PER_TICK of the console's lines from the log relay, while the session has less than LOG_HIGH_WATER_BYTES
-waiting to go. Then it services the session, which sends, reads and keeps it alive without waiting. A lost Wi-Fi
-link ends the session.
+waiting to go. Then it services the session, which sends, reads and keeps it alive without waiting, and hands each
+message from the commands topic to `on_message`. A lost Wi-Fi link ends the session.
 """
 
 import time
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
     from miasma.http_client import HttpResponse
     from miasma.log_relay import LogRelay
+    from miasma.mqtt import InboundMessage
     from miasma.mqtt_link import MqttLink
     from miasma.remote_config import RemoteConfig
 
@@ -53,6 +54,8 @@ if TYPE_CHECKING:
 OPERATION_TIMEOUT_MS = const(60_000)
 LOG_LINES_PER_TICK = const(20)
 LOG_HIGH_WATER_BYTES = const(4_096)
+# The longest `prepare_for_restart()` waits for the waiting lines to leave.
+RESTART_FLUSH_MS = const(500)
 
 CONFIG_CHECK = "config check"
 
@@ -94,6 +97,7 @@ class NetworkService:
         mqtt: "MqttLink | None" = None,
         telemetry: "Callable[[], bytes] | None" = None,
         log_relay: "LogRelay | None" = None,
+        on_message: "Callable[[InboundMessage], object] | None" = None,
     ):
         self.wifi = wifi
         self.clock_ready = clock_ready
@@ -104,6 +108,7 @@ class NetworkService:
         self.mqtt = mqtt
         self.telemetry = telemetry
         self.log_relay = log_relay
+        self.on_message = on_message
         self.telemetry_sent = 0
         self.telemetry_skipped = 0
         self.log_lines_sent = 0
@@ -193,16 +198,40 @@ class NetworkService:
                 self.telemetry_sent += 1
             else:
                 self.telemetry_skipped += 1
-        relay = self.log_relay
         session = link.session
-        if relay is not None and session is not None and session.pending_bytes < LOG_HIGH_WATER_BYTES:
-            lines = relay.take(LOG_LINES_PER_TICK)
-            for index, line in enumerate(lines):
-                if not link.publish(settings.logs_topic, line.encode()):
-                    relay.give_back(lines[index:])
-                    break
-                self.log_lines_sent += 1
-        link.service()
+        if session is not None and session.pending_bytes < LOG_HIGH_WATER_BYTES:
+            self._publish_logs(LOG_LINES_PER_TICK)
+        for message in link.service():
+            if self.on_message is not None:
+                self.on_message(message)
+
+    def _publish_logs(self, count: int):
+        link = self.mqtt
+        relay = self.log_relay
+        if link is None or relay is None or link.settings is None:
+            return
+        lines = relay.take(count)
+        for index, line in enumerate(lines):
+            if not link.publish(link.settings.logs_topic, line.encode()):
+                relay.give_back(lines[index:])
+                return
+            self.log_lines_sent += 1
+
+    def prepare_for_restart(self):
+        """Before a restart, publish the lines that the log relay holds, wait up to RESTART_FLUSH_MS for them to
+        leave, and end the MQTT session with a DISCONNECT. Does nothing without a session."""
+        link = self.mqtt
+        if link is None or link.session is None:
+            return
+        relay = self.log_relay
+        self._publish_logs(0 if relay is None else relay.waiting + 1)
+        deadline_ms = time.ticks_add(time.ticks_ms(), RESTART_FLUSH_MS)
+        while link.session is not None and link.session.pending_bytes:
+            link.service()
+            if time.ticks_diff(time.ticks_ms(), deadline_ms) >= 0:
+                break
+            time.sleep_ms(10)
+        link.drop("Miasma is restarting", reconnect_delay_ms=0)
 
     def _start(self, operation: _Operation):
         self._operation = operation

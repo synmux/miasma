@@ -12,14 +12,18 @@ from miasma.mqtt import (
     OUTGOING_LIMIT_BYTES,
     PING_TIMEOUT_MS,
     STALL_TIMEOUT_MS,
+    SUBACK_TIMEOUT_MS,
+    InboundMessage,
     MqttError,
     MqttSession,
     PacketReader,
     connect_packet,
     disconnect_packet,
     encode_remaining_length,
+    parse_publish,
     pingreq_packet,
     publish_packet,
+    subscribe_packet,
 )
 
 ACCEPTED = b"\x20\x02\x00\x00"
@@ -238,3 +242,73 @@ def test_close_says_goodbye_and_closes_the_connection():
     assert connection.closed
     assert not session.is_open
     session.close()
+
+
+COMMANDS = "syn.horse/miasma/in/commands"
+
+
+def suback(packet_id: int, code: int = 0) -> bytes:
+    return bytes((0x90, 3)) + packet_id.to_bytes(2, "big") + bytes((code,))
+
+
+def test_subscribe_asks_for_one_topic_at_qos_0():
+    assert subscribe_packet(1, "a/b") == b"\x82\x08\x00\x01\x00\x03a/b\x00"
+
+
+def test_an_incoming_publish_carries_its_topic_payload_and_flags():
+    message = parse_publish(0x31, b"\x00\x03a/b" + b'{"action": "restart"}')
+    assert message.topic == "a/b"
+    assert message.payload == b'{"action": "restart"}'
+    assert message.retained is True
+    assert message.qos == 0
+    at_least_once = parse_publish(0x32, b"\x00\x03a/b\x00\x07hi")
+    assert at_least_once.qos == 1
+    assert at_least_once.packet_id == 7
+    assert at_least_once.payload == b"hi"
+    assert at_least_once.retained is False
+    expect_error(MqttError, lambda: parse_publish(0x30, b"\x00\x09a/b"))
+
+
+def test_establishing_subscribes_and_waits_for_suback():
+    connection = FakeConnection([ACCEPTED, None, suback(1)], closes_after=False)
+    session = session_over(connection)
+    run_steps(session.establish_steps([COMMANDS]), limit=20)
+    assert bytes(connection.sent) == connect_packet("miasma-test", KEEPALIVE_S) + subscribe_packet(1, COMMANDS)
+
+
+def test_a_refused_subscription_ends_the_session():
+    connection = FakeConnection([ACCEPTED, suback(1, 0x80)], closes_after=False)
+    error = expect_error(MqttError, lambda: run_steps(session_over(connection).establish_steps([COMMANDS]), limit=20))
+    assert COMMANDS in str(error), str(error)
+
+
+def test_a_suback_that_never_comes_times_out():
+    connection = FakeConnection([ACCEPTED], closes_after=False)
+    steps = session_over(connection).establish_steps([COMMANDS])
+    for _ in range(3):
+        next(steps)
+    advance(SUBACK_TIMEOUT_MS)
+    error = expect_error(MqttError, lambda: next(steps))
+    assert "SUBACK" in str(error), str(error)
+
+
+def test_a_message_that_arrives_before_the_suback_is_kept_for_the_first_service():
+    early = publish_packet(COMMANDS, b'{"action": "restart"}', retain=True)
+    connection = FakeConnection([ACCEPTED, early + suback(1)], closes_after=False)
+    session = session_over(connection)
+    run_steps(session.establish_steps([COMMANDS]), limit=20)
+    messages = session.service()
+    assert len(messages) == 1
+    assert messages[0].retained is True
+    assert messages[0].topic == COMMANDS
+
+
+def test_service_returns_incoming_messages_and_acknowledges_qos_1():
+    session, connection = established()
+    qos_1 = bytes((0x32,)) + encode_remaining_length(2 + len(COMMANDS) + 2 + 2) + len(COMMANDS).to_bytes(2, "big")
+    qos_1 += COMMANDS.encode() + b"\x00\x09" + b"{}"
+    connection.arrive(publish_packet(COMMANDS, b'{"action":"restart"}') + qos_1)
+    messages = session.service()
+    assert [message.payload for message in messages] == [b'{"action":"restart"}', b"{}"]
+    assert all(isinstance(message, InboundMessage) for message in messages)
+    assert bytes(connection.sent).endswith(b"\x40\x02\x00\x09"), bytes(connection.sent)

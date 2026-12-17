@@ -7,7 +7,7 @@ from sample_config import PUBLISHED
 
 from miasma.connection import NetworkError
 from miasma.log_relay import LogRelay
-from miasma.mqtt import publish_packet
+from miasma.mqtt import disconnect_packet, publish_packet
 from miasma.mqtt_link import MqttLink
 from miasma.network_service import LOG_LINES_PER_TICK, OPERATION_TIMEOUT_MS, NetworkService
 from miasma.remote_config import CHECK_INTERVAL_MS, CONFIG_URL, RETRY_DELAYS_MS, ConfigPoller
@@ -164,7 +164,8 @@ def test_the_status_text_names_the_link_and_the_config():
     assert CONFIG_URL not in status
 
 
-ACCEPTED = b"\x20\x02\x00\x00"
+# CONNACK accepting the session, then SUBACK granting the subscription to the commands topic at QoS 0.
+ACCEPTED = b"\x20\x02\x00\x00" + b"\x90\x03\x00\x01\x00"
 CA_PEM = b"-----BEGIN CERTIFICATE-----\nbW9zcXVpdHRv\n-----END CERTIFICATE-----\n"
 TELEMETRY_TOPIC = "syn.horse/miasma/out/telemetry"
 LOGS_TOPIC = "syn.horse/miasma/out/logs"
@@ -288,3 +289,36 @@ def test_the_status_text_names_the_slowest_tick_since_the_last_one():
     assert "slowest tick 250 ms" in service.status_text(), service.status_text()
     tick_times(service, 3)
     assert "slowest tick 0 ms" in service.status_text(), service.status_text()
+
+
+COMMANDS_TOPIC = "syn.horse/miasma/in/commands"
+
+
+def test_messages_on_the_commands_topic_go_to_the_handler():
+    service, connection, _, _ = mqtt_service()
+    received = []
+    service.on_message = received.append
+    tick_times(service, 30)
+    connection.arrive(publish_packet(COMMANDS_TOPIC, b'{"action": "restart"}'))
+    tick_times(service, 2)
+    assert [(message.topic, message.payload, message.retained) for message in received] == [
+        (COMMANDS_TOPIC, b'{"action": "restart"}', False)
+    ]
+
+
+def test_before_a_restart_the_waiting_lines_go_out_and_the_session_ends_cleanly():
+    service, connection, relay, _ = mqtt_service()
+    tick_times(service, 30)
+    relay.add("commands: restart")
+    service.prepare_for_restart()
+    sent = bytes(connection.sent)
+    assert b"commands: restart" in sent
+    assert sent.endswith(disconnect_packet())
+    assert connection.closed
+    assert service.mqtt is not None and service.mqtt.session is None
+
+
+def test_preparing_for_a_restart_without_a_session_does_nothing():
+    service, connection, _, _ = mqtt_service()
+    service.prepare_for_restart()
+    assert bytes(connection.sent) == b""
