@@ -6,7 +6,7 @@ it as each quarter hour closes, polls the touch panel, acts on each gesture, and
 of the page whose view changed. `after_run()` logs each row's announcement, and redraws a changed row while the
 engineering screen is open.
 
-A whole page took 124 ms to 195 ms to work out, draw and send on the development Presto on 2026-12-16, and a tile
+A whole page took 124 ms to 209 ms to work out, draw and send on the development Presto on 2026-12-17, and a tile
 about 9 ms and 3 ms. One call of `idle()` delays a row that falls due during it, so its slowest path, a page turn,
 stays inside `readout_probes.RUN_BUDGET_MS` with room for a garbage collection.
 
