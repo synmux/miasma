@@ -15,7 +15,8 @@ from presto import Presto
 
 from miasma import VERSION
 from miasma.bus import open_guarded_qwst_bus
-from miasma.console import log
+from miasma.card_log import CardLog
+from miasma.console import add_line_sink, log
 from miasma.history import HistoryStore
 from miasma.live_readout import LiveReadout, run_live_readout
 from miasma.monitor import Monitor
@@ -45,8 +46,14 @@ def run(duration_ms: "int | None" = None):
     timed run under `just run`."""
     # The cause is logged as the number that MicroPython gives. "Over-the-air updates" in README.md says how little
     # the rp2 port tells apart, so read it beside the boot count and the gaps in the log, never alone.
+    # The card log keeps every console line from here on, and writes them to the card once it has mounted and the
+    # DS3231 has set the clock. Without a card it drops them.
+    card_log = CardLog()
+    add_line_sink(card_log.add)
     log(f"starting Miasma {VERSION}, reset cause {machine.reset_cause()}")
     card_mounted = mount_sd_card()
+    if not card_mounted:
+        card_log.enabled = False
     # The display's second core runs code from the flash, so a write to the flash from here on would hang the Presto,
     # as `miasma.storage` explains. The guard turns such a write into an error.
     forbid_flash_writes()
@@ -63,7 +70,7 @@ def run(duration_ms: "int | None" = None):
     multiplexer = Multiplexer(i2c, guard=guard)
     show_sensor_check(presto, sensor_checks(i2c, multiplexer))
 
-    monitor = Monitor(HistoryStore(enabled=card_mounted))
+    monitor = Monitor(HistoryStore(enabled=card_mounted), card_log=card_log)
     if not card_mounted:
         log("history: kept in RAM only, because no microSD card is mounted")
     rows = live_readout_rows(i2c, multiplexer, conditions=monitor.conditions, on_clock_set=monitor.clock_restored)

@@ -54,6 +54,10 @@ INTERFERENCE_DISTURBERS = const(30)
 INTERFERENCE_WINDOW_MS = const(600_000)
 # A strike stays on Home's notice this long.
 LIGHTNING_NOTICE_MS = const(900_000)
+# Home's notice takes the light tile's place for the first NOTICE_SHOW_S seconds of every NOTICE_PERIOD_S, so the light
+# tile can still be read the rest of the time. syn asked for 5 s in every 60 s on 2026-12-17.
+NOTICE_SHOW_S = const(5)
+NOTICE_PERIOD_S = const(60)
 
 # Charts keep a fixed scale per quantity, so the same height always means the same reading. Pressure varies too little
 # for one scale to suit every day, so its chart keeps a fixed span of PRESSURE_SPAN_HPA, placed on a 5 hPa grid to hold
@@ -125,10 +129,13 @@ class LightTileView(View):
 
 
 class NoticeView(View):
-    def __init__(self, text: str, warn: bool, icon: str):
+    """A notice: its text, whether it warns, its icon, and, for Home's tile-sized notice, a short label."""
+
+    def __init__(self, text: str, warn: bool, icon: str, label: "str | None" = None):
         self.text = text
         self.warn = warn
         self.icon = icon
+        self.label = label
 
 
 class HistoryView(View):
@@ -228,19 +235,22 @@ def light_tile(conditions: "Conditions") -> LightTileView:
     return LightTileView("unmeasured")
 
 
-def home_notice(conditions: "Conditions") -> "NoticeView | None":
-    """The one notice Home shows in place of its bottom row, if any: interference first, then a recent strike."""
+def home_notice(conditions: "Conditions", now_s: int) -> "NoticeView | None":
+    """The notice that Home shows in place of the light tile, if any, during the first NOTICE_SHOW_S seconds of each
+    minute: interference first, then a recent strike. Its label and its line fit the tile."""
+    if now_s % NOTICE_PERIOD_S >= NOTICE_SHOW_S:
+        return None
     if conditions.disturbers_within(INTERFERENCE_WINDOW_MS) >= INTERFERENCE_DISTURBERS:
-        return NoticeView("Lots of interference. Move the sensor box away from the Presto.", True, "cat-alert")
+        return NoticeView("Move the sensors away", True, "cat-alert", "Interference")
     strike = conditions.latest_strike()
     strike_age_ms = conditions.latest_strike_age_ms()
     if strike is None or strike_age_ms is None or strike_age_ms > LIGHTNING_NOTICE_MS:
         return None
     if strike.storm_overhead or strike.distance_km == 0:
-        return NoticeView("Lightning overhead.", False, "lightning")
+        return NoticeView("Overhead", False, "lightning", "Lightning")
     if strike.distance_km is None:
-        return NoticeView("Lightning detected, too far to place.", False, "lightning")
-    return NoticeView(f"Lightning {strike.distance_km} km away.", False, "lightning")
+        return NoticeView("Too far to place", False, "lightning", "Lightning")
+    return NoticeView(f"{strike.distance_km} km away", False, "lightning", "Lightning")
 
 
 def _round_down(value: float, step: float) -> float:

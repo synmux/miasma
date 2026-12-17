@@ -21,10 +21,12 @@ from micropython import const
 
 from miasma.console import log
 from miasma.engineering_screen import EngineeringScreen
+from miasma.layout import NOTICE
 from miasma.navigation import PAGE_NAMES, Navigator, target_at
-from miasma.pages import NOTICE_KIND, draw_region, page_regions, region_for_target, structure
+from miasma.pages import draw_region, page_regions, region_for_target, structure
 from miasma.theme import MOCHA, Pens
 from miasma.touch_gestures import PRESS, TouchGestures
+from miasma.views import NoticeView
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -151,7 +153,8 @@ class Ui:
         return False, 0, 0, panel_read
 
     def _notice_shown(self) -> bool:
-        return any(region.kind == NOTICE_KIND for region in self.regions)
+        """Whether a notice stands in Home's light tile, so that a tap there lands on nothing."""
+        return any(region.rect == NOTICE and isinstance(region.view, NoticeView) for region in self.regions)
 
     def _handle(self, event: "TouchEvent", now_ms):
         kind = event.kind

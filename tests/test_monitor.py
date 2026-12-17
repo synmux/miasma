@@ -113,3 +113,28 @@ def test_without_the_clock_nothing_is_saved():
     fake_clock.advance(QUARTER_S * 1000)
     assert monitor.tick() is False
     assert not store_in(folder).load(History(), CLOCK_EPOCH_S)
+
+
+class RecordingCardLog:
+    def __init__(self):
+        self.clock_set = False
+        self.flush_checks = 0
+
+    def flush_if_due(self) -> bool:
+        self.flush_checks += 1
+        return False
+
+
+def test_the_card_log_learns_the_clock_and_flushes_on_each_tick():
+    card_log = RecordingCardLog()
+    monitor = Monitor(
+        store_in(scratch_files.empty_scratch_folder("miasma-monitor-tests"), enabled=False),
+        wall_clock=FakeWallClock(CLOCK_EPOCH_S),
+        report=Messages(),
+        card_log=card_log,  # pyright: ignore[reportArgumentType] - a stand-in with the same two members
+    )
+    monitor.tick()
+    assert card_log.flush_checks == 1
+    assert not card_log.clock_set
+    monitor.clock_restored()
+    assert card_log.clock_set

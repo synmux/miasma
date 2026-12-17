@@ -11,6 +11,8 @@ from miasma.views import (
     INTERFERENCE_DISTURBERS,
     INTERFERENCE_WINDOW_MS,
     LIGHTNING_NOTICE_MS,
+    NOTICE_PERIOD_S,
+    NOTICE_SHOW_S,
     chart_scale,
     history_view,
     home_header,
@@ -135,34 +137,52 @@ def test_the_light_tile_names_its_state():
     assert light_tile(conditions).state == "unmeasured"
 
 
-def test_interference_raises_a_warning_notice():
+# The first second of a minute, when a notice shows, and the middle of one, when it does not.
+NOTICE_SHOWN_S = epoch_from_civil(2026, 12, 16, 14, 33, 1)
+NOTICE_HIDDEN_S = epoch_from_civil(2026, 12, 16, 14, 33, 30)
+
+
+def test_interference_raises_a_short_warning():
     conditions = Conditions()
-    assert home_notice(conditions) is None
+    assert home_notice(conditions, NOTICE_SHOWN_S) is None
     disturber = as3935.As3935Event(as3935.INTERRUPT_DISTURBER)
     for _ in range(INTERFERENCE_DISTURBERS):
         conditions.note_as3935_event(disturber)
-    notice = home_notice(conditions)
+    notice = home_notice(conditions, NOTICE_SHOWN_S)
     assert notice is not None and notice.warn
-    assert "Move the sensor box" in notice.text
+    assert notice.label == "Interference"
+    assert notice.text == "Move the sensors away"
     fake_clock.advance(INTERFERENCE_WINDOW_MS + 1)
-    assert home_notice(conditions) is None
+    assert home_notice(conditions, NOTICE_SHOWN_S) is None
+
+
+def test_a_notice_shows_for_the_first_seconds_of_each_minute_only():
+    conditions = Conditions()
+    for _ in range(INTERFERENCE_DISTURBERS):
+        conditions.note_as3935_event(as3935.As3935Event(as3935.INTERRUPT_DISTURBER))
+    minute_start_s = NOTICE_SHOWN_S - 1
+    assert home_notice(conditions, minute_start_s) is not None
+    assert home_notice(conditions, minute_start_s + NOTICE_SHOW_S - 1) is not None
+    assert home_notice(conditions, minute_start_s + NOTICE_SHOW_S) is None
+    assert home_notice(conditions, NOTICE_HIDDEN_S) is None
+    assert home_notice(conditions, minute_start_s + NOTICE_PERIOD_S) is not None
 
 
 def test_a_recent_strike_raises_news_with_its_distance():
     conditions = Conditions()
     conditions.note_as3935_event(as3935.As3935Event(as3935.INTERRUPT_LIGHTNING, 0x0C, False, 1234))
-    notice = home_notice(conditions)
+    notice = home_notice(conditions, NOTICE_SHOWN_S)
     assert notice is not None and not notice.warn
-    assert notice.text == "Lightning 12 km away."
+    assert (notice.label, notice.text) == ("Lightning", "12 km away")
     fake_clock.advance(LIGHTNING_NOTICE_MS + 1)
-    assert home_notice(conditions) is None
+    assert home_notice(conditions, NOTICE_SHOWN_S) is None
 
 
 def test_an_overhead_strike_says_so():
     conditions = Conditions()
     conditions.note_as3935_event(as3935.As3935Event(as3935.INTERRUPT_LIGHTNING, 0x01, True, 1234))
-    notice = home_notice(conditions)
-    assert notice is not None and notice.text == "Lightning overhead."
+    notice = home_notice(conditions, NOTICE_SHOWN_S)
+    assert notice is not None and notice.text == "Overhead"
 
 
 def test_pressure_charts_keep_a_fixed_span_that_holds_the_window():

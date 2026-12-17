@@ -9,7 +9,7 @@ from fake_canvas import FakePresto
 
 from miasma.conditions import Conditions
 from miasma.history import HistoryStore
-from miasma.layout import CARD, HEADER_HEIGHT, home_tile_rect
+from miasma.layout import CARD, HEADER_HEIGHT, home_light_tile_rect, home_tile_rect
 from miasma.live_readout import IDLE_HOOK_INTERVAL_MS, LiveReadout, ReadoutRow
 from miasma.local_time import epoch_from_civil
 from miasma.monitor import Monitor
@@ -265,3 +265,22 @@ def test_header_taps_every_half_second_open_the_engineering_screen():
         screen.presto.lift()
         screen.wait(400)
     assert screen.ui.navigator.engineering
+
+
+def test_the_notice_comes_and_goes_in_the_light_tile_without_a_full_redraw():
+    screen = Screen()
+    for _ in range(40):
+        screen.monitor.conditions.note_as3935_event(as3935.As3935Event(as3935.INTERRUPT_DISTURBER))
+    wall_clock = screen.monitor.wall_clock
+    assert isinstance(wall_clock, WallClock)
+    wall_clock.epoch_s = CLOCK_EPOCH_S + 30
+    screen.wait(1_100)
+    updates_before = screen.presto.updates
+    partial_count = len(screen.presto.partial_updates)
+    wall_clock.epoch_s = CLOCK_EPOCH_S + 60
+    screen.wait(1_100)
+    assert "Interference" in screen.presto.display.texts
+    wall_clock.epoch_s = CLOCK_EPOCH_S + 70
+    screen.wait(1_100)
+    assert screen.presto.updates == updates_before
+    assert screen.presto.partial_updates[partial_count:].count(home_light_tile_rect()) == 2

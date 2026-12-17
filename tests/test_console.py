@@ -4,7 +4,7 @@ import time
 
 from fake_clock import advance
 
-from miasma.console import CONSOLE_DRAIN_MS, drain, log, running_ms, stamp
+from miasma.console import CONSOLE_DRAIN_MS, add_line_sink, drain, log, remove_line_sink, running_ms, stamp
 
 
 def milliseconds_in(stamped: str) -> int:
@@ -62,3 +62,16 @@ def test_drain_waits_with_sleep_ms_so_that_the_usb_task_can_send_the_console():
     assert waits_ms == [CONSOLE_DRAIN_MS], waits_ms
     assert waited_ms == CONSOLE_DRAIN_MS
     assert CONSOLE_DRAIN_MS >= 2, "sleep_ms(1) can return at once on the Presto"
+
+
+def test_a_line_sink_gets_every_stamped_line_until_removed():
+    received = []
+    written = []
+    add_line_sink(received.append)
+    try:
+        log("to the sink", written.append)
+    finally:
+        remove_line_sink(received.append)
+    log("after removal", written.append)
+    assert received == written[:1]
+    assert received[0].endswith("to the sink")

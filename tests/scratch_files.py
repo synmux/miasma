@@ -15,8 +15,20 @@ def empty_scratch_folder(folder_name: str) -> str:
         os.mkdir(folder)
         return folder
     for entry_name in entry_names:
-        os.remove(folder + "/" + entry_name)
+        _remove_tree(folder + "/" + entry_name)
     return folder
+
+
+def _remove_tree(path: str):
+    """Remove a file, or a folder and everything in it, so that one failed test's leftovers cannot fail the next."""
+    try:
+        entry_names = os.listdir(path)
+    except OSError:
+        os.remove(path)
+        return
+    for entry_name in entry_names:
+        _remove_tree(path + "/" + entry_name)
+    os.rmdir(path)
 
 
 def write_text(path: str, text: str):

@@ -45,9 +45,28 @@ def stamp(message: str) -> str:
     return f"Miasma [{now_ms // 1000:7d}.{now_ms % 1000:03d}] {message}"
 
 
+_line_sinks = []
+
+
+def add_line_sink(sink: "Callable[[str], object]"):
+    """Pass every stamped line from now on to `sink` as well, as the microSD card's log needs. A sink must be quick and
+    must not call `log()`."""
+    _line_sinks.append(sink)
+
+
+def remove_line_sink(sink: "Callable[[str], object]"):
+    """Stop passing lines to `sink`."""
+    if sink in _line_sinks:
+        _line_sinks.remove(sink)
+
+
 def log(message: str, write: "Callable[[str], object]" = print):
-    """Write `message` to the serial console, stamped. `write` defaults to `print`."""
-    write(stamp(message))
+    """Write `message` to the serial console, stamped, and pass the stamped line to every line sink. `write` defaults
+    to `print`."""
+    stamped = stamp(message)
+    write(stamped)
+    for sink in _line_sinks:
+        sink(stamped)
 
 
 def drain():

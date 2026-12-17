@@ -521,6 +521,32 @@ def draw_notice(
     display.set_font(FONT)
 
 
+def draw_tile_notice(
+    display: "PicoGraphics",
+    pens: "Pens",
+    rect: "tuple[int, int, int, int]",
+    label: str,
+    text: str,
+    warn: bool,
+    icon: str,
+    icon_pen: "int | None" = None,
+):
+    """A notice the size of a tile: an icon and a short label along the top, as on a reading's tile, and one short line
+    of `prose` below. On `warn-wash` for a warning, or `surface-tile` for news. The line wraps to the tile's width."""
+    x, y, width, height = rect
+    display.set_pen(pens.warn_wash if warn else pens.surface_tile)
+    rounded_rectangle(display, x, y, width, height, RADIUS_MD)
+    icon_width, icon_height = icon_size(icon, 2)
+    display.set_pen(pens.warn_ink if warn else (pens.ink_muted if icon_pen is None else icon_pen))
+    draw_icon(display, icon, x + TILE_PADDING, y + TILE_PADDING + (ICON_SIZE - icon_height) // 2, 2)
+    display.set_pen(pens.ink)
+    label_x = x + TILE_PADDING + icon_width + 8
+    display.text(label, label_x, y + TILE_PADDING + 13 - 7, NO_WRAP_WIDTH, BODY_SCALE)
+    display.set_font(PROSE_FONT)
+    display.text(text, x + TILE_PADDING, y + TILE_PADDING + ICON_SIZE + 10, width - 2 * TILE_PADDING, PROSE_SCALE)
+    display.set_font(FONT)
+
+
 STATUS_PENS = {
     "ok": ("ok", "on_ok"),
     "fail": ("fail", "on_fail"),

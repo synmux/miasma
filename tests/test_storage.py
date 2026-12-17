@@ -15,8 +15,10 @@ from miasma.storage import (
     TEMPORARY_SUFFIX,
     FlashWriteForbiddenError,
     allow_flash_writes,
+    append_file_text,
     flash_writes_forbidden,
     forbid_flash_writes,
+    make_directory,
     mount_sd_card,
     on_sd_card,
     read_saved_text,
@@ -135,3 +137,20 @@ def test_without_a_card_or_its_driver_mounting_reports_and_returns_false():
     assert mount_sd_card(messages.append) is False
     assert len(messages) == 1
     assert "microSD" in messages[0]
+
+
+def test_append_and_make_directory_refuse_the_flash_while_writes_are_forbidden():
+    folder = empty_scratch_folder(SCRATCH_FOLDER_NAME)
+    forbid_flash_writes()
+    try:
+        expect_error(FlashWriteForbiddenError, lambda: append_file_text(folder + "/log.txt", "line\n"))
+        expect_error(FlashWriteForbiddenError, lambda: make_directory(folder + "/logs"))
+    finally:
+        allow_flash_writes()
+    make_directory(folder + "/logs")
+    make_directory(folder + "/logs")
+    append_file_text(folder + "/logs/log.txt", "one\n")
+    append_file_text(folder + "/logs/log.txt", "two\n")
+    assert read_text(folder + "/logs/log.txt") == "one\ntwo\n"
+    os.remove(folder + "/logs/log.txt")
+    os.rmdir(folder + "/logs")

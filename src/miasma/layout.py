@@ -32,8 +32,13 @@ HOME_TILES = (
     ("particles", 1, 1),
 )
 HOME_LIGHT_TILE = (1, 2)
-# A notice takes Home's bottom row, in place of the humidity and light tiles.
-NOTICE = (MARGIN, TILES_TOP + 2 * (TILE_HEIGHT + TILE_GUTTER), CONTENT_WIDTH, TILE_HEIGHT)
+# A notice takes the light tile's place on Home, for a few seconds a minute, as `miasma.views.home_notice()` says.
+NOTICE = (
+    MARGIN + HOME_LIGHT_TILE[0] * (TILE_WIDTH + TILE_GUTTER),
+    TILES_TOP + HOME_LIGHT_TILE[1] * (TILE_HEIGHT + TILE_GUTTER),
+    TILE_WIDTH,
+    TILE_HEIGHT,
+)
 
 VERDICT_TILE_HEIGHT = const(141)
 # The readings that feed the verdict, in the order of the Verdicts page's tiles, two by two.

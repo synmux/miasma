@@ -23,6 +23,7 @@ from miasma.components import (
     draw_screen_header,
     draw_segmented_control,
     draw_spectrum_chart,
+    draw_tile_notice,
     draw_verdict_card,
     draw_verdict_tile,
     pen_named,
@@ -155,18 +156,17 @@ def page_regions(page: int, navigator: "Navigator", monitor: "Monitor") -> "list
         regions = [Region(HEADER, HEADER_RECT, PageHeaderView(header.title, header.aside, None, HOME))]
         verdicts = reading_verdicts(conditions, history, now_s, monitor.clock_set, monitor.verdict_memory)
         regions.append(Region(CARD_KIND, CARD, card_view(verdicts), targets=((OPENS_PAGE, VERDICTS),)))
-        notice = home_notice(conditions)
+        notice = home_notice(conditions, now_s)
         for quantity, column, row in HOME_TILES:
-            if notice is not None and row == 2:
-                continue
             view = metric_tile(quantity, conditions, history, now_s)
             regions.append(Region(TILE, home_tile_rect(column, row), view, targets=((OPENS_HISTORY, quantity),)))
+        # The notice and the light tile share one region, so the notice comes and goes by redrawing that tile alone.
         if notice is None:
             regions.append(
                 Region(LIGHT_TILE, home_light_tile_rect(), light_tile(conditions), targets=((OPENS_PAGE, LIGHT),))
             )
         else:
-            regions.append(Region(NOTICE_KIND, NOTICE, notice))
+            regions.append(Region(LIGHT_TILE, NOTICE, notice))
         return regions
     if page == VERDICTS:
         regions = [Region(HEADER, HEADER_RECT, PageHeaderView("Verdicts", "worst decides", None, VERDICTS))]
@@ -258,6 +258,9 @@ def draw_region(
             view.settling,
             pressed,
         )
+    elif kind == LIGHT_TILE and isinstance(view, NoticeView):
+        icon_pen = pens.series_lightning if view.icon == "lightning" else None
+        draw_tile_notice(display, pens, rect, view.label or "", view.text, view.warn, view.icon, icon_pen)
     elif kind == LIGHT_TILE and isinstance(view, LightTileView):
         draw_light_tile(display, pens, rect, view.state, view.kelvin, view.word, pressed=pressed)
     elif kind == VERDICT_TILE and isinstance(view, ReadingVerdict):

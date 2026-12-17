@@ -83,12 +83,14 @@ def test_the_light_tile_on_home_opens_light():
     assert driver.page() == LIGHT
 
 
-def test_with_a_notice_the_bottom_row_is_no_longer_a_tile():
+def test_with_a_notice_only_the_light_tile_gives_way():
     driver = Driver()
-    driver.tap(centre(home_tile_rect(0, 2)), notice_shown=True)
-    assert driver.page() == HOME
     driver.tap(centre(home_light_tile_rect()), notice_shown=True)
     assert driver.page() == VERDICTS
+    driver.navigator.page = HOME
+    driver.tap(centre(home_tile_rect(0, 2)), notice_shown=True)
+    assert driver.page() == HISTORY
+    assert driver.navigator.history_quantity == "humidity"
 
 
 def test_a_left_swipe_moves_to_the_next_page_and_stops_at_the_last():

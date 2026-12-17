@@ -132,6 +132,26 @@ def replace_file_text(path: str, text: str) -> None:
     os.rename(temporary_path, path)
 
 
+def append_file_text(path: str, text: str) -> None:
+    """Add `text` to the end of `path`, creating the file if needed. Raises FlashWriteForbiddenError for a path off the
+    microSD card once `forbid_flash_writes()` has run, and OSError if the file system fails."""
+    if _flash_writes_forbidden and not on_sd_card(path):
+        raise FlashWriteForbiddenError(f"refusing to write {path} to the flash while the display runs")
+    with open(path, "a") as appended_file:
+        appended_file.write(text)
+
+
+def make_directory(path: str) -> None:
+    """Create the folder `path` unless it exists. Raises FlashWriteForbiddenError off the card once flash writes are
+    forbidden, and OSError if the file system fails."""
+    if _flash_writes_forbidden and not on_sd_card(path):
+        raise FlashWriteForbiddenError(f"refusing to make {path} on the flash while the display runs")
+    try:
+        os.stat(path)
+    except OSError:
+        os.mkdir(path)
+
+
 def read_saved_text(path: str) -> "str | None":
     """Return what `path` holds, without surrounding spaces or line endings, or None if the file does not exist.
 

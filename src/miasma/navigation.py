@@ -70,14 +70,12 @@ PICKS_RANGE = "range"
 
 
 def target_at(page: int, x: int, y: int, notice_shown: bool = False) -> "tuple[str, object] | None":
-    """What a tap at (x, y) lands on, on `page`, or None for blank space. With `notice_shown`, Home's bottom row is a
-    notice, not the humidity and light tiles."""
+    """What a tap at (x, y) lands on, on `page`, or None for blank space. With `notice_shown`, a notice stands in Home's
+    light tile, and a tap on it lands on nothing."""
     if page == HOME:
         if contains(CARD, x, y):
             return OPENS_PAGE, VERDICTS
         for quantity, column, row in HOME_TILES:
-            if notice_shown and row == 2:
-                continue
             if contains(home_tile_rect(column, row), x, y):
                 return OPENS_HISTORY, quantity
         if not notice_shown and contains(home_light_tile_rect(), x, y):

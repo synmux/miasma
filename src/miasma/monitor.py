@@ -19,18 +19,23 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
 
+    from miasma.card_log import CardLog
+
 
 class Monitor:
     """The conditions and their history. `wall_clock()` returns UTC seconds once the clock is set, and defaults to
-    `time.time()`. `report` gets the history's loads, saves and failures."""
+    `time.time()`. `report` gets the history's loads, saves and failures. `card_log`, when given, learns when the clock
+    is set, and `tick()` flushes it to the microSD card when it is due."""
 
     def __init__(
         self,
         store: "HistoryStore | None" = None,
         wall_clock: "Callable[[], int] | None" = None,
         report: "Callable[[str], object]" = log,
+        card_log: "CardLog | None" = None,
     ):
         self.store = HistoryStore() if store is None else store
+        self.card_log = card_log
         self.wall_clock = time.time if wall_clock is None else wall_clock
         self.report = report
         self.history = History()
@@ -57,6 +62,8 @@ class Monitor:
         if self.clock_set:
             return
         self.clock_set = True
+        if self.card_log is not None:
+            self.card_log.clock_set = True
         self.history.clear()
         now_s = self.now_s()
         try:
@@ -72,6 +79,8 @@ class Monitor:
         """Move the history on to now, and save it when a quarter hour has closed and the clock is set. Returns True
         when it saved."""
         self.history.advance(self.now_s())
+        if self.card_log is not None:
+            self.card_log.flush_if_due()
         if not self.history.take_quarter_closed() or not self.clock_set or not self.store.enabled:
             return False
         started_ms = time.ticks_ms()
