@@ -18,7 +18,7 @@ dev = [
   "mpremote~=1.29.0",
   "mpy-cross~=1.29.0",
   "numpy>=2.0",
-  "ruff>=0.14",
+  "ruff>=0.17.7",
 ]
 # MicroPython type stubs. Never installed into .venv: `just stubs` installs the locked
 # versions into ./typings, where pyright uses them as both stubPath and typeshedPath.
