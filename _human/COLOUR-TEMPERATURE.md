@@ -442,9 +442,12 @@ Ruff also formats Python inside Markdown, so the READMEs' recipes have to pass t
 Answers have been given.
 
 1. **Should the live readout show** which matrix loaded and any problems with the others? That is a change to `src/`.
-  - Answer: yes, but only on the engineering screen.
+
+- Answer: yes, but only on the engineering screen.
+
 2. **Is the proposed real-light target**, ±150 K and ±0.005 Duv, the right bar?
-  - Answer: I'm afraid I don't really understand this, you have permission to use your judgment. Ground it in a Web search with Exa or your native tools if that will help - and run it through the reasoning tools to be certain.
+
+- Answer: I'm afraid I don't really understand this, you have permission to use your judgment. Ground it in a Web search with Exa or your native tools if that will help - and run it through the reasoning tools to be certain.
 
 Answered on 2026-12-16:
 

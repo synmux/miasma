@@ -1,7 +1,7 @@
 # Prompt scratchpad
 
 > [!CAUTION]
-> These are _not_ instructions to a live Claude (or other AI model) session. It is a scratchpad for humans only. Ignore this file.
+> These are _not_ instructions to a live Claude (or other AI model) session. It is for humans only. Ignore this file.
 
 ## WiFi, HTTP, and MQTT
 
@@ -11,7 +11,7 @@ let's have a bit of code infrastructure for wifi comms, periodic http fetches of
 
 ### Periodic HTTP Fetch
 
-you don't need to make anything configurable yet, just set it up to connect to wifi and periodically fetch <https://syn.horse/miasma/config.yaml> and parse it.
+Set it up to connect to wifi and periodically (details to follow) fetch <https://syn.horse/miasma/config.yaml> and parse it.
 
 the file exists, and contains mqtt information for now - you can fetch it to have a look. STOP and push back if yaml is a particularly bad idea. I'm happy to put the config file in whichever format is most efficient.
 
