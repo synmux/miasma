@@ -1,4 +1,4 @@
-"""The file helpers that the boot count and the readings' history share.
+"""The file helpers that the boot count and the readings' history share, and the microSD card.
 
 Everything that Miasma keeps on the Presto's flash goes through `replace_file_text()`, which writes a temporary file and
 renames it over the real one. The Presto's flash holds littlefs, whose rename replaces the old file in one step, so a
@@ -7,13 +7,100 @@ power cut during a write leaves the old text or the new, never part of either.
 Under `just run`, `src/` is mounted at `/remote` and the working directory is `/remote`, where nothing may write,
 because every write there would land in the computer's `src/` folder. `running_from_flash()` tells the callers apart:
 code that persists anything asks it first, and skips the write when it answers False.
+
+Nothing may write to the flash once `presto.Presto()` has started the display. The Presto's display driver runs on the
+RP2350's second core, and after every frame it updates the ambient LEDs through code that runs from the flash, whatever
+the LEDs are set to. A write to the flash stops the flash for both cores. On 2026-12-17 the first history save to
+`/history.json`, 10 minutes after start-up, hung the Presto so hard that Ctrl-C, mpremote and a 1200-baud touch could
+not reach it, and only a power cycle brought it back. `count_boot()` writes before `Presto()` and is safe, and so are
+mpremote's writes, because mpremote resets MicroPython first, which stops the second core. `miasma.app.run()` calls
+`forbid_flash_writes()` before it builds the `Presto`, and from then on `replace_file_text()` refuses any path that is
+not on the microSD card, so a mistake raises an error instead of hanging the device.
+
+The microSD card sits on its own SPI bus, SPI0 on GPIO 34 to 36 with its chip select on GPIO 39, which never touches the
+flash. `mount_sd_card()` mounts it at SD_MOUNT_POINT, as Pimoroni's examples do, through the firmware's frozen `sdcard`
+driver.
 """
 
 import errno
 import os
 
+from micropython import const
+
+from miasma.console import log
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable
+
 FLASH_ROOT = "/"
 TEMPORARY_SUFFIX = ".new"
+
+SD_MOUNT_POINT = "/sd"
+SD_SPI_ID = const(0)
+SD_SCK_PIN = const(34)
+SD_MOSI_PIN = const(35)
+SD_MISO_PIN = const(36)
+SD_CHIP_SELECT_PIN = const(39)
+
+_flash_writes_forbidden = False
+
+
+class FlashWriteForbiddenError(RuntimeError):
+    """A write to the flash while the display runs, which would hang the Presto."""
+
+
+def forbid_flash_writes():
+    """Refuse every write that is not on the microSD card from now on. Call it before `presto.Presto()`."""
+    global _flash_writes_forbidden
+    _flash_writes_forbidden = True
+
+
+def allow_flash_writes():
+    """Allow writes to the flash again. Only the tests need this: nothing stops the display once it runs."""
+    global _flash_writes_forbidden
+    _flash_writes_forbidden = False
+
+
+def flash_writes_forbidden() -> bool:
+    return _flash_writes_forbidden
+
+
+def on_sd_card(path: str) -> bool:
+    """Whether `path` lies on the microSD card, under SD_MOUNT_POINT."""
+    return path.startswith(SD_MOUNT_POINT + "/")
+
+
+def mount_sd_card(report: "Callable[[str], object]" = log) -> bool:
+    """Mount the microSD card at SD_MOUNT_POINT and return True, or report why not and return False. A card that is
+    already mounted counts as mounted."""
+    try:
+        os.stat(SD_MOUNT_POINT + "/")
+    except OSError:
+        pass
+    else:
+        report(f"storage: microSD card already mounted at {SD_MOUNT_POINT}")
+        return True
+    try:
+        import sdcard
+        from machine import SPI, Pin
+
+        bus = SPI(
+            SD_SPI_ID,
+            sck=Pin(SD_SCK_PIN, Pin.OUT),
+            mosi=Pin(SD_MOSI_PIN, Pin.OUT),
+            miso=Pin(SD_MISO_PIN, Pin.OUT),
+        )
+        card = sdcard.SDCard(bus, Pin(SD_CHIP_SELECT_PIN))
+        os.mount(card, SD_MOUNT_POINT)
+    except ImportError as error:
+        report(f"storage: no microSD card, because the sdcard driver is missing: {error}")
+        return False
+    except (OSError, AttributeError, TypeError, ValueError) as error:
+        report(f"storage: no microSD card mounted at {SD_MOUNT_POINT}: {type(error).__name__}: {error}")
+        return False
+    report(f"storage: microSD card mounted at {SD_MOUNT_POINT}")
+    return True
 
 
 def running_from_flash(working_directory: "str | None" = None) -> bool:
@@ -31,8 +118,11 @@ def replace_file_text(path: str, text: str) -> None:
     """Put `text` in `path`, creating the file if needed, by writing `path` + TEMPORARY_SUFFIX and renaming it over
     `path`. On littlefs the rename takes one step, so a power cut leaves the old text or the new, never part of either.
 
-    Raises OSError if the file system fails.
+    Raises FlashWriteForbiddenError for a path off the microSD card once `forbid_flash_writes()` has run, and OSError
+    if the file system fails.
     """
+    if _flash_writes_forbidden and not on_sd_card(path):
+        raise FlashWriteForbiddenError(f"refusing to write {path} to the flash while the display runs")
     temporary_path = path + TEMPORARY_SUFFIX
     with open(temporary_path, "w") as temporary_file:
         temporary_file.write(text)

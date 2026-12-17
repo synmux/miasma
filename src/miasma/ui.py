@@ -1,0 +1,184 @@
+"""The screen after the sensor check: the four pages, the engineering screen, and the touches that move between them.
+
+`Ui` runs inside the live readout's loop. The loop calls `idle()` whenever no sensor row is due, at least every
+`live_readout.IDLE_HOOK_INTERVAL_MS`, and `after_run(row)` after every row's run. `idle()` moves the history on and saves
+it as each quarter hour closes, polls the touch panel, acts on each gesture, and once a second draws again any region
+of the page whose view changed. `after_run()` logs each row's announcement, and redraws a changed row while the
+engineering screen is open.
+
+A whole page takes about 120 ms to draw and 24 ms to send, measured on the development Presto on 2026-12-16, and a
+tile about 9 ms and 3 ms. One call of `idle()` delays a row that falls due during it, so its slowest path, a page
+turn, stays inside `readout_probes.RUN_BUDGET_MS` with room for a garbage collection.
+
+As UI code, this module has no logic tests. `miasma.navigation`, `miasma.touch_gestures`, `miasma.pages` and
+`miasma.views` hold its logic, and their tests cover it. Check the result on the device.
+"""
+
+import time
+
+from micropython import const
+
+from miasma.console import log
+from miasma.engineering_screen import EngineeringScreen
+from miasma.navigation import PAGE_NAMES, Navigator, target_at
+from miasma.pages import NOTICE_KIND, draw_region, page_regions, region_for_target, structure
+from miasma.theme import MOCHA, Pens
+from miasma.touch_gestures import PRESS, TouchGestures
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable
+
+    from presto import Presto
+
+    from miasma.live_readout import LiveReadout, ReadoutRow
+    from miasma.monitor import Monitor
+    from miasma.pages import Region
+    from miasma.touch_gestures import TouchEvent
+
+# How often the page on show checks its regions for changes.
+REFRESH_INTERVAL_MS = const(1000)
+
+
+class Ui:
+    """The screen on a Presto, run from the live readout's loop. `report` gets each row's announcements and each
+    change of page."""
+
+    def __init__(
+        self,
+        presto: "Presto",
+        readout: "LiveReadout",
+        monitor: "Monitor",
+        theme: str = MOCHA,
+        report: "Callable[[str], object]" = log,
+    ):
+        self.presto = presto
+        self.display = presto.display
+        self.width = presto.width
+        self.readout = readout
+        self.monitor = monitor
+        self.report = report
+        self.pens = Pens(self.display, theme)
+        started_ms = time.ticks_ms()
+        self.navigator = Navigator(started_ms)
+        self.gestures = TouchGestures()
+        self.engineering = EngineeringScreen(self.display, self.pens, self.width, readout.rows)
+        self.regions: "list[Region]" = []
+        self._pressed_target: "tuple[str, object] | None" = None
+        self._next_refresh_ms = started_ms
+
+    # The loop's hooks
+
+    def start(self):
+        """Draw the page on show in full."""
+        self._draw_everything()
+
+    def after_run(self, row: "ReadoutRow"):
+        announcement = row.take_announcement()
+        if announcement is not None:
+            self.report(f"live readout: {announcement}")
+        if not self.navigator.engineering or not row.needs_drawing:
+            return
+        row_index = self.readout.rows.index(row)
+        x, y, width, height = self.engineering.draw_row(row_index)
+        self._partial_update(x, y, width, height)
+
+    def idle(self):
+        now_ms = time.ticks_ms()
+        self.monitor.tick()
+        touched, x, y = self._poll_touch()
+        event = self.gestures.update(touched, x, y, now_ms)
+        if event is not None:
+            self._handle(event, now_ms)
+        if self.navigator.tick(now_ms):
+            self._page_changed()
+        if time.ticks_diff(now_ms, self._next_refresh_ms) >= 0:
+            self._next_refresh_ms = time.ticks_add(now_ms, REFRESH_INTERVAL_MS)
+            self.refresh()
+
+    # Drawing
+
+    def refresh(self):
+        """Draw again each region whose view changed, or the whole page if its layout changed. The engineering screen
+        redraws its rows after their runs instead."""
+        if self.navigator.engineering:
+            return
+        regions = page_regions(self.navigator.page, self.navigator, self.monitor)
+        if structure(regions) != structure(self.regions):
+            self._draw_page(regions)
+            return
+        for index, region in enumerate(regions):
+            if region.key == self.regions[index].key:
+                continue
+            draw_region(self.display, self.pens, region, self._pressed_target)
+            self.regions[index] = region
+            self._partial_update(*region.rect)
+
+    def _draw_everything(self):
+        if self.navigator.engineering:
+            self.engineering.draw_all()
+            self.presto.update()
+            self.regions = []
+            return
+        self._draw_page(page_regions(self.navigator.page, self.navigator, self.monitor))
+
+    def _draw_page(self, regions: "list[Region]"):
+        self.display.set_pen(self.pens.surface)
+        self.display.clear()
+        for region in regions:
+            draw_region(self.display, self.pens, region, self._pressed_target)
+        self.regions = regions
+        self.presto.update()
+
+    def _partial_update(self, x: int, y: int, width: int, height: int):
+        self.presto.partial_update(x, y, width, height)
+
+    # Touch
+
+    def _poll_touch(self) -> "tuple[bool, int, int]":
+        self.presto.touch_poll()
+        touch = self.presto.touch
+        if touch.state:
+            return True, touch.x, touch.y
+        if touch.state2:
+            return True, touch.x2, touch.y2
+        return False, 0, 0
+
+    def _notice_shown(self) -> bool:
+        return any(region.kind == NOTICE_KIND for region in self.regions)
+
+    def _handle(self, event: "TouchEvent", now_ms):
+        kind = event.kind
+        if kind == PRESS and not self.navigator.engineering:
+            self._press(target_at(self.navigator.page, event.x, event.y, self._notice_shown()))
+        was_engineering = self.navigator.engineering
+        changed = self.navigator.handle(event, now_ms, self._notice_shown())
+        if kind == PRESS:
+            return
+        if changed:
+            if self.navigator.engineering and not was_engineering:
+                self.report("screen: engineering")
+            self._page_changed()
+            return
+        self._press(None)
+
+    def _press(self, target: "tuple[str, object] | None"):
+        """Draw the region under `target` pressed, and the one pressed before as released."""
+        previous = self._pressed_target
+        if previous == target:
+            return
+        self._pressed_target = target
+        for changed_target in (previous, target):
+            if changed_target is None:
+                continue
+            region = region_for_target(self.regions, changed_target)
+            if region is not None:
+                draw_region(self.display, self.pens, region, self._pressed_target)
+                self._partial_update(*region.rect)
+
+    def _page_changed(self):
+        self._pressed_target = None
+        if not self.navigator.engineering:
+            self.report(f"screen: {PAGE_NAMES[self.navigator.page]}")
+        self._draw_everything()
+        self._next_refresh_ms = time.ticks_add(time.ticks_ms(), REFRESH_INTERVAL_MS)

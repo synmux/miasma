@@ -82,6 +82,8 @@ class Conditions:
         # {quantity: {source: (value, received_ms)}}, where received_ms is a `time.ticks_ms()` value.
         self._values: "dict[str, dict[str, tuple]]" = {quantity: {} for quantity in SOURCES}
         self._changes: "set[str]" = set()
+        # The `time.ticks_ms()` value of each quantity's first reading since start-up.
+        self._first_received_ms = {}
         self._particles_settled_at_ms = None
         self._light: "As7343Reading | None" = None
         self._light_received_ms = 0
@@ -97,6 +99,8 @@ class Conditions:
         best source and `record` is True."""
         now_ms = time.ticks_ms()
         self._values[quantity][source] = (value, now_ms)
+        if quantity not in self._first_received_ms:
+            self._first_received_ms[quantity] = now_ms
         self._changes.add(quantity)
         if record and self._record is not None and self._best_source(quantity, now_ms) == source:
             self._record(quantity, value)
@@ -171,6 +175,13 @@ class Conditions:
     def latest_value(self, quantity: str) -> "float | None":
         latest = self.latest(quantity)
         return None if latest is None else latest.value
+
+    def first_reading_age_ms(self, quantity: str) -> "int | None":
+        """How long ago the first reading of `quantity` since start-up arrived, or None before any has."""
+        first_ms = self._first_received_ms.get(quantity)
+        if first_ms is None:
+            return None
+        return time.ticks_diff(time.ticks_ms(), first_ms)
 
     def particles_settling_seconds(self) -> int:
         """Whole seconds, rounded up, until the PMSA003I's readings settle, or 0 once they have."""

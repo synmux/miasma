@@ -1,7 +1,11 @@
-"""The application: a splash screen, the sensor check screen, then the live readout, which runs until power-off.
+"""The application: a splash screen, the sensor check screen, then the four pages, which run until power-off.
 
-TODO: the real monitor, with a designed main screen, MQTT reporting (the block diagram in "Design" in README.md), and
-Wi-Fi with network time (the TODO under "DS3231" in README.md).
+The pages are Home, Verdicts, History and Light, as `miasma.navigation` describes, with the engineering screen, the
+raw readout of every sensor, behind three taps on a page's header. The live readout's loop reads every sensor on its
+own schedule and runs the screen between reads, as `miasma.ui` describes.
+
+TODO: MQTT reporting (the block diagram in "Design" in README.md), and Wi-Fi with network time (the TODO under "DS3231"
+in README.md). Both belong on the engineering screen too, once they exist.
 """
 
 import machine
@@ -12,23 +16,40 @@ from presto import Presto
 from miasma import VERSION
 from miasma.bus import open_guarded_qwst_bus
 from miasma.console import log
-from miasma.live_readout import LiveReadout
-from miasma.live_readout_screen import show_live_readout
+from miasma.history import HistoryStore
+from miasma.live_readout import LiveReadout, run_live_readout
+from miasma.monitor import Monitor
 from miasma.multiplexer import Multiplexer
 from miasma.readout_probes import live_readout_rows
 from miasma.screen import draw_centred_png, wait_for_timeout_or_touch
 from miasma.sensor_check import sensor_checks
 from miasma.sensor_check_screen import show_sensor_check
+from miasma.storage import forbid_flash_writes, mount_sd_card
+from miasma.ui import Ui
 
 # Relative to the src/ root, which is the working directory under both `just run` and a deployed boot.
 SPLASH_IMAGE_PATH = "images/splash.png"
 SPLASH_DURATION_MS = const(10_000)
 
 
-def run():
+def _log_heartbeat(heartbeat: str):
+    log(f"live readout: {heartbeat}")
+
+
+def _log_values(values: str):
+    log(f"live readout: values: {values}")
+
+
+def run(duration_ms: "int | None" = None):
+    """Run Miasma. It runs until the power goes off, or for `duration_ms` after the sensor check when given, as for a
+    timed run under `just run`."""
     # The cause is logged as the number that MicroPython gives. "Over-the-air updates" in README.md says how little
     # the rp2 port tells apart, so read it beside the boot count and the gaps in the log, never alone.
     log(f"starting Miasma {VERSION}, reset cause {machine.reset_cause()}")
+    card_mounted = mount_sd_card()
+    # The display's second core runs code from the flash, so a write to the flash from here on would hang the Presto,
+    # as `miasma.storage` explains. The guard turns such a write into an error.
+    forbid_flash_writes()
     presto = Presto(full_res=True, ambient_light=True)
     png = PNG(presto.display)
 
@@ -40,6 +61,13 @@ def run():
     # a stuck bus hangs Pimoroni's C drivers for good, as `miasma.bus` explains.
     i2c, guard = open_guarded_qwst_bus()
     multiplexer = Multiplexer(i2c, guard=guard)
-    sensor_check_skipped_by_touch = show_sensor_check(presto, png, sensor_checks(i2c, multiplexer))
-    readout = LiveReadout(live_readout_rows(i2c, multiplexer), guard)
-    show_live_readout(presto, png, readout, sensor_check_skipped_by_touch)
+    show_sensor_check(presto, sensor_checks(i2c, multiplexer))
+
+    monitor = Monitor(HistoryStore(enabled=card_mounted))
+    if not card_mounted:
+        log("history: kept in RAM only, because no microSD card is mounted")
+    rows = live_readout_rows(i2c, multiplexer, conditions=monitor.conditions, on_clock_set=monitor.clock_restored)
+    readout = LiveReadout(rows, guard)
+    ui = Ui(presto, readout, monitor)
+    ui.start()
+    run_live_readout(readout, ui.after_run, duration_ms, _log_heartbeat, _log_values, idle=ui.idle)

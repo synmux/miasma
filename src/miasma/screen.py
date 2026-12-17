@@ -1,4 +1,4 @@
-"""Helpers that every Miasma screen shares: drawing a centred PNG, and waiting for a timeout or a touch.
+"""Helpers that every Miasma screen shares: drawing the centred splash PNG, and waiting for a timeout or a touch.
 
 Nothing here imports the firmware's `presto` or `pngdec`, so the logic tests can run the waits against a fake Presto
 on the MicroPython Unix port.
@@ -47,23 +47,14 @@ TOUCH_POLL_INTERVAL_MS = const(20)
 # resting finger never reads as a new press.
 RELEASE_SETTLE_MS = const(500)
 
-# Relative to the src/ root, which is the working directory under both `just run` and a deployed boot.
-WALLPAPER_IMAGE_PATH = "images/bg.png"
-
 # PicoGraphics' 6-pixel bitmap font, which is also its default. Glyphs are FONT_HEIGHT pixels tall at scale 1, and
 # proportional, so `display.measure_text()` gives each string's width.
 FONT = "bitmap6"
 FONT_HEIGHT = const(6)
 
-# The fill behind a PNG, and the whole background when the PNG cannot be read.
-BACKGROUND_RGB = (16, 24, 32)
-TEXT_RGB = (220, 230, 240)
-
-# The status colours that the sensor check and the live readout share: green for a module that works, red for one
-# that does not, and grey while a check or a sensor has not finished starting.
-PASSED_RGB = (64, 192, 96)
-FAILED_RGB = (224, 72, 64)
-PENDING_RGB = (112, 120, 128)
+# The fill behind the splash PNG, which shows through its transparent pixels, and the whole screen when the PNG cannot
+# be read. The splash stays dark in both themes, as the design system says.
+SPLASH_BACKGROUND_RGB = (16, 24, 32)
 
 
 def draw_centred_png(display: "PicoGraphics", png: "PNG", image_path: str, width: int, height: int) -> bool:
@@ -73,7 +64,7 @@ def draw_centred_png(display: "PicoGraphics", png: "PNG", image_path: str, width
     the Presto's flash but not over the `/remote` mount that `just run` uses: mpremote then decodes the PNG's bytes as
     UTF-8 on the computer, fails, and leaves the Presto waiting for the read to finish.
     """
-    display.set_pen(display.create_pen(*BACKGROUND_RGB))
+    display.set_pen(display.create_pen(*SPLASH_BACKGROUND_RGB))
     display.clear()
     try:
         with open(image_path, "rb") as image_file:

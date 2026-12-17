@@ -15,9 +15,9 @@ holds a bucket's mean only once the bucket has closed.
 
 Saving. `to_text()` and `load_text()` turn the whole History into JSON and back. The caller saves every quarter hour,
 when `take_quarter_closed()` says that a quarter has closed, so that a reboot or a power cut loses at most that long.
-`HistoryStore` is the one place that touches a file. `HISTORY_PATH` is the one place that names it, so the file can move
-to a microSD card later by changing that constant, and one write every 15 minutes spares the flash in the meantime.
-Under `just run` nothing writes, because `HistoryStore` is then disabled, as `miasma.storage` explains.
+`HistoryStore` is the one place that touches a file, and `HISTORY_PATH` the one place that names it: a file on the
+microSD card. Nothing may write to the flash while the display runs, because on 2026-12-17 the first save to the flash
+hung the Presto, as `miasma.storage` explains. Without a card the store stays disabled and the history lives in RAM.
 
 The rings hold single-precision floats in `array("f")`, with NaN for a missing sample, so that a sample costs 4 bytes
 and no float object. The callers get Python lists, with None for a missing sample, and never see NaN. The running sums
@@ -30,7 +30,7 @@ from array import array
 
 from micropython import const
 
-from miasma.storage import read_saved_text, replace_file_text, running_from_flash
+from miasma.storage import read_saved_text, replace_file_text
 
 QUANTITIES = ("pressure", "temperature", "humidity", "co2", "particles", "gas")
 
@@ -41,8 +41,8 @@ QUARTER_SLOTS = const(96)
 # One quarter hour holds this many minutes. A saved quarter number must equal its minute number divided by this.
 MINUTES_PER_QUARTER = const(15)
 
-# Where the history lives. A microSD card will take it later, and this is the only place that needs to change.
-HISTORY_PATH = "/history.json"
+# Where the history lives: on the microSD card, never on the flash, which the display's second core runs from.
+HISTORY_PATH = "/sd/miasma-history.json"
 SAVE_FORMAT = const(1)
 # How many decimals each quantity keeps in the saved file, which is also the precision that a reload restores.
 SAVE_DECIMALS = {
@@ -299,7 +299,7 @@ class History:
         """Return True once after any roll that closed a quarter bucket, then False until the next one.
 
         The app saves the history when this says True. The first reading or advance of a new History closes nothing,
-        and neither do `clear()` and `load_text()`, so a reboot does not by itself cause a write to the flash.
+        and neither do `clear()` and `load_text()`, so a reboot does not by itself cause a write.
         """
         was_closed = self._quarter_closed
         self._quarter_closed = False
@@ -437,14 +437,15 @@ class History:
 class HistoryStore:
     """The file that keeps a History across a reboot or a power cut: the one place that reads and writes it.
 
-    `path` is the file, `HISTORY_PATH` by default. `enabled` defaults to `running_from_flash()`, so that nothing writes
-    under `just run`, where the working directory is the `/remote` mount of the computer's `src/` folder. A disabled
-    store saves nothing and loads nothing. Failures go up to the caller, who logs them, and are never swallowed here.
+    `path` is the file, `HISTORY_PATH` on the microSD card by default, because nothing may write to the flash while the
+    display runs, as `miasma.storage` explains. A store is disabled unless the caller enables it, which the application
+    does once the card has mounted. A disabled store saves nothing and loads nothing. Failures go up to the caller, who
+    logs them, and are never swallowed here.
     """
 
-    def __init__(self, path: str = HISTORY_PATH, enabled: "bool | None" = None):
+    def __init__(self, path: str = HISTORY_PATH, enabled: bool = False):
         self.path = path
-        self.enabled = running_from_flash() if enabled is None else enabled
+        self.enabled = enabled
 
     def save(self, history: History):
         """Write `history` to the file, if the store is enabled, by way of a temporary file that is then renamed, so

@@ -6,11 +6,19 @@ job is to survive on a file system.
 
 import os
 
+from assertions import expect_error
 from scratch_files import empty_scratch_folder, read_text, write_text
 
 from miasma.storage import (
     FLASH_ROOT,
+    SD_MOUNT_POINT,
     TEMPORARY_SUFFIX,
+    FlashWriteForbiddenError,
+    allow_flash_writes,
+    flash_writes_forbidden,
+    forbid_flash_writes,
+    mount_sd_card,
+    on_sd_card,
     read_saved_text,
     replace_file_text,
     running_from_flash,
@@ -96,3 +104,34 @@ def test_read_saved_text_raises_os_error_for_a_path_that_is_not_a_file():
     except OSError:
         return
     raise AssertionError(f"expected OSError, got {result!r}")
+
+
+def test_paths_under_the_sd_mount_point_are_on_the_card():
+    assert SD_MOUNT_POINT == "/sd"
+    assert on_sd_card("/sd/miasma-history.json")
+    assert not on_sd_card("/sd")
+    assert not on_sd_card("/sdcard.json")
+    assert not on_sd_card("/history.json")
+    assert not on_sd_card("RESTARTS.txt")
+
+
+def test_once_flash_writes_are_forbidden_a_write_off_the_card_raises_and_writes_nothing():
+    path = empty_scratch_folder(SCRATCH_FOLDER_NAME) + "/forbidden.txt"
+    forbid_flash_writes()
+    try:
+        assert flash_writes_forbidden()
+        error = expect_error(FlashWriteForbiddenError, lambda: replace_file_text(path, "text"))
+        assert path in str(error)
+        assert read_saved_text(path) is None
+    finally:
+        allow_flash_writes()
+    assert not flash_writes_forbidden()
+    replace_file_text(path, "text")
+    assert read_text(path) == "text"
+
+
+def test_without_a_card_or_its_driver_mounting_reports_and_returns_false():
+    messages = []
+    assert mount_sd_card(messages.append) is False
+    assert len(messages) == 1
+    assert "microSD" in messages[0]

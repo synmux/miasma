@@ -24,7 +24,6 @@ from miasma.history import (
     History,
     HistoryStore,
 )
-from miasma.storage import running_from_flash
 
 SCRATCH_FOLDER_NAME = "miasma-history-test"
 
@@ -70,7 +69,7 @@ def test_the_constants_match_the_design():
     assert QUARTER_S == 900
     assert MINUTE_SLOTS == 60
     assert QUARTER_SLOTS == 96
-    assert HISTORY_PATH == "/history.json"
+    assert HISTORY_PATH == "/sd/miasma-history.json"
     assert SAVE_FORMAT == 1
 
 
@@ -844,10 +843,11 @@ def test_a_failed_load_leaves_the_history_usable():
 # ─── HistoryStore ────────────────────────────────────────────────────────────
 
 
-def test_the_store_defaults_to_the_history_path_and_to_running_from_flash():
+def test_the_store_defaults_to_the_history_path_on_the_card_and_to_disabled():
     store = HistoryStore()
     assert store.path == HISTORY_PATH
-    assert store.enabled == running_from_flash()
+    assert store.enabled is False
+    assert HistoryStore(enabled=True).enabled is True
 
 
 def test_the_store_can_be_forced_on_or_off():

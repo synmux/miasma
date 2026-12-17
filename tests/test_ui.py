@@ -1,0 +1,243 @@
+"""Tests for miasma.ui, the screen after the sensor check, run whole against a fake Presto on the fake clock: every
+page drawn in every state without leaving the screen, and taps, swipes and the header's three taps doing what they
+should through the real gesture recogniser and navigator."""
+
+import time
+
+import fake_clock
+from fake_canvas import FakePresto
+
+from miasma.conditions import Conditions
+from miasma.history import HistoryStore
+from miasma.layout import CARD, HEADER_HEIGHT, home_tile_rect
+from miasma.live_readout import IDLE_HOOK_INTERVAL_MS, LiveReadout, ReadoutRow
+from miasma.local_time import epoch_from_civil
+from miasma.monitor import Monitor
+from miasma.navigation import HISTORY, HOME, IDLE_RETURN_MS, LIGHT, PAGES, VERDICTS
+from miasma.screen import RELEASE_SETTLE_MS
+from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
+from miasma.theme import LATTE, MOCHA
+from miasma.ui import Ui
+
+CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 21, 5, 0)
+
+
+class TextRow(ReadoutRow):
+    def __init__(self, name: str, lines: "list[str]"):
+        super().__init__(name, len(lines))
+        self.lines = lines
+
+    def run(self):
+        self.due_ms = None
+
+
+class WallClock:
+    def __init__(self):
+        self.epoch_s = CLOCK_EPOCH_S
+
+    def __call__(self) -> int:
+        return self.epoch_s
+
+
+class Screen:
+    """A Ui on a fake Presto, with helpers that let fake time pass with the loop's idle calls."""
+
+    def __init__(self, theme: str = MOCHA, clock_set: bool = True):
+        self.presto = FakePresto()
+        self.monitor = Monitor(
+            HistoryStore("/nowhere/history.json", enabled=False), WallClock(), report=lambda line: None
+        )
+        if clock_set:
+            self.monitor.clock_restored()
+        rows: "list[ReadoutRow]" = [
+            TextRow("ICP-10125", ["1013.25 hPa  21.4 C"]),
+            TextRow("AS3935", ["storm none", "x", "y"]),
+        ]
+        self.readout = LiveReadout(rows)
+        self.reports = []
+        self.ui = Ui(self.presto, self.readout, self.monitor, theme, report=self.reports.append)  # pyright: ignore[reportArgumentType] - a fake Presto
+        self.ui.start()
+
+    def wait(self, duration_ms: int):
+        for _ in range(duration_ms // IDLE_HOOK_INTERVAL_MS):
+            fake_clock.advance(IDLE_HOOK_INTERVAL_MS)
+            self.ui.idle()
+
+    def tap(self, x: int, y: int):
+        self.wait(RELEASE_SETTLE_MS + 40)
+        self.presto.finger(x, y)
+        self.wait(80)
+        self.presto.lift()
+        self.wait(40)
+
+    def swipe(self, start_x: int, end_x: int, y: int):
+        self.wait(RELEASE_SETTLE_MS + 40)
+        for step in range(8):
+            self.presto.finger(start_x + (end_x - start_x) * step // 7, y)
+            self.wait(IDLE_HOOK_INTERVAL_MS)
+        self.presto.lift()
+        self.wait(40)
+
+    def page(self) -> int:
+        return self.ui.navigator.page
+
+
+def centre(rect: "tuple[int, int, int, int]") -> "tuple[int, int]":
+    return rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
+
+
+def feed_everything(conditions: Conditions, pm2_5: int = 3, settling_s: int = 0, total_light: float = 900.0):
+    conditions.note_icp10125(icp10125.Icp10125Reading(101_362.0, 19.5))
+    conditions.note_bme690(bme690.Bme690Reading(21.4, 101_300.0, 47.0, 52_300.0, True, True))
+    conditions.note_scd41(scd41.Scd41Reading(1240, 22.0, 40.0))
+    conditions.note_pmsa003i(pmsa003i.Pmsa003iReading((0, 0, 0, 0, pm2_5, 0, 0, 0, 0, 0, 0, 0, 0)), settling_s)
+    irradiance = {name: total_light / 10 for name in as7343.CHANNELS_BY_WAVELENGTH}
+    conditions.note_as7343(as7343.As7343Reading({}, irradiance, irradiance, False, as7343.DEFAULT_GAIN, 100.0))
+
+
+def draw_every_page(screen: Screen):
+    for page in PAGES:
+        screen.ui.navigator.page = page
+        screen.ui.start()
+        for quantity in ("pressure", "temperature", "humidity", "co2", "particles", "gas"):
+            if page == HISTORY:
+                screen.ui.navigator.history_quantity = quantity
+                for range_name in ("hour", "day"):
+                    screen.ui.navigator.history_range = range_name
+                    screen.ui.start()
+
+
+def test_it_starts_on_home_with_the_time_in_the_header():
+    screen = Screen()
+    assert screen.page() == HOME
+    assert screen.presto.updates == 1
+    assert "21:05" in screen.presto.display.texts
+    assert "Wed 16 Dec" in screen.presto.display.texts
+
+
+def test_without_a_clock_the_header_says_so():
+    screen = Screen(clock_set=False)
+    assert "--:--" in screen.presto.display.texts
+
+
+def test_every_page_draws_with_no_sensors_in_both_themes():
+    for theme in (MOCHA, LATTE):
+        draw_every_page(Screen(theme))
+
+
+def test_every_page_draws_with_every_sensor_in_both_themes():
+    for theme in (MOCHA, LATTE):
+        screen = Screen(theme)
+        feed_everything(screen.monitor.conditions)
+        for minutes_ago in range(0, 200, 7):
+            screen.monitor.history.add("pressure", 1010 + minutes_ago / 50, CLOCK_EPOCH_S - minutes_ago * 60)
+            screen.monitor.history.add("gas", 40 + minutes_ago / 10, CLOCK_EPOCH_S - minutes_ago * 60)
+        draw_every_page(screen)
+
+
+def test_settling_particles_dark_and_saturated_light_and_a_notice_all_draw():
+    screen = Screen()
+    feed_everything(screen.monitor.conditions, pm2_5=80, settling_s=12, total_light=10.0)
+    for _ in range(40):
+        screen.monitor.conditions.note_as3935_event(as3935.As3935Event(as3935.INTERRUPT_DISTURBER))
+    draw_every_page(screen)
+    screen.monitor.conditions.note_as7343(as7343.As7343Reading({}, None, None, True, as7343.DEFAULT_GAIN, 100.0))
+    draw_every_page(screen)
+
+
+def test_a_tap_on_the_verdict_card_opens_verdicts():
+    screen = Screen()
+    screen.tap(*centre(CARD))
+    assert screen.page() == VERDICTS
+    assert screen.presto.updates == 2
+    assert "Verdicts" in screen.presto.display.texts
+    assert "screen: Verdicts" in screen.reports
+
+
+def test_a_finger_on_a_tile_draws_it_pressed_then_opens_its_history():
+    screen = Screen()
+    rect = home_tile_rect(1, 0)
+    screen.wait(RELEASE_SETTLE_MS + 40)
+    screen.presto.finger(*centre(rect))
+    screen.wait(40)
+    assert rect in screen.presto.partial_updates
+    screen.presto.lift()
+    screen.wait(40)
+    assert screen.page() == HISTORY
+    assert screen.ui.navigator.history_quantity == "co2"
+
+
+def test_swipes_move_through_the_pages():
+    screen = Screen()
+    screen.swipe(400, 200, 300)
+    assert screen.page() == VERDICTS
+    screen.swipe(400, 200, 300)
+    screen.swipe(400, 200, 300)
+    assert screen.page() == LIGHT
+    screen.swipe(100, 400, 300)
+    assert screen.page() == HISTORY
+
+
+def test_three_header_taps_open_the_engineering_screen_and_the_next_tap_closes_it():
+    screen = Screen()
+    for _ in range(3):
+        screen.tap(240, HEADER_HEIGHT // 2)
+    assert screen.ui.navigator.engineering
+    assert "Engineering" in screen.presto.display.texts
+    assert "screen: engineering" in screen.reports
+    screen.wait(1_000)
+    screen.tap(240, 300)
+    assert not screen.ui.navigator.engineering
+    assert screen.page() == HOME
+
+
+def test_the_engineering_screen_redraws_a_row_after_its_run():
+    screen = Screen()
+    for _ in range(3):
+        screen.tap(240, HEADER_HEIGHT // 2)
+    row = screen.readout.rows[0]
+    row.lines = ["1013.30 hPa  21.5 C"]
+    row.needs_drawing = True
+    partial_count = len(screen.presto.partial_updates)
+    screen.ui.after_run(row)
+    assert len(screen.presto.partial_updates) == partial_count + 1
+    assert "1013.30 hPa  21.5 C" in screen.presto.display.texts
+
+
+def test_rows_are_not_drawn_while_a_page_shows():
+    screen = Screen()
+    row = screen.readout.rows[0]
+    row.needs_drawing = True
+    partial_count = len(screen.presto.partial_updates)
+    screen.ui.after_run(row)
+    assert len(screen.presto.partial_updates) == partial_count
+
+
+def test_a_new_reading_redraws_only_its_tile():
+    screen = Screen()
+    feed_everything(screen.monitor.conditions)
+    screen.wait(1_100)
+    updates_before = screen.presto.updates
+    partial_count = len(screen.presto.partial_updates)
+    screen.monitor.conditions.note_scd41(scd41.Scd41Reading(700, 22.0, 40.0))
+    screen.wait(1_100)
+    assert screen.presto.updates == updates_before
+    new_partials = screen.presto.partial_updates[partial_count:]
+    assert home_tile_rect(1, 0) in new_partials
+    assert home_tile_rect(0, 0) not in new_partials
+
+
+def test_a_page_other_than_home_returns_home_after_two_minutes():
+    screen = Screen()
+    screen.tap(*centre(CARD))
+    assert screen.page() == VERDICTS
+    screen.wait(IDLE_RETURN_MS + 100)
+    assert screen.page() == HOME
+
+
+def test_the_idle_hook_is_quick_when_nothing_changes():
+    screen = Screen()
+    screen.wait(2_000)
+    started_ms = time.ticks_ms()
+    screen.ui.idle()
+    assert time.ticks_diff(time.ticks_ms(), started_ms) == 0

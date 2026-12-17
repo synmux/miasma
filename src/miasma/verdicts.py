@@ -1,0 +1,361 @@
+"""Whether the air is all right: each reading's own level, its advice, and the worst of them, which Home shows.
+
+Four readings feed the verdict, in the order of the Verdicts page's tiles: CO2 from the SCD-41, PM2.5 from the
+PMSA003I, the BME690's gas resistance and the light's blue share from the AS7343. Each takes one of five levels, fresh,
+fair, stale, poor or foul, and a reading at stale or worse brings a line of advice. A reading that cannot be judged has
+no level: a missing sensor, the PMSA003I while it settles, the gas resistance, which has no level yet, light under
+10 lux, and the blue share outside the evening and the night. The worst level decides, and when two readings share it
+the first in tile order names it.
+
+The rules, each from "Verdicts" in README.md, which gives the sources:
+
+- CO2 is judged on the mean of the last CO2_AVERAGE_MINUTES one-minute means, against 800, 1000, 1500 and 2000 ppm.
+  `poor` and `foul` also need every one of the last CO2_PERSIST_MINUTES minutes over the limit, Building Bulletin 101's
+  test and the "consistently" of HSE's guidance.
+- PM2.5 is judged on the mean of the last PARTICLES_AVERAGE_MINUTES minutes, against 15, 49, 73 and 100 ug/m3: the
+  WHO's 24-hour guideline, then Defra's hourly triggers, "under 50", "under 74" and "under 101", in whole ug/m3.
+  `poor` and `foul` also need the hour's mean over the same limit, as Defra's triggers do, so PM2.5 stops at `stale`
+  until an hour of history confirms it.
+- A level worsens at once, and improves only once the value is a margin inside the better level's limit, so that a
+  reading on a boundary cannot make the card flicker. VerdictMemory keeps each reading's last level for that.
+- The gas resistance has no level, because no source maps a raw resistance to one, and reads `settling` for
+  GAS_SETTLE_MS after its first reading, while the heated plate settles.
+- The blue share counts only in `miasma.twilight`'s window, in the evening and at night, at 10 lux or more, against
+  `miasma.light`'s limits. On Home and the Verdicts page it counts as LIGHT_LEVEL_CAP at worst, because no source sets
+  a harm threshold for a blue share. The Light page keeps all five levels.
+"""
+
+from micropython import const
+
+from miasma.layout import VERDICT_QUANTITIES
+from miasma.light import BLUE_SHARE_LIMITS, blue_share, is_dark, visible_irradiance
+from miasma.twilight import blue_light_window, in_blue_light_window
+from miasma.views import NoticeView, View, format_value
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable
+
+    from miasma.conditions import Conditions
+    from miasma.history import History
+
+LEVELS = ("fresh", "fair", "stale", "poor", "foul")
+STALE_RANK = const(2)
+
+# The highest value of each level; above the last, the level is foul.
+CO2_LIMITS_PPM = (("fresh", 800), ("fair", 1000), ("stale", 1500), ("poor", 2000))
+CO2_AVERAGE_MINUTES = const(5)
+CO2_PERSIST_MINUTES = const(20)
+CO2_MARGIN_PPM = const(50)
+
+PARTICLES_LIMITS_UG_PER_M3 = (("fresh", 15), ("fair", 49), ("stale", 73), ("poor", 100))
+PARTICLES_AVERAGE_MINUTES = const(15)
+PARTICLES_CONFIRM_MINUTES = const(60)
+# The hour confirms a level only when it has at least this many minutes of readings.
+PARTICLES_CONFIRM_MIN_MINUTES = const(45)
+PARTICLES_MARGIN_FRACTION = 0.1
+
+GAS_SETTLE_MS = const(30 * 60_000)
+
+# 10 lux of daylight-like light, at about 7 mW/m2 over the visible bands per lux. Below it there is no light verdict.
+LIGHT_FLOOR_MW_PER_M2 = 70.0
+LIGHT_MARGIN = 0.01
+LIGHT_LEVEL_CAP = "stale"
+
+ADVICE = {
+    "co2": {"stale": "Open a window", "poor": "Open windows wide", "foul": "Air the whole room now"},
+    "particles": {
+        "stale": "Find the smoke or dust",
+        "poor": "Find and stop the source",
+        "foul": "Stop the source, air out",
+    },
+    "light": {"stale": "Use a warmer lamp", "poor": "Switch to a warm lamp", "foul": "Dim or warm the lights"},
+}
+# The light card's own lines at fresh and fair, where the other cards say nothing.
+LIGHT_CARD_ADVICE = {"fresh": "Warm light, little blue", "fair": "Some blue in the light"}
+LABELS = {"co2": "CO2", "particles": "PM2.5", "gas": "Gas", "light": "Light"}
+
+
+class ReadingVerdict(View):
+    """One reading's verdict: its tile's short `reading` text, its `level` or None, its `advice` at stale or worse,
+    and the `reason` that names it on a card."""
+
+    def __init__(
+        self,
+        quantity: str,
+        reading: str,
+        level: "str | None" = None,
+        advice: "str | None" = None,
+        reason: str = "",
+    ):
+        self.quantity = quantity
+        self.label = LABELS[quantity]
+        self.reading = reading
+        self.level = level
+        self.advice = advice
+        self.reason = reason
+
+
+class CardView(View):
+    """A verdict card: the level, or None to wait, the reading that decided it, and the advice."""
+
+    def __init__(self, level: "str | None", reason: str, advice: "str | None" = None):
+        self.level = level
+        self.reason = reason
+        self.advice = advice
+
+
+class LightWellView(View):
+    """The Light page's well: the colour temperature as text, its colour, its word, and the spectrum or a message."""
+
+    def __init__(
+        self,
+        value: str = "--",
+        colour: "tuple[int, int, int] | None" = None,
+        word: str = "",
+        share_text: str = "",
+        irradiance: "tuple | None" = None,
+        message: "str | None" = None,
+    ):
+        self.value = value
+        self.colour = colour
+        self.word = word
+        self.share_text = share_text
+        self.irradiance = irradiance
+        self.message = message
+
+
+class VerdictMemory:
+    """Each reading's last level, so that a level improves only once its value is a margin inside the better limit."""
+
+    def __init__(self):
+        self._levels = {}
+
+    def settle(
+        self,
+        key: str,
+        level: str,
+        value: float,
+        limits: "tuple[tuple[str, float], ...]",
+        margin_for_limit: "Callable[[float], float]",
+    ) -> str:
+        """Return the level to show for `key`, given the level that `value` reaches now. `margin_for_limit(limit)`
+        gives the margin below a limit that the value must reach before the level improves past it."""
+        previous = self._levels.get(key)
+        if previous is not None and _rank(level) < _rank(previous):
+            settled = previous
+            for candidate, upper in limits:
+                if _rank(candidate) >= _rank(previous):
+                    break
+                if _rank(candidate) >= _rank(level) and value <= upper - margin_for_limit(upper):
+                    settled = candidate
+                    break
+            level = settled
+        self._levels[key] = level
+        return level
+
+    def forget(self, key: str):
+        """Drop `key`'s level, when its reading has gone, so that its next level stands on its own."""
+        self._levels.pop(key, None)
+
+
+def _rank(level: str) -> int:
+    return LEVELS.index(level)
+
+
+def level_for(value: float, limits: "tuple[tuple[str, float], ...]") -> str:
+    """The first level whose limit holds `value`, or foul above them all."""
+    for level, upper in limits:
+        if value <= upper:
+            return level
+    return "foul"
+
+
+def _confirmed(level: str, confirming_level: "str | None") -> str:
+    """`level`, held at `stale` unless `confirming_level` reaches poor or foul too, and at most `confirming_level`."""
+    if _rank(level) <= STALE_RANK:
+        return level
+    if confirming_level is None or _rank(confirming_level) <= STALE_RANK:
+        return "stale"
+    return LEVELS[min(_rank(level), _rank(confirming_level))]
+
+
+def _minute_means(history: "History", quantity: str, minutes: int, now_s: int) -> "list[float | None]":
+    return [history.minute_mean(quantity, minutes_ago, now_s) for minutes_ago in range(minutes)]
+
+
+def _mean_of(values: "list[float | None]") -> "float | None":
+    present = [value for value in values if value is not None]
+    return sum(present) / len(present) if present else None
+
+
+def _advice(quantity: str, level: "str | None") -> "str | None":
+    if level is None:
+        return None
+    return ADVICE.get(quantity, {}).get(level)
+
+
+def _co2_verdict(conditions: "Conditions", history: "History", now_s: int, memory: VerdictMemory) -> ReadingVerdict:
+    latest = conditions.latest("co2")
+    if latest is None:
+        memory.forget("co2")
+        return ReadingVerdict("co2", "--")
+    mean = _mean_of(_minute_means(history, "co2", CO2_AVERAGE_MINUTES, now_s))
+    value = round(latest.value if mean is None else mean)
+    level = level_for(value, CO2_LIMITS_PPM)
+    persisted = [mean for mean in _minute_means(history, "co2", CO2_PERSIST_MINUTES, now_s) if mean is not None]
+    # Every minute of the last CO2_PERSIST_MINUTES must be over a limit, so a missing minute confirms nothing.
+    confirming = level_for(min(persisted), CO2_LIMITS_PPM) if len(persisted) == CO2_PERSIST_MINUTES else None
+    level = _confirmed(level, confirming)
+    level = memory.settle("co2", level, value, CO2_LIMITS_PPM, lambda upper: CO2_MARGIN_PPM)
+    text = f"{value} ppm"
+    return ReadingVerdict("co2", text, level, _advice("co2", level), f"CO2 {text} over {CO2_AVERAGE_MINUTES} min")
+
+
+def _particles_verdict(
+    conditions: "Conditions", history: "History", now_s: int, memory: VerdictMemory
+) -> ReadingVerdict:
+    if conditions.particles_settling_seconds() > 0:
+        return ReadingVerdict("particles", "settling")
+    latest = conditions.latest("particles")
+    if latest is None:
+        memory.forget("particles")
+        return ReadingVerdict("particles", "--")
+    mean = _mean_of(_minute_means(history, "particles", PARTICLES_AVERAGE_MINUTES, now_s))
+    value = round(latest.value if mean is None else mean)
+    level = level_for(value, PARTICLES_LIMITS_UG_PER_M3)
+    hour = [mean for mean in _minute_means(history, "particles", PARTICLES_CONFIRM_MINUTES, now_s) if mean is not None]
+    confirming = None
+    if len(hour) >= PARTICLES_CONFIRM_MIN_MINUTES:
+        confirming = level_for(round(sum(hour) / len(hour)), PARTICLES_LIMITS_UG_PER_M3)
+    level = _confirmed(level, confirming)
+    level = memory.settle(
+        "particles", level, value, PARTICLES_LIMITS_UG_PER_M3, lambda upper: upper * PARTICLES_MARGIN_FRACTION
+    )
+    text = f"{value} ug/m3"
+    reason = f"PM2.5 {text} over {PARTICLES_AVERAGE_MINUTES} min"
+    return ReadingVerdict("particles", text, level, _advice("particles", level), reason)
+
+
+def _gas_verdict(conditions: "Conditions") -> ReadingVerdict:
+    """The gas resistance, with no level: it has no fixed meaning without a baseline, as README.md explains."""
+    value = conditions.latest_value("gas")
+    if value is None:
+        return ReadingVerdict("gas", "--")
+    first_age_ms = conditions.first_reading_age_ms("gas")
+    if first_age_ms is not None and first_age_ms < GAS_SETTLE_MS:
+        return ReadingVerdict("gas", "settling")
+    return ReadingVerdict("gas", f"{format_value('gas', value)} kohm")
+
+
+def _share_text(share: float) -> str:
+    return f"{round(share * 100)}%"
+
+
+def _light_level(share: float, memory: VerdictMemory, key: str) -> str:
+    level = "foul"
+    for candidate, upper in BLUE_SHARE_LIMITS:
+        if share <= upper:
+            level = candidate
+            break
+    return memory.settle(key, level, share, BLUE_SHARE_LIMITS, lambda upper: LIGHT_MARGIN)
+
+
+def _light_verdict(conditions: "Conditions", now_s: int, clock_set: bool, memory: VerdictMemory) -> ReadingVerdict:
+    reading = conditions.latest_light()
+    if reading is None:
+        memory.forget("light")
+        return ReadingVerdict("light", "--")
+    irradiance = reading.irradiance_mw_per_m2
+    if reading.saturated or irradiance is None:
+        return ReadingVerdict("light", "too bright")
+    total = visible_irradiance(irradiance)
+    share = blue_share(irradiance)
+    if total is None or total < LIGHT_FLOOR_MW_PER_M2 or share is None:
+        memory.forget("light")
+        return ReadingVerdict("light", "too dark")
+    text = f"{_share_text(share)} blue"
+    if not in_blue_light_window(now_s if clock_set else None):
+        memory.forget("light")
+        return ReadingVerdict("light", text)
+    level = _light_level(share, memory, "light")
+    if _rank(level) > _rank(LIGHT_LEVEL_CAP):
+        level = LIGHT_LEVEL_CAP
+    return ReadingVerdict("light", text, level, _advice("light", level), f"Blue light {_share_text(share)}")
+
+
+def reading_verdicts(
+    conditions: "Conditions", history: "History", now_s: int, clock_set: bool, memory: VerdictMemory
+) -> "list[ReadingVerdict]":
+    """Every reading's verdict, in the order of VERDICT_QUANTITIES. `now_s` is the history's time, which is UTC when
+    `clock_set` is True."""
+    verdicts = {
+        "co2": _co2_verdict(conditions, history, now_s, memory),
+        "particles": _particles_verdict(conditions, history, now_s, memory),
+        "gas": _gas_verdict(conditions),
+        "light": _light_verdict(conditions, now_s, clock_set, memory),
+    }
+    return [verdicts[quantity] for quantity in VERDICT_QUANTITIES]
+
+
+def worst(verdicts: "list[ReadingVerdict]") -> "ReadingVerdict | None":
+    """The verdict with the worst level, the first of them in a tie, or None when none has a level."""
+    chosen = None
+    chosen_rank = -1
+    for verdict in verdicts:
+        if verdict.level is None:
+            continue
+        rank = _rank(verdict.level)
+        if rank > chosen_rank:
+            chosen = verdict
+            chosen_rank = rank
+    return chosen
+
+
+def card_view(verdicts: "list[ReadingVerdict]") -> CardView:
+    """Home's and the Verdicts page's card: the worst reading, or a wait while nothing can be judged."""
+    chosen = worst(verdicts)
+    if chosen is None:
+        return CardView(None, "No reading to judge yet")
+    return CardView(chosen.level, chosen.reason, chosen.advice)
+
+
+def _window_opens_text(now_s: int, clock_set: bool) -> str:
+    if not clock_set:
+        return "Counts in the evening"
+    opens = blue_light_window(now_s)[0]
+    return f"Counts from {opens // 60:02d}:{opens % 60:02d}"
+
+
+def light_card(conditions: "Conditions", now_s: int, clock_set: bool, memory: VerdictMemory) -> "CardView | NoticeView":
+    """The Light page's card: the blue share's own level, all five of them, at any hour, or a notice when the light
+    cannot be judged. Outside the blue-light window, the advice says when the share starts to count."""
+    reading = conditions.latest_light()
+    if reading is None:
+        return NoticeView("No light reading. The AS7343 is not answering.", False, "cat-asleep")
+    irradiance = reading.irradiance_mw_per_m2
+    if reading.saturated or irradiance is None:
+        return NoticeView("Too bright for the sensor at this gain.", True, "cat-alert")
+    share = blue_share(irradiance)
+    if is_dark(irradiance) or share is None:
+        return NoticeView("Too dark to judge the light.", False, "cat-asleep")
+    level = _light_level(share, memory, "light page")
+    if in_blue_light_window(now_s if clock_set else None):
+        advice = LIGHT_CARD_ADVICE.get(level) or _advice("light", level)
+    else:
+        advice = _window_opens_text(now_s, clock_set)
+    return CardView(level, f"Blue light {_share_text(share)}", advice)
+
+
+def light_well(conditions: "Conditions") -> LightWellView:
+    """The Light page's well. The colour temperature waits for a matrix from the bands to CIE XYZ, so it is `--`."""
+    reading = conditions.latest_light()
+    if reading is None:
+        return LightWellView(message="No light sensor")
+    irradiance = reading.irradiance_mw_per_m2
+    if reading.saturated or irradiance is None:
+        return LightWellView(word="bright", message="Too bright to read")
+    frozen = tuple(sorted(irradiance.items()))
+    if is_dark(irradiance):
+        return LightWellView(word="dark", irradiance=frozen, message="Too dark to read")
+    return LightWellView(irradiance=frozen)

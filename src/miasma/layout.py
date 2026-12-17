@@ -1,0 +1,109 @@
+"""Where everything sits on the four pages, in Presto pixels: one source for the drawing code and for hit testing.
+
+Every rectangle is (x, y, width, height). The figures are the design system's: `frontend/design-system/README.md` under
+"Space and layout", and the HomeScreen, VerdictsScreen, HistoryScreen and LightScreen components.
+"""
+
+from micropython import const
+
+SCREEN = const(480)
+MARGIN = const(24)
+# The header strip: the time, or a page's title, and the page dots. Three taps here open the engineering screen.
+HEADER_HEIGHT = const(60)
+HEADER_CENTRE_Y = const(36)
+CONTENT_WIDTH = const(432)
+
+CARD_TOP = const(60)
+CARD_HEIGHT = const(90)
+CARD = (MARGIN, CARD_TOP, CONTENT_WIDTH, CARD_HEIGHT)
+
+TILE_WIDTH = const(210)
+TILE_HEIGHT = const(90)
+TILE_GUTTER = const(12)
+TILES_TOP = const(162)
+
+# Home's tiles by column and row. The left column is the weather, pressure first; the right is the room, ending with
+# the light's own tile.
+HOME_TILES = (
+    ("pressure", 0, 0),
+    ("temperature", 0, 1),
+    ("humidity", 0, 2),
+    ("co2", 1, 0),
+    ("particles", 1, 1),
+)
+HOME_LIGHT_TILE = (1, 2)
+# A notice takes Home's bottom row, in place of the humidity and light tiles.
+NOTICE = (MARGIN, TILES_TOP + 2 * (TILE_HEIGHT + TILE_GUTTER), CONTENT_WIDTH, TILE_HEIGHT)
+
+VERDICT_TILE_HEIGHT = const(141)
+# The readings that feed the verdict, in the order of the Verdicts page's tiles, two by two.
+VERDICT_QUANTITIES = ("co2", "particles", "gas", "light")
+
+# The page dots: a 14 px mark per page with 8 px between, right-aligned to the margin.
+DOT_SIZE = const(14)
+DOT_GAP = const(8)
+PAGE_COUNT = const(4)
+DOTS_WIDTH = const(PAGE_COUNT * DOT_SIZE + (PAGE_COUNT - 1) * DOT_GAP)
+
+# History's range control sits in the header, a 16 px gutter short of the page dots.
+RANGE_CONTROL_WIDTH = const(120)
+RANGE_CONTROL_GAP = const(16)
+TOUCH_MIN = const(48)
+HISTORY_RANGE_CONTROL = (
+    SCREEN - MARGIN - DOTS_WIDTH - RANGE_CONTROL_GAP - RANGE_CONTROL_WIDTH,
+    MARGIN - 12,
+    RANGE_CONTROL_WIDTH,
+    TOUCH_MIN,
+)
+HISTORY_QUANTITIES = ("pressure", "temperature", "humidity", "co2", "particles", "gas")
+CHIP_GAP = const(7)
+CHIP_HEIGHT = const(56)
+CHIP_WIDTH = const((CONTENT_WIDTH - CHIP_GAP * 5) // 6)
+CHIPS_TOP = const(SCREEN - MARGIN - CHIP_HEIGHT)
+
+# A tap on blank space left of this x turns back a page, and right of SCREEN - SIDE_THIRD_WIDTH turns forward.
+SIDE_THIRD_WIDTH = const(SCREEN // 3)
+
+
+def contains(rect: "tuple[int, int, int, int]", x: int, y: int) -> bool:
+    """Whether the point (x, y) lies inside `rect`."""
+    left, top, width, height = rect
+    return left <= x < left + width and top <= y < top + height
+
+
+def home_tile_rect(column: int, row: int) -> "tuple[int, int, int, int]":
+    """One of Home's six tiles, by column (0 or 1) and row (0 to 2)."""
+    return (
+        MARGIN + column * (TILE_WIDTH + TILE_GUTTER),
+        TILES_TOP + row * (TILE_HEIGHT + TILE_GUTTER),
+        TILE_WIDTH,
+        TILE_HEIGHT,
+    )
+
+
+def home_light_tile_rect() -> "tuple[int, int, int, int]":
+    return home_tile_rect(HOME_LIGHT_TILE[0], HOME_LIGHT_TILE[1])
+
+
+def verdict_tile_rect(index: int) -> "tuple[int, int, int, int]":
+    """One of the Verdicts page's four tiles, in the order of VERDICT_QUANTITIES."""
+    column = index % 2
+    row = index // 2
+    return (
+        MARGIN + column * (TILE_WIDTH + TILE_GUTTER),
+        TILES_TOP + row * (VERDICT_TILE_HEIGHT + TILE_GUTTER),
+        TILE_WIDTH,
+        VERDICT_TILE_HEIGHT,
+    )
+
+
+def history_chip_rect(index: int) -> "tuple[int, int, int, int]":
+    """One of the History page's quantity chips, in the order of HISTORY_QUANTITIES."""
+    return (MARGIN + index * (CHIP_WIDTH + CHIP_GAP), CHIPS_TOP, CHIP_WIDTH, CHIP_HEIGHT)
+
+
+def range_segment_rect(index: int) -> "tuple[int, int, int, int]":
+    """One of the two segments of History's range control: 0 for the last hour, 1 for the last 24 hours."""
+    x, y, width, height = HISTORY_RANGE_CONTROL
+    segment_width = width // 2
+    return x + index * segment_width, y, segment_width, height
