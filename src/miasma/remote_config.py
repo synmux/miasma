@@ -1,0 +1,249 @@
+"""The config file on syn.horse: checked by its ETag, fetched when it changes, and parsed into settings.
+
+syn publishes the file at CONFIG_URL, behind Cloudflare, as JSON, because the firmware parses JSON in C and has no
+YAML parser. The first check after start-up fetches it with a GET. After that, every CHECK_INTERVAL_MS a HEAD asks for
+its ETag, and only a new ETag brings another GET. The ETag kept is the GET's, the one that belongs to the settings in
+use, because Cloudflare's edge may answer the HEAD and the GET from different copies. Each request asks for a fresh
+copy, and the file's own `cache-control: max-age=0, must-revalidate` tells the edge to check with the origin. A
+check that fails keeps the settings in use and tries again after RETRY_DELAYS_MS, each delay longer than the last.
+
+MicroPython's `json` is looser than the standard: it reads `{"host": }` as `{}` and accepts a trailing comma. So
+`parse_config()` checks every setting it uses, and names the first bad one by its path, such as `mqtt.ports.tcp.tls`.
+It ignores keys it does not know, so the file can grow before the code does. The `ws` ports in the file are unused,
+because Miasma's MQTT client speaks plain TCP.
+
+Every setting so far applies without a restart: new MQTT settings make the network service drop its MQTT session and
+connect again with them, as `miasma.network_service` describes.
+"""
+
+import json
+import time
+
+from micropython import const
+
+from miasma.console import log
+from miasma.http_client import http_request, parse_url
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from typing import Callable
+
+    from miasma.http_client import HttpResponse
+
+CONFIG_URL = "https://syn.horse/miasma/config.json"
+CHECK_INTERVAL_MS = const(600_000)
+RETRY_DELAYS_MS = (30_000, 60_000, 120_000, 300_000, 600_000)
+MAX_CONFIG_BYTES = const(16_384)
+
+# Characters that a topic Miasma publishes to must not hold: MQTT's wildcards, and the NUL that ends a C string.
+TOPIC_FORBIDDEN = ("+", "#", "\x00")
+
+
+class ConfigError(ValueError):
+    """A config file that does not parse, or that holds a setting Miasma cannot use."""
+
+
+class MqttSettings:
+    """Where the MQTT broker is, and the full topic of each subtopic. `ca_url` is None when the broker's certificate
+    comes from a public authority, so `miasma.trust` verifies it."""
+
+    def __init__(
+        self,
+        host: str,
+        plaintext_port: int,
+        tls_port: int,
+        ca_url: "str | None",
+        telemetry_topic: str,
+        logs_topic: str,
+        commands_topic: str,
+    ):
+        self.host = host
+        self.plaintext_port = plaintext_port
+        self.tls_port = tls_port
+        self.ca_url = ca_url
+        self.telemetry_topic = telemetry_topic
+        self.logs_topic = logs_topic
+        self.commands_topic = commands_topic
+
+    def _fields(self) -> tuple:
+        return (
+            self.host,
+            self.plaintext_port,
+            self.tls_port,
+            self.ca_url,
+            self.telemetry_topic,
+            self.logs_topic,
+            self.commands_topic,
+        )
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, MqttSettings) and self._fields() == other._fields()
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+
+class RemoteConfig:
+    """Every setting in the config file that Miasma uses."""
+
+    def __init__(self, mqtt: MqttSettings):
+        self.mqtt = mqtt
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, RemoteConfig) and self.mqtt == other.mqtt
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+
+def parse_config(text: "str | bytes") -> RemoteConfig:
+    """Parse the config file's text, pretty or minified. Raises ConfigError, naming the setting, for anything that is
+    not a JSON object holding every setting Miasma uses."""
+    try:
+        if isinstance(text, bytes):
+            text = text.decode()
+        document = json.loads(text)
+    except ValueError as error:
+        raise ConfigError(f"the config file is not JSON: {error}") from None
+    _require_object(document, "the config file")
+    mqtt = _child_object(document, "mqtt", "mqtt")
+    ports = _child_object(_child_object(mqtt, "ports", "mqtt.ports"), "tcp", "mqtt.ports.tcp")
+    topic = _child_object(mqtt, "topic", "mqtt.topic")
+    subtopics = _child_object(topic, "subtopics", "mqtt.topic.subtopics")
+    outbound = _child_object(subtopics, "out", "mqtt.topic.subtopics.out")
+    inbound = _child_object(subtopics, "in", "mqtt.topic.subtopics.in")
+    root = _topic_part(topic, "toplevel", "mqtt.topic.toplevel")
+    ca_url = None
+    if "ca" in mqtt:
+        ca_url = mqtt["ca"]
+        if not isinstance(ca_url, str) or not ca_url:
+            raise ConfigError("mqtt.ca must be an https URL")
+        try:
+            scheme = parse_url(ca_url)[0]
+        except ValueError:
+            raise ConfigError(f"mqtt.ca must be an https URL, not {ca_url!r}") from None
+        if scheme != "https":
+            raise ConfigError(f"mqtt.ca must be an https URL, not {ca_url!r}")
+    return RemoteConfig(
+        MqttSettings(
+            host=_host(mqtt, "host", "mqtt.host"),
+            plaintext_port=_port(ports, "plaintext", "mqtt.ports.tcp.plaintext"),
+            tls_port=_port(ports, "tls", "mqtt.ports.tcp.tls"),
+            ca_url=ca_url,
+            telemetry_topic=f"{root}/out/{_topic_part(outbound, 'telemetry', 'mqtt.topic.subtopics.out.telemetry')}",
+            logs_topic=f"{root}/out/{_topic_part(outbound, 'logs', 'mqtt.topic.subtopics.out.logs')}",
+            commands_topic=f"{root}/in/{_topic_part(inbound, 'commands', 'mqtt.topic.subtopics.in.commands')}",
+        )
+    )
+
+
+def _require_object(value, path: str):
+    if not isinstance(value, dict):
+        raise ConfigError(f"{path} must be a JSON object")
+
+
+def _child_object(parent: dict, key: str, path: str) -> dict:
+    if key not in parent:
+        raise ConfigError(f"{path} is missing")
+    child = parent[key]
+    _require_object(child, path)
+    return child
+
+
+def _string(parent: dict, key: str, path: str) -> str:
+    if key not in parent:
+        raise ConfigError(f"{path} is missing")
+    value = parent[key]
+    if not isinstance(value, str) or not value:
+        raise ConfigError(f"{path} must be a string that is not empty")
+    return value
+
+
+def _host(parent: dict, key: str, path: str) -> str:
+    host = _string(parent, key, path)
+    for character in " /:@":
+        if character in host:
+            raise ConfigError(f"{path} must be a host name alone, not {host!r}")
+    return host
+
+
+def _port(parent: dict, key: str, path: str) -> int:
+    if key not in parent:
+        raise ConfigError(f"{path} is missing")
+    port = parent[key]
+    # JSON's true and false arrive as bool, which Python counts as int.
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65_536:
+        raise ConfigError(f"{path} must be a whole number from 1 to 65535")
+    return port
+
+
+def _topic_part(parent: dict, key: str, path: str) -> str:
+    part = _string(parent, key, path)
+    if part.startswith("/") or part.endswith("/"):
+        raise ConfigError(f"{path} must not start or end with /")
+    for character in TOPIC_FORBIDDEN:
+        if character in part:
+            raise ConfigError(f"{path} must not hold the MQTT wildcards + and #")
+    return part
+
+
+class ConfigPoller:
+    """The config file's state: the settings in use, their ETag, and when the next check is due. `check_steps()` is
+    the check itself, stepped. The network service runs it when `due()`, and calls `check_succeeded()` or
+    `check_failed()` after."""
+
+    def __init__(self, url: str = CONFIG_URL, report: "Callable[[str], object]" = log):
+        self.url = url
+        self.report = report
+        self.config: "RemoteConfig | None" = None
+        self.etag: "str | None" = None
+        self.checks = 0
+        self.failures = 0
+        self._failures_in_a_row = 0
+        self._next_check_ms = None
+
+    def due(self) -> bool:
+        return self._next_check_ms is None or time.ticks_diff(time.ticks_ms(), self._next_check_ms) >= 0
+
+    def check_succeeded(self):
+        self.checks += 1
+        self._failures_in_a_row = 0
+        self._next_check_ms = time.ticks_add(time.ticks_ms(), CHECK_INTERVAL_MS)
+
+    def check_failed(self) -> int:
+        """Count a failed check, and return how long until the next, in milliseconds."""
+        self.failures += 1
+        delay_ms = RETRY_DELAYS_MS[min(self._failures_in_a_row, len(RETRY_DELAYS_MS) - 1)]
+        self._failures_in_a_row += 1
+        self._next_check_ms = time.ticks_add(time.ticks_ms(), delay_ms)
+        return delay_ms
+
+    def check_steps(
+        self, request: "Callable[..., Generator[None, None, HttpResponse]]" = http_request
+    ) -> "Generator[None, None, RemoteConfig | None]":
+        """Check the file, and return its settings when they differ from those in use, or None when they do not.
+        Raises ConfigError for a status other than 200 or a file that does not parse, and OSError or ValueError, as
+        `miasma.http_client.http_request()` does, when the request fails. A failure leaves the settings and the ETag
+        as they were."""
+        if self.config is not None and self.etag is not None:
+            head = yield from request("HEAD", self.url)
+            if head.status != 200:
+                raise ConfigError(f"HEAD {self.url} answered {head.status}")
+            if head.header("etag") == self.etag:
+                return None
+        response = yield from request("GET", self.url, max_body_bytes=MAX_CONFIG_BYTES)
+        if response.status != 200:
+            raise ConfigError(f"GET {self.url} answered {response.status}")
+        config = parse_config(response.body)
+        etag = response.header("etag")
+        previous_etag = self.etag
+        self.etag = etag
+        if config == self.config:
+            if etag != previous_etag:
+                self.report(f"config: {self.url} has a new ETag, {etag}, but the same settings")
+            return None
+        first = self.config is None
+        self.config = config
+        self.report(f"config: {'loaded' if first else 'new settings from'} {self.url}, ETag {etag}")
+        return config

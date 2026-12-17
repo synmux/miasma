@@ -4,8 +4,12 @@ The pages are Home, Verdicts, History and Light, as `miasma.navigation` describe
 raw readout of every sensor, behind three taps on a page's header. The live readout's loop reads every sensor on its
 own schedule and runs the screen between reads, as `miasma.ui` describes.
 
-TODO: MQTT reporting (the block diagram in "Design" in README.md), and Wi-Fi with network time (the TODO under "DS3231"
-in README.md). Both belong on the engineering screen too, once they exist.
+Wi-Fi and the config file on syn.horse run from the loop's background hook, as `miasma.network_service` describes, and
+the heartbeat gains a `network:` line. Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs
+as before.
+
+TODO: MQTT reporting (the block diagram in "Design" in README.md), and network time (the TODO under "DS3231" in
+README.md). The engineering screen has no room left for the network's state, so it goes to the console.
 """
 
 import machine
@@ -21,20 +25,28 @@ from miasma.history import HistoryStore
 from miasma.live_readout import LiveReadout, run_live_readout
 from miasma.monitor import Monitor
 from miasma.multiplexer import Multiplexer
+from miasma.network_service import NetworkService
 from miasma.readout_probes import live_readout_rows
 from miasma.screen import draw_centred_png, wait_for_timeout_or_touch
 from miasma.sensor_check import sensor_checks
 from miasma.sensor_check_screen import show_sensor_check
 from miasma.storage import forbid_flash_writes, mount_sd_card
 from miasma.ui import Ui
+from miasma.wifi import WifiLink, open_station, read_credentials
 
 # Relative to the src/ root, which is the working directory under both `just run` and a deployed boot.
 SPLASH_IMAGE_PATH = "images/splash.png"
 SPLASH_DURATION_MS = const(10_000)
 
 
-def _log_heartbeat(heartbeat: str):
-    log(f"live readout: {heartbeat}")
+def _start_network(monitor: Monitor) -> "NetworkService | None":
+    """The network service, or None when secrets.py names no Wi-Fi network."""
+    credentials = read_credentials()
+    if credentials is None:
+        log("network: off, because secrets.py has no WIFI_SSID and WIFI_PASSWORD")
+        return None
+    ssid, password = credentials
+    return NetworkService(WifiLink(open_station(), ssid, password), clock_ready=lambda: monitor.clock_set)
 
 
 def _log_values(values: str):
@@ -76,5 +88,20 @@ def run(duration_ms: "int | None" = None):
     rows = live_readout_rows(i2c, multiplexer, conditions=monitor.conditions, on_clock_set=monitor.clock_restored)
     readout = LiveReadout(rows, guard)
     ui = Ui(presto, readout, monitor)
+    network = _start_network(monitor)
+
+    def log_heartbeat(heartbeat: str):
+        log(f"live readout: {heartbeat}")
+        if network is not None:
+            log(f"network: {network.status_text()}")
+
     ui.start()
-    run_live_readout(readout, ui.after_run, duration_ms, _log_heartbeat, _log_values, idle=ui.idle)
+    run_live_readout(
+        readout,
+        ui.after_run,
+        duration_ms,
+        log_heartbeat,
+        _log_values,
+        idle=ui.idle,
+        background=None if network is None else network.tick,
+    )

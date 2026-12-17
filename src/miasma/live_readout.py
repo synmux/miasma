@@ -80,6 +80,8 @@ VALUES_INTERVAL_MS = const(30_000)
 IDLE_HOOK_INTERVAL_MS = const(20)
 # The name that the heartbeat gives the idle hook when it was the slowest thing to run.
 IDLE_HOOK_NAME = "screen"
+# The name that the heartbeat gives the background hook, the network service, when it was the slowest.
+BACKGROUND_HOOK_NAME = "network"
 
 
 class Probe:
@@ -363,6 +365,7 @@ def run_live_readout(
     heartbeat: "Callable[[str], object] | None" = None,
     values: "Callable[[str], object] | None" = None,
     idle: "Callable[[], object] | None" = None,
+    background: "Callable[[], object] | None" = None,
 ):
     """Run each row as it falls due, and call `after_run(row)` after every run, so that the screen can draw a row
     whose text changed. Sleep while no row is due. Runs forever when `duration_ms` is None, and otherwise returns once
@@ -375,6 +378,10 @@ def run_live_readout(
     is. The screens poll the touch panel and draw there. Like a row's run, one call of `idle()` delays a row that falls
     due during it, so it must stay within RUN_BUDGET_MS, and the heartbeat counts it, as IDLE_HOOK_NAME, when it is the
     slowest run.
+
+    With `background`, the loop calls `background()` on the same terms, after `idle()` when no row fell due during
+    it. The network service runs there, and the heartbeat counts it as BACKGROUND_HOOK_NAME. One of its steps can take
+    one step of a TLS handshake, up to about 650 ms, which syn accepted on 2026-12-17.
     """
     started_ms = time.ticks_ms()
     reports = []
@@ -413,8 +420,14 @@ def run_live_readout(
             readout.note_activity(IDLE_HOOK_NAME, time.ticks_diff(time.ticks_ms(), idle_started_ms))
             if readout.next_due_row() is not None:
                 continue
+        if background is not None:
+            background_started_ms = time.ticks_ms()
+            background()
+            readout.note_activity(BACKGROUND_HOOK_NAME, time.ticks_diff(time.ticks_ms(), background_started_ms))
+            if readout.next_due_row() is not None:
+                continue
         idle_ms = readout.ms_until_next_due()
-        if idle is not None:
+        if idle is not None or background is not None:
             idle_ms = min(idle_ms, IDLE_HOOK_INTERVAL_MS)
         if duration_ms is not None:
             idle_ms = min(idle_ms, duration_ms - elapsed_ms)

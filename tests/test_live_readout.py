@@ -21,6 +21,7 @@ from missing_module import call_without_module
 from miasma.bus import BusGuard
 from miasma.conditions import Conditions
 from miasma.live_readout import (
+    BACKGROUND_HOOK_NAME,
     FAILED,
     HEARTBEAT_INTERVAL_MS,
     IDLE_HOOK_INTERVAL_MS,
@@ -742,3 +743,51 @@ def test_a_slow_idle_hook_counts_towards_the_slowest_run():
 
     run_live_readout(readout, lambda row: None, 1_000, idle=idle)
     assert "slowest run 150 ms by screen" in readout.take_heartbeat()
+
+
+def test_the_background_hook_runs_between_rows_at_the_idle_interval_without_an_idle_hook():
+    readout = LiveReadout([RepeatingRow("slow", 500, 100)])
+    starts_ms = []
+    due_rows = []
+    started_ms = time.ticks_ms()
+
+    def background():
+        starts_ms.append(time.ticks_diff(time.ticks_ms(), started_ms))
+        due_rows.append(readout.next_due_row())
+
+    run_live_readout(readout, lambda row: None, 2_000, background=background)
+    gaps_ms = [later - earlier for earlier, later in zip(starts_ms, starts_ms[1:])]
+    assert max(gaps_ms) <= IDLE_HOOK_INTERVAL_MS + 100, gaps_ms
+    assert all(row is None for row in due_rows)
+
+
+def test_the_background_hook_follows_the_idle_hook_unless_a_row_fell_due():
+    readout = LiveReadout([RepeatingRow("quick", 200, 1)])
+    calls = []
+
+    def idle():
+        calls.append("idle")
+        time.sleep_ms(30)
+
+    def background():
+        calls.append("background")
+        assert readout.next_due_row() is None
+
+    run_live_readout(readout, lambda row: None, 1_000, idle=idle, background=background)
+    assert "background" in calls
+    for index, call in enumerate(calls):
+        if call == "background":
+            assert calls[index - 1] == "idle", calls[: index + 1]
+
+
+def test_a_slow_background_hook_counts_under_its_own_name():
+    readout = LiveReadout([RepeatingRow("quick", 1_000, 1)])
+
+    def idle():
+        time.sleep_ms(5)
+
+    def background():
+        time.sleep_ms(620)
+
+    run_live_readout(readout, lambda row: None, 2_000, idle=idle, background=background)
+    assert f"slowest run 620 ms by {BACKGROUND_HOOK_NAME}" in readout.take_heartbeat()

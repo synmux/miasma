@@ -1,0 +1,271 @@
+"""Tests for miasma.remote_config: the config file on syn.horse, checked by ETag and parsed into settings."""
+
+import json
+
+from assertions import expect_error
+from fake_clock import advance
+from fake_http_server import FakeHttpServer
+from fake_http_server import response as fake_response
+from sample_config import PUBLISHED
+
+from miasma.connection import NetworkError, run_steps
+from miasma.remote_config import (
+    CHECK_INTERVAL_MS,
+    CONFIG_URL,
+    MAX_CONFIG_BYTES,
+    RETRY_DELAYS_MS,
+    ConfigError,
+    ConfigPoller,
+    MqttSettings,
+    parse_config,
+)
+
+
+def published() -> dict:
+    return json.loads(PUBLISHED)
+
+
+def config_text(document: dict) -> str:
+    return json.dumps(document)
+
+
+def test_the_published_file_parses_into_mqtt_settings():
+    settings = parse_config(PUBLISHED).mqtt
+    assert settings.host == "test.mosquitto.org"
+    assert settings.plaintext_port == 1883
+    assert settings.tls_port == 8883
+    assert settings.ca_url == "https://test.mosquitto.org/ssl/mosquitto.org.crt"
+    assert settings.telemetry_topic == "syn.horse/miasma/out/telemetry"
+    assert settings.logs_topic == "syn.horse/miasma/out/logs"
+    assert settings.commands_topic == "syn.horse/miasma/in/commands"
+
+
+def test_minified_and_pretty_text_and_bytes_parse_the_same():
+    minified = config_text(published())
+    assert "\n" not in minified
+    assert parse_config(minified) == parse_config(PUBLISHED)
+    assert parse_config(PUBLISHED.encode()) == parse_config(PUBLISHED)
+    assert parse_config(PUBLISHED.replace("  ", "\t").replace("\n", "\r\n")) == parse_config(PUBLISHED)
+
+
+def test_the_websocket_ports_and_unknown_keys_are_not_needed():
+    document = published()
+    del document["mqtt"]["ports"]["ws"]
+    document["mqtt"]["future"] = {"anything": [1, 2, 3]}
+    document["display"] = {"brightness": 0.5}
+    assert parse_config(config_text(document)) == parse_config(PUBLISHED)
+
+
+def test_without_a_ca_url_the_broker_is_verified_against_the_web_roots():
+    document = published()
+    del document["mqtt"]["ca"]
+    assert parse_config(config_text(document)).mqtt.ca_url is None
+
+
+def check_rejected(change, expected_path: str):
+    document = published()
+    change(document)
+    error = expect_error(ConfigError, lambda: parse_config(config_text(document)))
+    assert expected_path in str(error), (expected_path, str(error))
+
+
+def test_every_setting_is_checked_and_a_bad_one_is_named_by_its_path():
+    mqtt = "mqtt"
+    check_rejected(lambda document: document.pop(mqtt), "mqtt")
+    check_rejected(lambda document: document[mqtt].pop("host"), "mqtt.host")
+    check_rejected(lambda document: document[mqtt].update(host=""), "mqtt.host")
+    check_rejected(lambda document: document[mqtt].update(host="mqtt://test.mosquitto.org"), "mqtt.host")
+    check_rejected(lambda document: document[mqtt].update(host=42), "mqtt.host")
+    check_rejected(lambda document: document[mqtt]["ports"]["tcp"].pop("tls"), "mqtt.ports.tcp.tls")
+    check_rejected(lambda document: document[mqtt]["ports"]["tcp"].update(tls="8883"), "mqtt.ports.tcp.tls")
+    check_rejected(lambda document: document[mqtt]["ports"]["tcp"].update(tls=True), "mqtt.ports.tcp.tls")
+    check_rejected(lambda document: document[mqtt]["ports"]["tcp"].update(tls=8883.5), "mqtt.ports.tcp.tls")
+    check_rejected(lambda document: document[mqtt]["ports"]["tcp"].update(plaintext=0), "mqtt.ports.tcp.plaintext")
+    check_rejected(lambda document: document[mqtt]["ports"]["tcp"].update(plaintext=65_536), "mqtt.ports.tcp.plaintext")
+    check_rejected(lambda document: document[mqtt]["ports"].pop("tcp"), "mqtt.ports.tcp")
+    check_rejected(lambda document: document[mqtt].update(ca="http://example.org/ca.crt"), "mqtt.ca")
+    check_rejected(lambda document: document[mqtt].update(ca=7), "mqtt.ca")
+    check_rejected(lambda document: document[mqtt]["topic"].update(toplevel="syn.horse/#"), "mqtt.topic.toplevel")
+    check_rejected(lambda document: document[mqtt]["topic"].update(toplevel="/syn.horse/"), "mqtt.topic.toplevel")
+    check_rejected(lambda document: document[mqtt]["topic"].update(toplevel=""), "mqtt.topic.toplevel")
+    subtopics = "subtopics"
+    check_rejected(
+        lambda document: document[mqtt]["topic"][subtopics]["out"].update(telemetry="a+b"),
+        "mqtt.topic.subtopics.out.telemetry",
+    )
+    check_rejected(
+        lambda document: document[mqtt]["topic"][subtopics]["out"].pop("logs"), "mqtt.topic.subtopics.out.logs"
+    )
+    check_rejected(
+        lambda document: document[mqtt]["topic"][subtopics]["in"].update(commands=["commands"]),
+        "mqtt.topic.subtopics.in.commands",
+    )
+
+
+def test_text_that_is_not_a_json_object_raises_config_error():
+    for text in ("", "mqtt: {}", "[1, 2, 3]", '"text"', '{"mqtt": ', b"\xff\xfe"):
+        expect_error(ConfigError, lambda text=text: parse_config(text))
+
+
+def test_a_key_left_without_a_value_counts_as_missing():
+    # MicroPython's json reads {"a": 1, "host": } as {"a": 1} rather than raising, when the brace follows the colon, so
+    # only the check for the key catches it.
+    document = published()
+    del document["mqtt"]["host"]
+    text = config_text(document)
+    assert text.endswith("}}"), text[-10:]
+    text = text[:-2] + ', "host": }}'
+    error = expect_error(ConfigError, lambda: parse_config(text))
+    assert "mqtt.host" in str(error), str(error)
+
+
+def test_settings_compare_by_value():
+    first = parse_config(PUBLISHED).mqtt
+    second = parse_config(PUBLISHED).mqtt
+    assert first == second
+    # MicroPython does not derive != from ==, so MqttSettings defines both.
+    assert (first != second) is False
+    document = published()
+    document["mqtt"]["ports"]["tcp"]["tls"] = 8884
+    assert parse_config(config_text(document)).mqtt != first
+    assert first != "not settings"
+    assert isinstance(first, MqttSettings)
+
+
+def response(status: int = 200, etag: "str | None" = '"one"', body: "str | bytes" = PUBLISHED):
+    return fake_response(status, etag, body)
+
+
+def quiet(line: str):
+    pass
+
+
+def check(poller: ConfigPoller, server: FakeHttpServer):
+    return run_steps(poller.check_steps(server), limit=100)
+
+
+def changed_document_text() -> str:
+    document = published()
+    document["mqtt"]["host"] = "broker.example.org"
+    return config_text(document)
+
+
+def test_the_first_check_gets_the_file_without_a_head():
+    poller = ConfigPoller(report=quiet)
+    server = FakeHttpServer(("GET", response()))
+    config = check(poller, server)
+    assert config is not None
+    assert config.mqtt.host == "test.mosquitto.org"
+    assert poller.config is config
+    assert poller.etag == '"one"'
+    assert server.requests == [("GET", CONFIG_URL, MAX_CONFIG_BYTES)]
+
+
+def test_a_head_with_the_same_etag_ends_the_check():
+    poller = ConfigPoller(report=quiet)
+    check(poller, FakeHttpServer(("GET", response())))
+    server = FakeHttpServer(("HEAD", response(body=b"")))
+    assert check(poller, server) is None
+    assert [request[0] for request in server.requests] == ["HEAD"]
+
+
+def test_a_new_etag_fetches_the_file_and_returns_the_new_settings():
+    poller = ConfigPoller(report=quiet)
+    check(poller, FakeHttpServer(("GET", response())))
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"two"', body=changed_document_text()))
+    )
+    config = check(poller, server)
+    assert config is not None and config.mqtt.host == "broker.example.org"
+    assert poller.etag == '"two"'
+
+
+def test_a_new_etag_with_the_same_settings_changes_nothing_but_the_etag():
+    poller = ConfigPoller(report=quiet)
+    first = check(poller, FakeHttpServer(("GET", response())))
+    reformatted = config_text(published())
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"two"', body=reformatted))
+    )
+    assert check(poller, server) is None
+    assert poller.config is first
+    assert poller.etag == '"two"'
+
+
+def test_the_etag_kept_is_the_one_on_the_body_that_was_read():
+    # The edge may answer the HEAD and the GET from different copies, so the GET's ETag is the one that matches the
+    # settings in use.
+    poller = ConfigPoller(report=quiet)
+    check(poller, FakeHttpServer(("GET", response())))
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"three"', body=changed_document_text()))
+    )
+    check(poller, server)
+    assert poller.etag == '"three"'
+
+
+def test_without_an_etag_every_check_fetches_the_file():
+    poller = ConfigPoller(report=quiet)
+    check(poller, FakeHttpServer(("GET", response(etag=None))))
+    server = FakeHttpServer(("GET", response(etag=None)))
+    assert check(poller, server) is None
+    assert [request[0] for request in server.requests] == ["GET"]
+
+
+def test_a_head_that_loses_its_etag_fetches_the_file():
+    poller = ConfigPoller(report=quiet)
+    check(poller, FakeHttpServer(("GET", response())))
+    server = FakeHttpServer(("HEAD", response(etag=None, body=b"")), ("GET", response(etag=None)))
+    assert check(poller, server) is None
+    assert [request[0] for request in server.requests] == ["HEAD", "GET"]
+    assert poller.etag is None
+
+
+def test_a_failed_check_keeps_the_settings_in_use():
+    poller = ConfigPoller(report=quiet)
+    first = check(poller, FakeHttpServer(("GET", response())))
+    failures = (
+        FakeHttpServer(("HEAD", response(status=404, body=b""))),
+        FakeHttpServer(("HEAD", response(etag='"two"', body=b"")), ("GET", response(status=500, etag='"two"'))),
+        FakeHttpServer(
+            ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"two"', body='{"mqtt": {}}'))
+        ),
+        FakeHttpServer(("HEAD", NetworkError("timed out connecting to syn.horse:443"))),
+    )
+    for server in failures:
+        error = None
+        try:
+            check(poller, server)
+        except (OSError, ValueError) as raised:
+            error = raised
+        assert error is not None
+        assert poller.config is first
+        assert poller.etag == '"one"'
+
+
+def test_a_not_found_status_names_the_status():
+    poller = ConfigPoller(report=quiet)
+    error = expect_error(ConfigError, lambda: check(poller, FakeHttpServer(("GET", response(status=404, body="{}")))))
+    assert "404" in str(error), str(error)
+
+
+def test_a_check_is_due_at_once_then_every_interval_and_sooner_after_failures():
+    poller = ConfigPoller(report=quiet)
+    assert poller.due()
+    poller.check_succeeded()
+    assert not poller.due()
+    advance(CHECK_INTERVAL_MS - 1)
+    assert not poller.due()
+    advance(1)
+    assert poller.due()
+    for delay_ms in RETRY_DELAYS_MS + (RETRY_DELAYS_MS[-1],):
+        poller.check_failed()
+        advance(delay_ms - 1)
+        assert not poller.due(), delay_ms
+        advance(1)
+        assert poller.due(), delay_ms
+    poller.check_succeeded()
+    advance(CHECK_INTERVAL_MS)
+    poller.check_failed()
+    advance(RETRY_DELAYS_MS[0])
+    assert poller.due(), "a success resets the retry delays"

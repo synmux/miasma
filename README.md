@@ -65,7 +65,7 @@ flowchart LR
 
 The Presto runs from a 5 V supply plugged into its own USB-C port. The build has no battery. In the [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf), a Schottky diode takes USB power to the system rail, which feeds the backlight driver and the ambient LEDs. `miasma.app` builds `Presto(ambient_light=True)`, which turns the ambient LEDs on, so they count in the USB supply's total. An NCP115 regulator makes the 3.3 V rail from the system rail.
 
-The 3.3 V rail has the tighter budget. It feeds the RP2350, the wireless module, the flash and PSRAM chips, the display logic, the microSD slot, and the Qw/ST port, so every I2C board shares it. Building a `Presto` activates the wireless module on every run, because its constructor builds an `EzWiFi`, which calls `network.WLAN(network.STA_IF).active(True)`. Miasma never connects, as the TODO under "DS3231" says. onsemi rates the [NCP115](https://www.onsemi.com/download/data-sheet/pdf/ncp115-d.pdf) for 300 mA.
+The 3.3 V rail has the tighter budget. It feeds the RP2350, the wireless module, the flash and PSRAM chips, the display logic, the microSD slot, and the Qw/ST port, so every I2C board shares it. Building a `Presto` activates the wireless module on every run, because its constructor builds an `EzWiFi`, which calls `network.WLAN(network.STA_IF).active(True)`, and Miasma then joins the Wi-Fi network in `secrets.py`, as "Network" describes, so the module transmits whenever Miasma runs. onsemi rates the [NCP115](https://www.onsemi.com/download/data-sheet/pdf/ncp115-d.pdf) for 300 mA.
 
 Two sensors take a large share of that rail. The [PMSA003I](https://www.adafruit.com/product/4632) draws up to 100 mA at 5 V while active. Adafruit's board makes that 5 V from the 3.3 V rail with an [AP3602A](https://www.diodes.com/datasheet/download/AP3602A.pdf) charge pump, which doubles the voltage and so draws about twice its output current, so the sensor can take about 200 mA from the rail. The [SCD-41](https://sensirion.com/media/documents/48C4B7FB/64C134E7/Sensirion_SCD4x_Datasheet.pdf) averages 15 mA in its default periodic mode, and the low-power periodic mode that `Scd41.start_low_power_periodic()` starts brings the average down to 3.2 mA. Each measurement draws a typical 175 mA at 3.3 V and at most 205 mA, and Sensirion counts that as a sustained current.
 
@@ -610,11 +610,11 @@ The driver sets the ambient temperature in Bosch's API to a fixed 20 °C, which 
 | `MAX_ATIME`, `MAX_ASTEP`, `MAX_COUNT`                                                                                       | constant | `255`, `65534`, and `65535`                                                                                                                                                                                 |
 | `READ_TIMEOUT_MARGIN_MS`                                                                                                    | constant | `1000`, how long `read()` waits past the expected measurement time                                                                                                                                          |
 | `CHANNEL_PEAK_WAVELENGTHS_NM`, `CHANNELS_BY_WAVELENGTH`                                                                     | constant | Each channel's peak wavelength, from F1 at 405 nm to the near-infrared (NIR) channel at 855 nm, and the channel names in that order                                                                         |
-| `TYPICAL_RESPONSIVITY_COUNTS`, `RESPONSIVITY_GAIN`, `RESPONSIVITY_INTEGRATION_TIME_MS`, `RESPONSIVITY_IRRADIANCE_MW_PER_M2` | constant | The datasheet's typical responsivity for each channel (its Figure 8), and `1024`, `27.8`, and `155`, the gain, integration time in ms, and irradiance in mW/m² it was measured at |
-| `CURVE_PEAK_RESPONSIVITY`, `PEAK_RESPONSIVITY_COUNTS`                                                                       | constant | Each channel's peak spectral responsivity, read from the datasheet's Figure 11, and the counts at its peak, scaled so that the visible channels add up to the Figure 8 total |
+| `TYPICAL_RESPONSIVITY_COUNTS`, `RESPONSIVITY_GAIN`, `RESPONSIVITY_INTEGRATION_TIME_MS`, `RESPONSIVITY_IRRADIANCE_MW_PER_M2` | constant | The datasheet's typical responsivity for each channel (its Figure 8), and `1024`, `27.8`, and `155`, the gain, integration time in ms, and irradiance in mW/m² it was measured at                           |
+| `CURVE_PEAK_RESPONSIVITY`, `PEAK_RESPONSIVITY_COUNTS`                                                                       | constant | Each channel's peak spectral responsivity, read from the datasheet's Figure 11, and the counts at its peak, scaled so that the visible channels add up to the Figure 8 total                                |
 | `integration_time_ms(atime, astep)`, `full_scale_count(atime, astep)`                                                       | function | (ATIME + 1) × (ASTEP + 1) × 2.78 µs in milliseconds, and the highest raw count for those settings                                                                                                           |
 | `basic_counts(raw_count, gain, integration_time)`                                                                           | function | Raw counts divided by gain and by integration time in milliseconds                                                                                                                                          |
-| `irradiance_mw_per_m2(channel_name, basic_count)`                                                                           | function | An irradiance estimate from the peak responsivity                                                                                                                                                        |
+| `irradiance_mw_per_m2(channel_name, basic_count)`                                                                           | function | An irradiance estimate from the peak responsivity                                                                                                                                                           |
 | `As7343Reading`                                                                                                             | class    | `raw_counts`, `basic_counts`, and `irradiance_mw_per_m2`, each a dictionary keyed by channel name, with `saturated`, `gain`, and `integration_time_ms`                                                      |
 | `As7343(route)`                                                                                                             | class    | Checks the part ID, stops any measurement left running, turns the LED off, and powers the chip off                                                                                                          |
 | `As7343.configure(gain=DEFAULT_GAIN, atime=DEFAULT_ATIME, astep=DEFAULT_ASTEP, channel_count=DEFAULT_CHANNEL_COUNT)`        | method   | Sets all four settings for every later `read()`. A setting left out goes back to its default, not to its last value. Raises `ValueError` for a value the chip cannot take, and keeps the previous settings. |
@@ -824,9 +824,9 @@ clock.save_system_clock()
 
 Call `save_system_clock()` only after something has set the Presto's clock. The rp2 port starts that clock at 2021-01-01 after power-up or a hard reset, and saving it then replaces a good time with that date. `ntptime` sets the clock to UTC, so the DS3231 keeps UTC too.
 
-TODO: connect to Wi-Fi and set the clock over the Network Time Protocol. Nothing in Miasma does either yet, so nothing calls `ntptime.settime()` or `save_system_clock()`. The restore at start-up is done. The firmware already has what the rest needs, `ezwifi` with the credentials in `secrets.py` and `ntptime.settime()`, and the example in this section shows the order. Until then, `just set-clock` sets the DS3231 by hand, and nothing corrects its drift. The datasheet puts that at ±2 ppm between 0 °C and 40 °C, or about a minute a year.
+TODO: set the clock over the Network Time Protocol. Miasma joins Wi-Fi now, as "Network" describes, but nothing calls `ntptime.settime()` or `save_system_clock()` yet. The restore at start-up is done. `ntptime.settime()` waits up to 1 s for its answer, longer than the loop allows, and on 2026-12-17 three calls in a row timed out on syn's network, so network time needs a stepped request of its own, as "Network" describes for HTTPS. Without it, a Presto whose DS3231 is missing or has lost its time never sets its clock, and so never makes an HTTPS request. Until then, `just set-clock` sets the DS3231 by hand, and nothing corrects its drift. The datasheet puts that at ±2 ppm between 0 °C and 40 °C, or about a minute a year.
 
-The update check in "Over-the-air updates" needs Wi-Fi too, so the TODO above is the first step of that design.
+The update check in "Over-the-air updates" needs network time too, so the TODO above is the first step of that design.
 
 Hinch's driver reads and decodes the time well, so the wrapper uses it for the time, the presence check, and the temperature. The driver leaves four gaps, which the wrapper fills:
 
@@ -1231,7 +1231,7 @@ Nobody has tested whether a disturber that lands between a strike and the next p
 
 `miasma.live_readout` runs the rows, and it imports nothing from the firmware's display modules, so the logic tests run it on the fake clock. `miasma.readout_probes` sets each sensor's schedule, the text of its row, and what it publishes. `miasma.engineering_screen` draws the rows, and "Screens and navigation" below describes it. The rows' text is ASCII, with `C` for degrees Celsius, `uT` for microtesla, and `ug/m3` and `um` for the PMSA003I. PicoGraphics' bitmap6 font draws every letter as a capital. On 2026-12-16 the Presto showed that `°` draws a degree glyph in bitmap6 at scale 2, so Home's temperature tile writes `°C`. Nobody has checked other characters outside ASCII, and the rows keep to ASCII.
 
-The loop gives the screen its time through an idle hook. While no row is due, `run_live_readout()` calls `idle()`, and while none is due it calls it at least every `IDLE_HOOK_INTERVAL_MS`, 20 ms, the touch panel's poll interval. The hook never runs while a row is due, and it delays a row that falls due while it runs, as a row's run does, so one call must stay within `RUN_BUDGET_MS`. The heartbeat counts the hook as `IDLE_HOOK_NAME`, `screen`, when it is the slowest run. `after_run(row)` still runs after every row's run, so that the screen can log the row's announcement and draw a changed row.
+The loop gives the screen its time through an idle hook. While no row is due, `run_live_readout()` calls `idle()`, and while none is due it calls it at least every `IDLE_HOOK_INTERVAL_MS`, 20 ms, the touch panel's poll interval. The hook never runs while a row is due, and it delays a row that falls due while it runs, as a row's run does, so one call must stay within `RUN_BUDGET_MS`. The heartbeat counts the hook as `IDLE_HOOK_NAME`, `screen`, when it is the slowest run. A second hook, `background()`, runs on the same terms after `idle()`, unless a row fell due during `idle()`. The network service runs there, as "Network" describes, and the heartbeat counts it as `BACKGROUND_HOOK_NAME`, `network`. `after_run(row)` still runs after every row's run, so that the screen can log the row's announcement and draw a changed row.
 
 The DS3231's row copies the DS3231's time into the Presto's clock with `restore_system_clock()` every time it builds the sensor, which is at start-up and after every failure. It does so unless the oscillator stop flag is set, and it then calls `on_clock_set()`. The monitor acts on the first call only, as "Conditions and history" below explains.
 
@@ -1248,13 +1248,13 @@ The DS3231's row copies the DS3231's time into the Presto's clock with `restore_
 | `ReadingProbe(name, interval_ms, line_count, open_sensor, read, lines, publish=None)`                                                                                                                      | class     | In `miasma.readout_probes`. A probe for a wrapper that measures on demand. `open_sensor(route)` builds the wrapper, `read(sensor)` takes a reading, and `lines(reading)` turns it into the row's lines. `publish(reading)`, when given, passes the reading on to the conditions.                                                                                                                                                                                                                                                                                                                                 |
 | `Scd41Probe(publish=None)`, `Pmsa003iProbe(report=log, publish=None)`, `Ds3231Probe(on_clock_set=None)`, `As3935Probe(report=log, publish_event=None, publish_distance=None)`                              | classes   | In `miasma.readout_probes`. The probes with rules of their own. `Pmsa003iProbe` keeps one `Pmsa003iDiagnostics` across every build, and its `publish(reading, settling_seconds_left)` gets each reading with the seconds left until it settles. `Ds3231Probe` copies the DS3231's time into the Presto's clock at every build and then calls `on_clock_set()`. `As3935Probe` sends each AS3935 event to `report` as it reads it, to `publish_event(event)`, and each storm distance to `publish_distance(km)`.                                                                                                   |
 | `LiveReadout(rows, guard=None)`                                                                                                                                                                            | class     | The rows, with `next_due_row()`, which picks the row to run next, `ms_until_next_due()`, `note_run(row, duration_ms)`, `note_activity(name, duration_ms)`, which counts something that is not a row, such as the idle hook, towards the slowest run, `take_heartbeat()`, which returns the heartbeat line and starts the slowest run afresh, and `take_values()`, which returns one line per row with what the row shows. The guard supplies the heartbeat's bus part.                                                                                                                                           |
-| `run_live_readout(readout, after_run, duration_ms=None, heartbeat=None, values=None, idle=None)`                                                                                                           | function  | Runs each row as it falls due, and calls `after_run(row)` after every run. Calls `heartbeat(text)` every `HEARTBEAT_INTERVAL_MS` when `heartbeat` is given, and `values(line)` for each row every `VALUES_INTERVAL_MS` when `values` is given. Calls `idle()` only while no row is due, and at least every `IDLE_HOOK_INTERVAL_MS` while none is, when `idle` is given. Runs forever unless `duration_ms` is given.                                                                                                                                                                                              |
+| `run_live_readout(readout, after_run, duration_ms=None, heartbeat=None, values=None, idle=None, background=None)`                                                                                          | function  | Runs each row as it falls due, and calls `after_run(row)` after every run. Calls `heartbeat(text)` every `HEARTBEAT_INTERVAL_MS` when `heartbeat` is given, and `values(line)` for each row every `VALUES_INTERVAL_MS` when `values` is given. Calls `idle()` only while no row is due, and at least every `IDLE_HOOK_INTERVAL_MS` while none is, when `idle` is given, and `background()` on the same terms after it. Runs forever unless `duration_ms` is given.                                                                                                                                               |
 | `ReadoutRow(name, line_count, urgent=False)`                                                                                                                                                               | class     | The base class: `name`, `line_count`, `urgent`, `status`, `lines`, `message`, `due_ms`, `needs_drawing`, `success_count`, `failure_count`, `run()`, `mark_drawn()`, `take_announcement()`, `summary()`, the row's part of the heartbeat, and `take_heartbeat_detail()`, a part of its own after the rows, or None                                                                                                                                                                                                                                                                                                |
 | `SensorRow(probe, route)`                                                                                                                                                                                  | class     | A row that reads a sensor through a `Probe`, and builds the sensor again after a failure                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `Probe(name, interval_ms, line_count, first_reading_delay_ms=0, not_ready_retry_ms=0, stale_after_ms=None, urgent=False)`                                                                                  | class     | What a row reads. `interval_ms` runs from the start of one reading to the start of the next, and `first_reading_delay_ms` from building the sensor to its first reading. When `sample()` returns None, the row asks again `not_ready_retry_ms` later. It fails once `stale_after_ms` passes without a reading, unless that is None. An urgent probe runs before any other due row. A subclass implements `open(route)`, `sample()`, and `close()`, and may implement `take_heartbeat_detail()`, which returns the probe's own part of the heartbeat, or None. `miasma.readout_probes` holds one for each sensor. |
 | `STARTING`, `WAITING`, `LIVE`, `FAILED`                                                                                                                                                                    | constants | A row's states, which `STATUSES` holds. A starting row shows `STARTING_TEXT`, `starting`, and a waiting row shows `WAITING_TEXT`, `waiting for first reading`.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `RETRY_INTERVAL_MS`, `LONGEST_IDLE_MS`, `HEARTBEAT_INTERVAL_MS`, `VALUES_INTERVAL_MS`                                                                                                                      | constants | `10_000`, the wait before a failed row builds its sensor again, `1000`, the longest the loop sleeps at once, `60_000`, the time between heartbeats, and `30_000`, the time between two logs of every row's values                                                                                                                                                                                                                                                                                                                                                                                                |
-| `IDLE_HOOK_INTERVAL_MS`, `IDLE_HOOK_NAME`                                                                                                                                                                  | constants | `20`, the longest the loop goes without calling the idle hook while no row is due, and `"screen"`, the name that the heartbeat gives the hook when it is the slowest run                                                                                                                                                                                                                                                                                                                                                                                                                                         |     |
+| `IDLE_HOOK_INTERVAL_MS`, `IDLE_HOOK_NAME`, `BACKGROUND_HOOK_NAME`                                                                                                                                          | constants | `20`, the longest the loop goes without calling the idle hook while no row is due, `"screen"`, the name that the heartbeat gives the idle hook when it is the slowest run, and `"network"`, the background hook's                                                                                                                                                                                                                                                                                                                                                                                                |     |
 
 ### Screens and navigation
 
@@ -1610,6 +1610,125 @@ The design in "Over-the-air updates" moves the count into its boot stage, becaus
 | `request_count_reset(path=RESTARTS_PATH)`                            | function  | Puts `RESET_REQUEST` in `path`, so the next boot from flash sets the count to 0 and does not count itself. `just zero-restarts` calls it.                                                                                                                                                                             |
 | `RESTARTS_PATH`, `RESET_REQUEST`                                     | constants | `/RESTARTS.txt`, and `reset`                                                                                                                                                                                                                                                                                          |
 
+### Network
+
+Miasma joins the Wi-Fi network named in `secrets.py` and checks a config file on syn.horse every 10 minutes. The config file already holds the settings for MQTT reporting, which comes next. All of it runs from the live readout's loop, in small steps between the sensor rows, so the screen and the sensors keep going while the network waits. Without Wi-Fi credentials in `secrets.py`, `run()` logs `network: off, because secrets.py has no WIFI_SSID and WIFI_PASSWORD`, and the rest runs as before.
+
+#### How it shares the loop
+
+`run_live_readout()` calls `NetworkService.tick()` from its background hook. The hook runs after the screen's idle hook, and only while no row is due. Each tick polls the Wi-Fi link, which never waits, and then takes one step of the network operation in progress or starts the next one that is due. An operation is a Python generator that yields wherever it would wait for the network, so one step lasts only as long as the work in it. The heartbeat counts that work as `network`, and `run()` logs a line of its own after each heartbeat:
+
+```plaintext
+Miasma [    114.405] network: wifi up -84 dBm, config checked 0 min ago
+```
+
+Two kinds of step still block because the firmware gives no way to split them:
+
+- A name lookup waits for the name server. It took about 100 ms on 2026-12-17, and 7 s when no answer came. `AddressCache` keeps each server's address for an hour.
+- mbedtls does each step of a TLS handshake's arithmetic in one call. With the certificates that Miasma trusts, the longest measured step took 738 ms.
+
+syn agreed on 2026-12-17 that a stall of about 2 s every 10 minutes is acceptable, and the stepped design stays inside that. A blocking handshake would not have: it held the loop for up to 5.3 s on the same day, most of it spent waiting for the radio.
+
+A thread is no way round it. MicroPython's `_thread` runs its one extra thread on the RP2350's second core, and the Presto's display driver already runs there. asyncio does not help either because it switches tasks only between calls, and the arithmetic happens inside one.
+
+`NetworkService` abandons an operation that is still running when the Wi-Fi link drops, or after `OPERATION_TIMEOUT_MS`. Closing the operation's generator closes its connection, and the operation counts as failed.
+
+#### Measurements
+
+The development Presto took these figures on 2026-12-17, at about −84 dBm, with nothing else on the radio.
+
+| What                                                               | Time                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Joining the Wi-Fi network                                          | 0.5 s to 3 s, then up to 20 s more for DHCP. One attempt found no access point. |
+| A name lookup                                                      | About 100 ms, and 7 s when no answer came                                       |
+| A blocking TLS handshake to syn.horse                              | 0.9 s to 5.3 s                                                                  |
+| The longest step of a stepped handshake to syn.horse               | 628 ms with WE1 trusted, and 1460 ms with the roots alone                       |
+| The longest step of a stepped handshake to test.mosquitto.org      | 347 ms to its MQTT port, and 603 ms to its web server                           |
+| The first config check, a GET                                      | 1.6 s in 35 steps, the longest 738 ms                                           |
+| A later config check, a HEAD                                       | 1.2 s in 22 steps, the longest 701 ms                                           |
+| Building the TLS context of 12 certificates                        | 60 ms to 80 ms, and about 27 KB of heap                                         |
+| An MQTT connection over TLS, blocking, from name lookup to CONNACK | 2.2 s                                                                           |
+
+Three calls of `ntptime.settime()` timed out on syn's network that evening, although one had worked an hour before.
+
+#### Wi-Fi
+
+`WifiLink` joins the network and keeps the link up. The firmware's `ezwifi.connect()` would do the join, but it runs asyncio to completion with up to 10 attempts of up to 60 s each, so it could hold the loop for minutes. `WifiLink` calls the station interface's `connect()`, which returns at once, and then reads `status()` from the loop, at most every `STATUS_POLL_INTERVAL_MS`, until the link comes up or the join fails. It takes the network's name and password from `secrets.py`, as `ezwifi` does.
+
+A failed join waits `RETRY_DELAYS_MS` before the next attempt, from 5 s up to 5 minutes, and a successful one resets the delay. A join that has not finished after `JOIN_TIMEOUT_MS`, 60 s, counts as failed. A lost link is joined again 5 s later. The log names each failure's reason and each join's signal strength and address, never the network's name or password.
+
+#### HTTPS
+
+The firmware has two HTTP clients, and neither fits. `urllib.urequest` throws the response headers away, and the config check needs the ETag. Both it and `requests` set `tls.CERT_NONE`, so neither checks who answered. `miasma.http_client` sends HTTP/1.1 HEAD and GET requests over `miasma.connection`'s stepped connections, and verifies every https server's certificate.
+
+`miasma.trust` holds the certificates that Miasma trusts. syn.horse sits behind Cloudflare, whose Universal SSL certificates come from Let's Encrypt, Google Trust Services or SSL.com, with Sectigo for backup certificates. Cloudflare picks the authority and may change it at any renewal, so `WEB_TRUST_ANCHORS_PEM` holds the root certificates of all four. Each came from its authority's own site, or from crt.sh, looked up by its SHA-256 fingerprint, and `tests/test_trust.py` checks every certificate against the fingerprints that `TRUST_ANCHOR_FINGERPRINTS` records. None comes from Mozilla's bundle, whose collection is under the Mozilla Public License.
+
+The bundle also holds WE1, the intermediate certificate that issues syn.horse's certificate today. mbedtls then trusts WE1 directly and skips checking its P-384 signature from GTS Root R4, which was the slowest single step of a handshake, at 1460 ms. Anything that WE1 signs, GTS Root R4 already vouches for, so WE1 adds speed and no trust. When syn.horse moves to another issuer, the roots still verify it, more slowly. WE1 expires on 2029-02-20.
+
+mbedtls checks every certificate's dates against the Presto's clock, which reads 2021-01-01 after power-up until the DS3231's row sets it. So `NetworkService` makes no HTTPS request until `Monitor.clock_set` is True and logs `network: waiting for the clock, ...` once while it waits. Without a working DS3231 the network stops there, until network time arrives, as the TODO under "DS3231" says. The firmware's TLS speaks TLS 1.2 only, and has the P-256 curve but not X25519. Both servers offer what it needs.
+
+#### The config file
+
+syn publishes the config file at `https://syn.horse/miasma/config.json`. It is JSON because the firmware parses JSON in C and has no YAML parser:
+
+```json
+{
+  "mqtt": {
+    "topic": {
+      "toplevel": "syn.horse/miasma",
+      "subtopics": {
+        "out": { "telemetry": "telemetry", "logs": "logs" },
+        "in": { "commands": "commands" }
+      }
+    },
+    "host": "test.mosquitto.org",
+    "ca": "https://test.mosquitto.org/ssl/mosquitto.org.crt",
+    "ports": {
+      "tcp": { "plaintext": 1883, "tls": 8883 },
+      "ws": { "plaintext": 8080, "tls": 8081 }
+    }
+  }
+}
+```
+
+`remote/config.example.json` in this repository holds the same file. The `ws` ports are unused because Miasma's MQTT client speaks plain TCP. Miasma ignores keys it does not know, so the file can grow before the code does, and it reads the file the same whether it is pretty or minified.
+
+The first check after start-up fetches the file with a GET. After that, every `CHECK_INTERVAL_MS`, 10 minutes, a HEAD asks for its ETag, the tag that the server gives each version of the file, and only a new ETag brings another GET. The ETag that Miasma keeps is the GET's, because Cloudflare's edge may answer the HEAD and the GET from different copies. A new ETag on the same settings changes nothing.
+
+Each request sends `Cache-Control: no-cache` and `Pragma: no-cache`. On 2026-12-17 Cloudflare still answered such requests from its cache, as `cf-cache-status: HIT` showed, and so it did for a URL with an added query string. The file's own `cache-control: public, max-age=0, must-revalidate` is what makes the edge check with the origin.
+
+A check that fails keeps the settings in use and tries again after `RETRY_DELAYS_MS`, from 30 s up to 10 minutes. A file that does not parse counts as a failure, and so does any status but 200. MicroPython's `json` is looser than the standard: it reads `{"host": }` as `{}` and accepts a trailing comma. So `parse_config()` checks every setting it uses and names the first bad one by its path, such as `mqtt.ports.tcp.tls`.
+
+New settings apply without a restart. Until MQTT arrives, Miasma only keeps them.
+
+#### Names
+
+| Name                                                                                                                                                | Kind     | Meaning                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WifiLink(wlan, ssid, password, report=log)`                                                                                                        | class    | In `miasma.wifi`. `poll(now_ms)` joins, follows a join, and notices a lost link, never waiting. `connected`, `state`, `joins`, `drops`, `last_failure`, and `status_text()` describe the link       |
+| `read_credentials(module_name="secrets")`, `open_station()`                                                                                         | function | In `miasma.wifi`. The network's name and password, or None when either is missing or empty, and the Presto's station interface                                                                      |
+| `DOWN`, `JOINING`, `UP`                                                                                                                             | constant | In `miasma.wifi`. The link's states                                                                                                                                                                 |
+| `STATUS_POLL_INTERVAL_MS`, `JOIN_TIMEOUT_MS`, `RETRY_DELAYS_MS`                                                                                     | constant | In `miasma.wifi`. `500`, `60_000`, and the delays from 5 s to 5 minutes between failed joins                                                                                                        |
+| `STAT_IDLE`, `STAT_CONNECTING`, `LINK_NO_ADDRESS`, `STAT_GOT_IP`, `STAT_CONNECT_FAIL`, `STAT_NO_AP_FOUND`, `STAT_WRONG_PASSWORD`, `FAILURE_REASONS` | constant | In `miasma.wifi`. The CYW43's link states, as `status()` returns them, and the words for each failure. The firmware names all but 2, joined but waiting for DHCP                                    |
+| `NetworkError`                                                                                                                                      | class    | In `miasma.connection`. An `OSError` whose message names what failed                                                                                                                                |
+| `AddressCache(resolve=None)`                                                                                                                        | class    | In `miasma.connection`. `address(host, port)` looks a server up once and keeps the answer for `ADDRESS_LIFETIME_MS`, an hour. `forget(host, port)` drops it after a failure                         |
+| `open_connection(host, port, tls_context=None, addresses=None, new_socket=None, new_poll=None)`                                                     | function | In `miasma.connection`. A generator that opens a non-blocking TCP connection within `CONNECT_TIMEOUT_MS` and wraps it in TLS for `host` when given a context. It returns a `Connection`             |
+| `Connection`                                                                                                                                        | class    | In `miasma.connection`. `write_some(data)` returns how many bytes went, 0 while full or handshaking. `read_some(size)` returns None while nothing has arrived, and b"" at the end. `close()`        |
+| `send_all(connection, data, timeout_ms=SEND_TIMEOUT_MS)`                                                                                            | function | In `miasma.connection`. A generator that sends every byte, within 20 s                                                                                                                              |
+| `run_steps(steps, limit)`                                                                                                                           | function | In `miasma.connection`. Runs an operation to its end, for scripts and tests. Never call it from the loop                                                                                            |
+| `http_request(method, url, tls_context=None, max_body_bytes=MAX_BODY_BYTES, addresses=None, connect=open_connection)`                               | function | In `miasma.http_client`. A generator that sends one HEAD or GET and returns an `HttpResponse`, waiting up to `RESPONSE_TIMEOUT_MS`, 20 s, for the answer. It always closes the connection           |
+| `HttpResponse`                                                                                                                                      | class    | In `miasma.http_client`. `status`, `reason`, `headers` by lower-case name, `body`, and `header(name)` in any case                                                                                   |
+| `ResponseReader(method, max_body_bytes)`, `parse_url(url)`, `build_request(method, host, port, target, scheme)`                                     | class    | In `miasma.http_client`. The parts of a request, kept apart so the tests can check them. The reader handles a Content-Length, chunks, and a body that runs to the end of the connection             |
+| `HttpError`, `MAX_HEADER_BYTES`, `MAX_BODY_BYTES`                                                                                                   | class    | In `miasma.http_client`. A response that breaks HTTP/1.1 or runs past `8_192` bytes of headers or `16_384` of body                                                                                  |
+| `tls_context(certificates_pem)`, `web_tls_context()`                                                                                                | function | In `miasma.trust`. A context that requires a verified chain and checks the server's name, and the one for the web, built once from `WEB_TRUST_ANCHORS_PEM`                                          |
+| `WEB_TRUST_ANCHORS_PEM`, `TRUST_ANCHOR_FINGERPRINTS`                                                                                                | constant | In `miasma.trust`. WE1 and 11 roots, and each one's name and SHA-256                                                                                                                                |
+| `parse_config(text)`                                                                                                                                | function | In `miasma.remote_config`. Returns a `RemoteConfig`, or raises `ConfigError` naming the first bad setting                                                                                           |
+| `RemoteConfig`, `MqttSettings`                                                                                                                      | class    | In `miasma.remote_config`. The settings, compared by value. `MqttSettings` holds `host`, `plaintext_port`, `tls_port`, `ca_url`, which is None when the file has no `ca`, and the three full topics |
+| `ConfigPoller(url=CONFIG_URL, report=log)`                                                                                                          | class    | In `miasma.remote_config`. `config` and `etag` in use, `due()`, `check_steps(request=http_request)`, which returns new settings or None, `check_succeeded()`, and `check_failed()`                  |
+| `CONFIG_URL`, `CHECK_INTERVAL_MS`, `RETRY_DELAYS_MS`, `MAX_CONFIG_BYTES`                                                                            | constant | In `miasma.remote_config`. The file's address, `600_000`, the delays from 30 s to 10 minutes after a failed check, and `16_384`                                                                     |
+| `NetworkService(wifi, clock_ready, poller=None, request=http_request, on_config=None, report=log)`                                                  | class    | In `miasma.network_service`. `tick()` runs one step of the network's work, `status_text()` sums it up for the heartbeat, and `operation_name` names the operation in progress                       |
+| `OPERATION_TIMEOUT_MS`, `describe_error(error)`                                                                                                     | constant | In `miasma.network_service`. `60_000`, and an error's type and message on one line                                                                                                                  |
+
 ## Over-the-air updates
 
 The finished Presto goes to Mog, half a country away from syn, so a bug fix has to reach it over Wi-Fi. This section is the design for that. Nothing in it is built. Miasma has no update code, no release recipe, and no server, and "Open decisions" lists what syn still has to choose.
@@ -1647,7 +1766,7 @@ Seven facts about this build decide the design.
 3. The Presto has to get itself out of a bad release without a USB cable, because syn is not on site.
 4. The Presto sits behind a home router. It can open connections and cannot receive them, so it has to ask for updates, as syn first proposed.
 5. HTTPS proves nothing here. The firmware's frozen `requests` module [turns certificate checking off](https://github.com/micropython/micropython-lib/blob/ee4bb8ff139e24c42b739935fbd8ec7c4d061e02/python-ecosys/requests/requests/__init__.py), and `mip` downloads through it. An update is code that runs on Mog's home network, so the Presto has to check who published it some other way.
-6. A network call blocks the main loop. SparkFun's library gives the host only about 1 s to read a lightning event, so the live readout polls the AS3935 every 250 ms. Nobody has timed a download on the Presto, and a release of about 480 KB is unlikely to fit in that gap. Wi-Fi also adds load to the 3.3 V rail, which the TODO in "Power" has yet to measure.
+6. A network call blocks the main loop. SparkFun's library gives the host only about 1 s to read a lightning event, so the live readout polls the AS3935 every 250 ms. "Network" describes how the config check shares the loop, in steps of up to about 740 ms. A release of about 480 KB is many times the size of the config file, so its download would hold the loop for far longer. Wi-Fi also adds load to the 3.3 V rail, which the TODO in "Power" has yet to measure.
 7. A write to the flash while the display runs hangs the Presto, as "Storage and the flash" explains. An install writes files, so it must run before `Presto()` starts the display, or after something has stopped it. The updater cannot write to the flash from the monitor's loop.
 
 ### Releases and the boot stage
@@ -1825,7 +1944,7 @@ These decisions are syn's. Each has a recommendation, apart from the three marke
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Where the releases live                                      | Any host that serves static files works. Use a hostname on a domain that syn owns, so that the hosting can move without touching the device. Pick a host that keeps a request log, because "Reporting" depends on it.                                                                                                                                                                                                                                                                           |
 | Whether a second Presto stays on syn's desk                  | Yes. Give each Presto its own manifest and its own key. Publish every release to the bench Presto first, and to Mog's only after the bench one has confirmed it.                                                                                                                                                                                                                                                                                                                                |
-| HTTPS or plain HTTP                                          | Decide after timing both. The signature protects the update either way, and plain HTTP skips the TLS handshake, which blocks the main loop.                                                                                                                                                                                                                                                                                                                                                     |
+| HTTPS or plain HTTP                                          | HTTPS, now that it is timed. The signature protects the update either way, but the config check already runs over verified HTTPS, in steps of up to about 740 ms, as "Network" describes.                                                                                                                                                                                                                                                                                                       |
 | A shared key or a public-key signature                       | The shared key, HMAC-SHA256, with one key for each device                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | How often the monitor checks                                 | Every few hours, once the fetch has been timed. The alternative is no check in the main loop and one restart a day, which checks at boot and costs the AS3935 nothing in between.                                                                                                                                                                                                                                                                                                               |
 | How the service setting is stored                            | A marker file on flash that one short mpremote command creates or removes. A visit can then switch a deployed Presto over inside the watchdog's 16.7 seconds.                                                                                                                                                                                                                                                                                                                                   |
@@ -1842,12 +1961,11 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 
 - Whether the watchdog keeps running through mpremote's interrupt and soft reset.
 - Whether `machine.reset_cause()` reads `PWRON_RESET` after a power cut. If it does, the boot stage can leave those boots out of its counts, and three power cuts no longer reject a good release.
-- How long a manifest fetch blocks, over HTTP and over HTTPS, when it works and when the server does not answer. The name lookup, the connection, and the handshake each have to finish inside the watchdog's timeout.
+- How long a manifest fetch blocks when the server does not answer. "Network" has the figures for HTTPS when it works. The name lookup, the connection, and the handshake each have to finish inside the watchdog's timeout.
 - Whether a timer that the boot stage starts keeps firing under a release's main loop.
 - Whether littlefs renames a directory in one step, as it does a file.
-- Whether the Presto rejoins Wi-Fi by itself after the access point restarts.
+- Whether `WifiLink` rejoins Wi-Fi after the access point restarts. Its tests cover a lost link, but no access point has restarted under it yet.
 - How the 3.3 V rail holds up with Wi-Fi transmitting beside the PMSA003I. That test belongs with the measurement that "Power" asks for.
-- Whether `tls` can verify a certificate on this firmware.
 
 ## Project layout
 
@@ -1859,12 +1977,15 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   │   ├── __init__.py        # VERSION
 │   │   ├── app.py             # the application: splash, sensor check, then the four pages
 │   │   ├── bus.py             # opens the Qw/ST I2C bus, and frees it when a board holds a wire low
+│   │   ├── card_log.py        # copies the console's lines to a file a day on the microSD card
 │   │   ├── components.py      # the design system's components, drawn with PicoGraphics (see The application)
 │   │   ├── conditions.py      # the latest reading of each quantity, from the best sensor (see The application)
+│   │   ├── connection.py      # non-blocking TCP and TLS connections, opened in steps (see Network)
 │   │   ├── console.py         # stamps every line that goes to the serial console
 │   │   ├── draw.py            # the design system's icons and rounded rectangles, generated by frontend/tools
 │   │   ├── engineering_screen.py  # draws the engineering screen, the hidden live readout
 │   │   ├── history.py         # an hour and a day of readings, saved to the microSD card
+│   │   ├── http_client.py     # HTTP/1.1 HEAD and GET over a stepped connection (see Network)
 │   │   ├── layout.py          # where everything sits on the four pages
 │   │   ├── light.py           # colour temperature, the colour of light, and the blue share
 │   │   ├── live_readout.py    # runs each live readout row on its own schedule (see The application)
@@ -1872,8 +1993,10 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   │   ├── monitor.py         # the conditions, their history, and the clock that places it in time
 │   │   ├── multiplexer.py     # the PCA9548, the channel map, and routes to each board
 │   │   ├── navigation.py      # which page shows, and what each gesture does
+│   │   ├── network_service.py # Wi-Fi and the config file, run in steps from the loop (see Network)
 │   │   ├── pages.py           # the four pages as regions, and how to draw each
 │   │   ├── readout_probes.py  # what each live readout row reads, how often, its text, and what it publishes
+│   │   ├── remote_config.py   # the config file on syn.horse, checked by ETag and parsed (see Network)
 │   │   ├── restarts.py        # counts each boot from flash in /RESTARTS.txt
 │   │   ├── screen.py          # what every screen shares: the splash PNG, touch waits, font
 │   │   ├── sensor_check.py    # the start-up check of each module (see The application)
@@ -1882,10 +2005,12 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   │   ├── storage.py         # writes a file by replacing it, mounts the microSD card, and refuses flash writes while the display runs
 │   │   ├── theme.py           # the design system's colours, scales and sizes, generated by frontend/tools
 │   │   ├── touch_gestures.py  # turns touch panel polls into presses, taps and swipes
+│   │   ├── trust.py           # the certificates trusted for HTTPS (see Network)
 │   │   ├── twilight.py        # civil dusk and dawn, which set when blue light counts against the verdict
 │   │   ├── ui.py              # the screen after the sensor check: pages, engineering screen, touches
 │   │   ├── verdicts.py        # each reading's level and advice, and the worst of them
-│   │   └── views.py           # what each tile, chart and notice shows
+│   │   ├── views.py           # what each tile, chart and notice shows
+│   │   └── wifi.py            # joins the Wi-Fi network in secrets.py and keeps the link up
 │   ├── images/                # the splash screen PNG that the app draws
 │   └── secrets.example.py     # template for src/secrets.py (Wi-Fi credentials, gitignored)
 ├── tests/
@@ -1900,6 +2025,11 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   ├── scratch_files.py       # empties a folder under the system's temporary folder, for the tests that write real files
 │   ├── assertions.py          # expect_error and close_to, shared by the tests
 │   ├── missing_module.py      # hides a driver module or package, to test DriverMissingError
+│   ├── fake_wlan.py           # the Presto's Wi-Fi station interface, with scripted joins
+│   ├── fake_connection.py     # a scripted network connection, and a connector that hands it out
+│   ├── fake_http_server.py    # scripted answers to HTTP requests
+│   ├── sample_config.py       # the config file as syn published it
+│   ├── fake_wifi_secrets.py   # Wi-Fi credentials for the tests, with fake_empty_wifi_secrets.py, so they never read src/secrets.py
 │   ├── fakes/                 # stand-ins for firmware modules (machine, time, the breakout drivers) and C conversions
 │   ├── test_*.py              # logic tests, such as test_twilight.py for civil dusk and dawn and the blue-light window
 │   └── typecheck_environment.py   # self-test for the type-checking setup (see below)
@@ -1914,6 +2044,7 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   ├── set_clock.py           # sets the DS3231 to this computer's clock (`just set-clock`)
 │   ├── test_*.py              # their tests, which `just test-host` runs
 │   └── pyrightconfig.json     # type-checks host/ against CPython, not the MicroPython stubs
+├── remote/                    # config.example.json, a copy of the config file on syn.horse (see Network)
 ├── stubs/                     # committed type information for the Presto firmware and its drivers
 │   ├── frozen/                # real source of the firmware's frozen Python modules
 │   ├── pimoroni/              # Pimoroni's hand-written stubs that still match the firmware
@@ -1993,7 +2124,7 @@ mpremote opens the serial port exclusively, as `just logger` and the MicroPico e
 
 ### Secrets
 
-The firmware's `ezwifi` module reads `WIFI_SSID` and `WIFI_PASSWORD` from a `secrets` module when the Presto connects to Wi-Fi. Miasma does not connect yet, as the TODO under "DS3231" says. Copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. `just run` serves it to the Presto from your disk, and `just deploy` copies it to flash.
+Miasma reads `WIFI_SSID` and `WIFI_PASSWORD` from a `secrets` module, as the firmware's `ezwifi` module does, and joins that network, as "Network" describes. Copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. `just run` serves it to the Presto from your disk, and `just deploy` copies it to flash.
 
 The design in "Over-the-air updates" adds the update address and the update key to this file. No release contains the file, so no update can change it.
 
