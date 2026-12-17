@@ -1089,6 +1089,19 @@
         2,
       );
     }
+    // props.settling, [seconds left, seconds in all], puts a settling meter where the value goes, as the Presto does.
+    if (props.settling) {
+      settlingMeter(
+        display,
+        pen,
+        x + 12,
+        y + height - 12 - 36,
+        width - 24,
+        props.settling[0],
+        props.settling[1],
+      );
+      return;
+    }
     display.setPen(
       props.stale || props.value === "--" ? pen.ink_muted : pen.ink,
     );

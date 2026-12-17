@@ -12,6 +12,7 @@ One quantity at a glance: its icon, its name, its latest value, its unit, and wh
 - `trend` (optional): `up`, `down` or `flat`, against the reading 15 minutes ago. Pressure compares with 3 hours ago instead, as forecasters do, and stays `flat` under a change of 0.1 hPa, where the Met Office's "rising slowly" and "falling slowly" begin. Leave it out until there is history.
 - `change` (pressure only): the change over those 3 hours to a tenth, signed (`+0.4`, `-1.4`). The sensor's readings scatter by a few pascals, so a tenth of a hectopascal, 10 Pa, is a real change even though the absolute value is good only to the hectopascal.
 - `stale` (optional): true when the reading is older than its sensor's interval allows, which turns the value `ink-muted`.
+- `settling` (optional): seconds left and seconds in all, while a reading settles, as the PMSA003I does for 30 s after it starts. A `SettlingMeter` then takes the value's place, its text in `ink-muted`, and the tile shows no number.
 
 ## Use
 

@@ -122,6 +122,8 @@ export interface MetricTileProps {
   trend?: "up" | "down" | "flat";
   stale?: boolean;
   pressed?: boolean;
+  /** [seconds left, seconds in all]: a settling meter in place of the value. */
+  settling?: [number, number];
 }
 export interface MoodCatProps {
   mood: VerdictLevel | "asleep" | "alert";
