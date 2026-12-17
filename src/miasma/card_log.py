@@ -6,7 +6,7 @@ because the console's own stamp counts only from start-up. Every FLUSH_INTERVAL_
 append every few seconds keeps the cost low on the card's FAT file system, where a write per line would not. syn asked
 for this on 2026-12-17, so that a soak test no longer depends on the computer that runs `just logger`.
 
-Until the DS3231 sets the clock, lines wait in RAM, stamped UNKNOWN_TIME, and the first flush after it puts them in that
+Until the DS3231 sets the clock, lines wait in RAM, stamped UNKNOWN_UTC_STAMP, and the first flush after it puts them in that
 day's file. The buffer holds BUFFER_LINES, drops the oldest past that, and says how many it dropped. A hang loses the
 lines since the last flush, up to FLUSH_INTERVAL_MS of them, which a serial logger still catches.
 
@@ -19,7 +19,7 @@ import time
 from micropython import const
 
 from miasma.console import log
-from miasma.local_time import civil_from_epoch
+from miasma.local_time import UNKNOWN_UTC_STAMP, civil_from_epoch, utc_stamp
 from miasma.storage import SD_MOUNT_POINT, append_file_text, make_directory
 
 TYPE_CHECKING = False
@@ -29,13 +29,6 @@ if TYPE_CHECKING:
 LOG_DIRECTORY = SD_MOUNT_POINT + "/logs"
 FLUSH_INTERVAL_MS = const(5000)
 BUFFER_LINES = const(1000)
-# What stands in place of the time for a line logged before the clock was set: as wide as "2026-12-17T03:15:44Z".
-UNKNOWN_TIME = "----------T--:--:--Z"
-
-
-def utc_stamp(epoch_s: int) -> str:
-    year, month, day, hour, minute, second, _ = civil_from_epoch(epoch_s)
-    return f"{year:04d}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}:{second:02d}Z"
 
 
 def day_file_name(epoch_s: int) -> str:
@@ -66,7 +59,7 @@ class CardLog:
         """Keep one console line for the card, with the UTC time in front once the clock is set."""
         if not self.enabled:
             return
-        stamp = utc_stamp(int(self.wall_clock())) if self.clock_set else UNKNOWN_TIME
+        stamp = utc_stamp(int(self.wall_clock())) if self.clock_set else UNKNOWN_UTC_STAMP
         self._lines.append(f"{stamp} {line}")
         if len(self._lines) > BUFFER_LINES:
             del self._lines[0]

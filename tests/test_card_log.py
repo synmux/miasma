@@ -3,8 +3,8 @@
 import fake_clock
 import scratch_files
 
-from miasma.card_log import BUFFER_LINES, FLUSH_INTERVAL_MS, UNKNOWN_TIME, CardLog
-from miasma.local_time import epoch_from_civil
+from miasma.card_log import BUFFER_LINES, FLUSH_INTERVAL_MS, CardLog
+from miasma.local_time import UNKNOWN_UTC_STAMP, epoch_from_civil
 
 FOLDER_NAME = "miasma-card-log-tests"
 DAY_S = epoch_from_civil(2026, 12, 17, 3, 15, 44)
@@ -69,7 +69,7 @@ def test_lines_wait_for_the_clock_and_then_go_to_its_day():
     log.add("after the clock")
     assert log.flush() is True
     text = read(folder + "/20261217.txt")
-    assert text.startswith(UNKNOWN_TIME + " before the clock\n")
+    assert text.startswith(UNKNOWN_UTC_STAMP + " before the clock\n")
     assert text.endswith("Z after the clock\n")
 
 

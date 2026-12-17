@@ -4,16 +4,24 @@ out as `open_connection()` would.
 `arrivals` is a list of byte strings and None. Each `read_some()` takes the next item: bytes arrive, None means
 nothing has arrived yet. Once the list runs out, `read_some()` returns None, or b"" when `closes_after` is True.
 `write_capacity` limits how many bytes each `write_some()` takes, and 0 makes the socket full.
+
+`tls=True` adds mbedtls's rule for a write that would block: the record is already built, so the next write must
+pass exactly the same bytes, and mbedtls then reports as written the length it was given, whatever it sent. Another
+buffer would corrupt the stream, so the fake raises AssertionError instead.
 """
 
 from miasma.connection import NetworkError
 
 
 class FakeConnection:
-    def __init__(self, arrivals=None, closes_after: bool = True, write_capacity: "int | None" = None):
+    def __init__(
+        self, arrivals=None, closes_after: bool = True, write_capacity: "int | None" = None, tls: bool = False
+    ):
         self.arrivals = list(arrivals or [])
         self.closes_after = closes_after
         self.write_capacity = write_capacity
+        self.tls = tls
+        self._blocked_write: "bytes | None" = None
         self.sent = bytearray()
         self.closed = False
         self.write_error: "Exception | None" = None
@@ -29,7 +37,14 @@ class FakeConnection:
         if self.write_error is not None:
             raise self.write_error
         data = bytes(data)
-        if self.write_capacity is not None:
+        if self.tls and self._blocked_write is not None and data != self._blocked_write:
+            raise AssertionError("mbedtls needs the same bytes again after a write that would block")
+        if self.write_capacity == 0:
+            if self.tls:
+                self._blocked_write = data
+            return 0
+        self._blocked_write = None
+        if self.write_capacity is not None and not self.tls:
             data = data[: self.write_capacity]
         self.sent.extend(data)
         return len(data)

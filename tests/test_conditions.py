@@ -1,34 +1,10 @@
 """Tests for miasma.conditions: the latest reading of each quantity, from the best sensor that has a fresh one."""
 
 import fake_clock
+from sample_readings import bme690_reading, icp10125_reading, pmsa003i_reading
 
 from miasma.conditions import MISSING_AFTER_MS, SOURCES, STALE_AFTER_MS, Conditions
-from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
-
-
-def icp10125_reading(pressure_pa: float = 101_325.0, temperature_celsius: float = 20.0) -> icp10125.Icp10125Reading:
-    return icp10125.Icp10125Reading(pressure_pa, temperature_celsius)
-
-
-def bme690_reading(
-    temperature_celsius: float = 21.0,
-    pressure_pa: float = 101_300.0,
-    relative_humidity_percent: float = 45.0,
-    gas_resistance_ohms: "float | None" = 50_000.0,
-) -> bme690.Bme690Reading:
-    return bme690.Bme690Reading(
-        temperature_celsius,
-        pressure_pa,
-        relative_humidity_percent,
-        gas_resistance_ohms,
-        gas_resistance_ohms is not None,
-        gas_resistance_ohms is not None,
-    )
-
-
-def pmsa003i_reading(pm2_5: int) -> pmsa003i.Pmsa003iReading:
-    """A reading whose atmospheric PM2.5, the fifth data word, is `pm2_5`, and every other word 0."""
-    return pmsa003i.Pmsa003iReading((0, 0, 0, 0, pm2_5, 0, 0, 0, 0, 0, 0, 0, 0))
+from miasma.sensors import as3935, as7343, bme690, icp10125, scd41
 
 
 class Recorder:
@@ -153,3 +129,25 @@ def test_strikes_and_disturbers_are_counted_over_their_windows():
     fake_clock.advance(61_000)
     assert conditions.disturbers_within(60_000) == 0
     assert conditions.latest_strike_age_ms() == 61_000
+
+
+def test_source_readings_list_every_sensor_with_a_reading_in_preference_order():
+    conditions = Conditions()
+    assert conditions.source_readings("temperature") == []
+    conditions.note_icp10125(icp10125_reading(temperature_celsius=19.5))
+    fake_clock.advance(1_000)
+    conditions.note_bme690(bme690_reading(temperature_celsius=21.0))
+    readings = conditions.source_readings("temperature")
+    assert [(source, value) for source, value, _ in readings] == [
+        (bme690.SENSOR_NAME, 21.0),
+        (icp10125.SENSOR_NAME, 19.5),
+    ]
+    assert [age_ms for _, _, age_ms in readings] == [0, 1_000]
+
+
+def test_source_readings_leave_out_a_reading_older_than_the_missing_limit():
+    conditions = Conditions()
+    conditions.note_icp10125(icp10125_reading())
+    fake_clock.advance(MISSING_AFTER_MS + 1)
+    conditions.note_bme690(bme690_reading())
+    assert [source for source, _, _ in conditions.source_readings("pressure")] == [bme690.SENSOR_NAME]

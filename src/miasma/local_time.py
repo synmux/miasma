@@ -67,6 +67,17 @@ def civil_from_epoch(epoch_s: int) -> "tuple[int, int, int, int, int, int, int]"
     return year, month, day, hour, minute, second, (days + _EPOCH_WEEKDAY) % 7
 
 
+# What stands in for the time in a stamp made before the clock was set: as wide as "2026-12-17T03:15:44Z".
+UNKNOWN_UTC_STAMP = "----------T--:--:--Z"
+
+
+def utc_stamp(epoch_s: int) -> str:
+    """`epoch_s` as an ISO 8601 UTC time to the second, such as 2026-12-17T03:15:44Z, as the card log and the MQTT
+    log relay stamp each line."""
+    year, month, day, hour, minute, second, _ = civil_from_epoch(epoch_s)
+    return f"{year:04d}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}:{second:02d}Z"
+
+
 def last_sunday(year: int, month: int) -> int:
     """The day of the month of the month's last Sunday."""
     next_month_days = _days_from_civil(year + 1, 1, 1) if month == 12 else _days_from_civil(year, month + 1, 1)

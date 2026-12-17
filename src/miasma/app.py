@@ -4,13 +4,15 @@ The pages are Home, Verdicts, History and Light, as `miasma.navigation` describe
 raw readout of every sensor, behind three taps on a page's header. The live readout's loop reads every sensor on its
 own schedule and runs the screen between reads, as `miasma.ui` describes.
 
-Wi-Fi and the config file on syn.horse run from the loop's background hook, as `miasma.network_service` describes, and
-the heartbeat gains a `network:` line. Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs
-as before.
+Wi-Fi, the config file on syn.horse and MQTT run from the loop's background hook, as `miasma.network_service`
+describes, and the heartbeat gains a `network:` line. MQTT carries the telemetry every 30 s and a copy of every console
+line. Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs as before.
 
-TODO: MQTT reporting (the block diagram in "Design" in README.md), and network time (the TODO under "DS3231" in
-README.md). The engineering screen has no room left for the network's state, so it goes to the console.
+TODO: network time (the TODO under "DS3231" in README.md). The engineering screen has no room left for the network's
+state, so it goes to the console.
 """
+
+import binascii
 
 import machine
 from micropython import const
@@ -20,10 +22,12 @@ from presto import Presto
 from miasma import VERSION
 from miasma.bus import open_guarded_qwst_bus
 from miasma.card_log import CardLog
-from miasma.console import add_line_sink, log
+from miasma.console import add_line_sink, log, running_ms
 from miasma.history import HistoryStore
 from miasma.live_readout import LiveReadout, run_live_readout
+from miasma.log_relay import LogRelay
 from miasma.monitor import Monitor
+from miasma.mqtt_link import MqttLink
 from miasma.multiplexer import Multiplexer
 from miasma.network_service import NetworkService
 from miasma.readout_probes import live_readout_rows
@@ -31,6 +35,7 @@ from miasma.screen import draw_centred_png, wait_for_timeout_or_touch
 from miasma.sensor_check import sensor_checks
 from miasma.sensor_check_screen import show_sensor_check
 from miasma.storage import forbid_flash_writes, mount_sd_card
+from miasma.telemetry import telemetry_payload
 from miasma.ui import Ui
 from miasma.wifi import WifiLink, open_station, read_credentials
 
@@ -39,14 +44,31 @@ SPLASH_IMAGE_PATH = "images/splash.png"
 SPLASH_DURATION_MS = const(10_000)
 
 
-def _start_network(monitor: Monitor) -> "NetworkService | None":
+def _client_id() -> str:
+    """The MQTT client identifier: miasma- and the RP2350's unique ID, so that no two Prestos share one on a broker."""
+    return "miasma-" + binascii.hexlify(machine.unique_id()).decode()
+
+
+def _start_network(
+    credentials: "tuple[str, str] | None", monitor: Monitor, log_relay: "LogRelay | None"
+) -> "NetworkService | None":
     """The network service, or None when secrets.py names no Wi-Fi network."""
-    credentials = read_credentials()
     if credentials is None:
         log("network: off, because secrets.py has no WIFI_SSID and WIFI_PASSWORD")
         return None
     ssid, password = credentials
-    return NetworkService(WifiLink(open_station(), ssid, password), clock_ready=lambda: monitor.clock_set)
+
+    def telemetry() -> bytes:
+        epoch_s = monitor.now_s() if monitor.clock_set else None
+        return telemetry_payload(monitor.conditions, running_ms() // 1000, epoch_s)
+
+    return NetworkService(
+        WifiLink(open_station(), ssid, password),
+        clock_ready=lambda: monitor.clock_set,
+        mqtt=MqttLink(_client_id()),
+        telemetry=telemetry,
+        log_relay=log_relay,
+    )
 
 
 def _log_values(values: str):
@@ -62,6 +84,12 @@ def run(duration_ms: "int | None" = None):
     # DS3231 has set the clock. Without a card it drops them.
     card_log = CardLog()
     add_line_sink(card_log.add)
+    # The log relay keeps the console's lines for MQTT from the start, so that the start-up reaches the broker too.
+    credentials = read_credentials()
+    log_relay = None
+    if credentials is not None:
+        log_relay = LogRelay()
+        add_line_sink(log_relay.add)
     log(f"starting Miasma {VERSION}, reset cause {machine.reset_cause()}")
     card_mounted = mount_sd_card()
     if not card_mounted:
@@ -85,10 +113,16 @@ def run(duration_ms: "int | None" = None):
     monitor = Monitor(HistoryStore(enabled=card_mounted), card_log=card_log)
     if not card_mounted:
         log("history: kept in RAM only, because no microSD card is mounted")
-    rows = live_readout_rows(i2c, multiplexer, conditions=monitor.conditions, on_clock_set=monitor.clock_restored)
+
+    def clock_restored():
+        monitor.clock_restored()
+        if log_relay is not None:
+            log_relay.clock_set = True
+
+    rows = live_readout_rows(i2c, multiplexer, conditions=monitor.conditions, on_clock_set=clock_restored)
     readout = LiveReadout(rows, guard)
     ui = Ui(presto, readout, monitor)
-    network = _start_network(monitor)
+    network = _start_network(credentials, monitor, log_relay)
 
     def log_heartbeat(heartbeat: str):
         log(f"live readout: {heartbeat}")

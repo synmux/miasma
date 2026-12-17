@@ -22,7 +22,8 @@ if TYPE_CHECKING:
     from collections.abc import Generator
     from typing import Callable
 
-    from miasma.connection import AddressCache, ByteConnection
+    from miasma.connection import ByteConnection
+    from miasma.dns import AddressCache
 
 MAX_HEADER_BYTES = const(8_192)
 MAX_BODY_BYTES = const(16_384)

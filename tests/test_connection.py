@@ -10,15 +10,14 @@ from assertions import expect_error
 from fake_clock import advance
 
 from miasma.connection import (
-    ADDRESS_LIFETIME_MS,
     CONNECT_TIMEOUT_MS,
-    AddressCache,
     Connection,
     NetworkError,
     open_connection,
     run_steps,
     send_all,
 )
+from miasma.dns import AddressCache
 
 FIRST_TEST_PORT = 47_311
 TEST_PORT_COUNT = 64
@@ -40,8 +39,18 @@ def listening_server() -> "tuple[socket.socket, int]":
     raise AssertionError("no free port for the test server")
 
 
+def resolve_to(address: str):
+    """A stand-in for `miasma.dns.resolve_steps()` that answers `address` for every host, after one step."""
+
+    def resolve(host: str, server: str):
+        yield
+        return address
+
+    return resolve
+
+
 def local_addresses() -> AddressCache:
-    return AddressCache(resolve=lambda host, port: socket.getaddrinfo("127.0.0.1", port)[0][-1])
+    return AddressCache(resolve=resolve_to("127.0.0.1"), name_server=lambda: "192.0.2.53")
 
 
 def connect_locally(port: int, tls_context=None) -> Connection:
@@ -123,11 +132,12 @@ def test_a_connection_that_never_completes_times_out_and_closes_its_socket():
         "example.org",
         443,
         None,
-        AddressCache(resolve=lambda host, port: ("192.0.2.1", port)),
+        AddressCache(resolve=resolve_to("192.0.2.1"), name_server=lambda: "192.0.2.53"),
         new_socket=lambda: pending,
         new_poll=SilentPoll,
     )
-    next(steps)
+    next(steps)  # the name lookup's step
+    next(steps)  # the connection starts, and waits
     advance(CONNECT_TIMEOUT_MS - 1)
     next(steps)
     advance(1)
@@ -154,27 +164,6 @@ def test_tls_wraps_the_socket_for_the_host_without_a_blocking_handshake():
         connection.close()
     finally:
         server.close()
-
-
-def test_the_address_cache_resolves_once_until_it_expires_or_is_forgotten():
-    lookups = []
-
-    def resolve(host, port):
-        lookups.append((host, port))
-        return (f"192.0.2.{len(lookups)}", port)
-
-    cache = AddressCache(resolve=resolve)
-    first = cache.address("syn.horse", 443)
-    assert cache.address("syn.horse", 443) == first
-    assert len(lookups) == 1
-    advance(ADDRESS_LIFETIME_MS)
-    assert cache.address("syn.horse", 443) != first
-    assert len(lookups) == 2
-    cache.forget("syn.horse", 443)
-    cache.address("syn.horse", 443)
-    assert len(lookups) == 3
-    cache.address("syn.horse", 8883)
-    assert len(lookups) == 4
 
 
 def test_run_steps_gives_up_after_its_limit():

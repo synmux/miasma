@@ -1,0 +1,240 @@
+"""Tests for miasma.mqtt: MQTT 3.1.1's packets, and a session over a connection that never blocks."""
+
+from assertions import expect_error
+from fake_clock import advance
+from fake_connection import FakeConnection
+
+from miasma.connection import run_steps
+from miasma.mqtt import (
+    CONNACK_TIMEOUT_MS,
+    KEEPALIVE_S,
+    MAX_PACKET_BYTES,
+    OUTGOING_LIMIT_BYTES,
+    PING_TIMEOUT_MS,
+    STALL_TIMEOUT_MS,
+    MqttError,
+    MqttSession,
+    PacketReader,
+    connect_packet,
+    disconnect_packet,
+    encode_remaining_length,
+    pingreq_packet,
+    publish_packet,
+)
+
+ACCEPTED = b"\x20\x02\x00\x00"
+PINGRESP = b"\xd0\x00"
+
+
+def test_the_remaining_length_takes_one_to_four_bytes():
+    assert encode_remaining_length(0) == b"\x00"
+    assert encode_remaining_length(127) == b"\x7f"
+    assert encode_remaining_length(128) == b"\x80\x01"
+    assert encode_remaining_length(16_383) == b"\xff\x7f"
+    assert encode_remaining_length(16_384) == b"\x80\x80\x01"
+    assert encode_remaining_length(268_435_455) == b"\xff\xff\xff\x7f"
+    expect_error(ValueError, lambda: encode_remaining_length(268_435_456))
+    expect_error(ValueError, lambda: encode_remaining_length(-1))
+
+
+def test_connect_asks_for_a_clean_session_with_a_keepalive():
+    # The packet that test.mosquitto.org accepted from the Presto on 2026-12-17, with this client name.
+    assert connect_packet("miasma-probe", 60) == b"\x10\x18\x00\x04MQTT\x04\x02\x00\x3c\x00\x0cmiasma-probe"
+
+
+def test_publish_carries_the_topic_and_payload_at_qos_0():
+    assert publish_packet("a/b", b"hi") == b"\x30\x07\x00\x03a/bhi"
+    assert publish_packet("a/b", b"hi", retain=True)[0] == 0x31
+    long_payload = b"x" * 200
+    packet = publish_packet("t", long_payload)
+    assert packet[:3] == b"\x30\xcb\x01", packet[:3]
+    assert packet.endswith(long_payload)
+    assert publish_packet("syn.horse/miasma/out/logs", "é".encode()) == publish_packet(
+        "syn.horse/miasma/out/logs", b"\xc3\xa9"
+    )
+
+
+def test_ping_and_disconnect_are_two_bytes():
+    assert pingreq_packet() == b"\xc0\x00"
+    assert disconnect_packet() == b"\xe0\x00"
+
+
+def test_the_reader_splits_packets_however_the_bytes_arrive():
+    stream = ACCEPTED + PINGRESP + publish_packet("a/b", b"x" * 300)
+    for chunk_size in (1, 2, 3, 7, len(stream)):
+        reader = PacketReader()
+        packets = []
+        for start in range(0, len(stream), chunk_size):
+            reader.feed(stream[start : start + chunk_size])
+            while True:
+                packet = reader.next_packet()
+                if packet is None:
+                    break
+                packets.append(packet)
+        assert [packet[0] for packet in packets] == [0x20, 0xD0, 0x30], (chunk_size, packets)
+        assert packets[0][1] == b"\x00\x00"
+        assert packets[1][1] == b""
+        assert packets[2][1].endswith(b"x" * 300)
+
+
+def test_the_reader_refuses_a_broken_length_or_an_oversized_packet():
+    reader = PacketReader()
+    reader.feed(b"\x30\xff\xff\xff\xff\x01")
+    expect_error(MqttError, reader.next_packet)
+    reader = PacketReader()
+    reader.feed(b"\x30" + encode_remaining_length(MAX_PACKET_BYTES + 1))
+    expect_error(MqttError, reader.next_packet)
+
+
+def session_over(connection: FakeConnection, client_id: str = "miasma-test") -> MqttSession:
+    return MqttSession(connection, client_id)
+
+
+def test_a_session_sends_connect_and_waits_for_connack_without_blocking():
+    connection = FakeConnection([None, None, ACCEPTED], closes_after=False)
+    session = session_over(connection)
+    run_steps(session.establish_steps(), limit=10)
+    assert bytes(connection.sent) == connect_packet("miasma-test", KEEPALIVE_S)
+    assert session.is_open
+
+
+def test_a_connack_that_never_comes_times_out():
+    connection = FakeConnection([], closes_after=False)
+    steps = session_over(connection).establish_steps()
+    next(steps)
+    advance(CONNACK_TIMEOUT_MS)
+    error = expect_error(MqttError, lambda: next(steps))
+    assert "CONNACK" in str(error), str(error)
+
+
+def test_a_refused_connection_names_the_reason():
+    for code, words in ((1, "protocol version"), (2, "client identifier"), (3, "unavailable"), (5, "not authorised")):
+        connection = FakeConnection([b"\x20\x02\x00" + bytes((code,))], closes_after=False)
+        error = expect_error(
+            MqttError, lambda connection=connection: run_steps(session_over(connection).establish_steps(), limit=10)
+        )
+        assert words in str(error), (code, str(error))
+
+
+def test_a_broker_that_closes_before_connack_raises():
+    connection = FakeConnection([], closes_after=True)
+    expect_error(MqttError, lambda: run_steps(session_over(connection).establish_steps(), limit=10))
+
+
+def established(arrivals=None, write_capacity=None) -> "tuple[MqttSession, FakeConnection]":
+    connection = FakeConnection([ACCEPTED] + list(arrivals or []), closes_after=False, write_capacity=write_capacity)
+    session = session_over(connection)
+    run_steps(session.establish_steps(), limit=10)
+    connection.sent = bytearray()
+    return session, connection
+
+
+def test_publish_queues_the_packet_and_service_sends_it():
+    session, connection = established()
+    assert session.publish("syn.horse/miasma/out/telemetry", b"{}")
+    assert bytes(connection.sent) == b"", "publish never writes"
+    session.service()
+    assert bytes(connection.sent) == publish_packet("syn.horse/miasma/out/telemetry", b"{}")
+    assert session.pending_bytes == 0
+
+
+def test_a_full_socket_sends_the_rest_over_later_services():
+    session, connection = established(write_capacity=5)
+    session.publish("a/b", b"0123456789")
+    for _ in range(10):
+        session.service()
+    assert bytes(connection.sent) == publish_packet("a/b", b"0123456789")
+
+
+def test_a_tls_write_that_would_block_is_retried_with_the_same_bytes_while_more_queue_up():
+    connection = FakeConnection([ACCEPTED], closes_after=False, tls=True)
+    session = session_over(connection)
+    run_steps(session.establish_steps(), limit=10)
+    connection.sent = bytearray()
+    connection.write_capacity = 0
+    session.publish("a/b", b"first")
+    session.service()
+    session.publish("a/b", b"second")
+    session.service()
+    connection.write_capacity = None
+    for _ in range(5):
+        session.service()
+    assert bytes(connection.sent) == publish_packet("a/b", b"first") + publish_packet("a/b", b"second")
+
+
+def test_publish_refuses_once_the_outgoing_buffer_is_full():
+    session, connection = established()
+    connection.write_capacity = 0
+    payload = b"x" * 1_000
+    accepted = 0
+    while session.publish("a/b", payload):
+        accepted += 1
+        assert accepted < 100
+    assert session.pending_bytes <= OUTGOING_LIMIT_BYTES
+    assert accepted == OUTGOING_LIMIT_BYTES // len(publish_packet("a/b", payload))
+
+
+def test_an_idle_session_pings_and_a_silent_broker_ends_it():
+    session, connection = established()
+    advance(KEEPALIVE_S * 500 - 1)
+    session.service()
+    assert bytes(connection.sent) == b""
+    advance(1)
+    session.service()
+    assert bytes(connection.sent) == pingreq_packet()
+    connection.arrive(PINGRESP)
+    session.service()
+    advance(KEEPALIVE_S * 500)
+    session.service()
+    assert bytes(connection.sent) == pingreq_packet() * 2
+    advance(PING_TIMEOUT_MS)
+    error = expect_error(MqttError, session.service)
+    assert "ping" in str(error), str(error)
+
+
+def test_publishing_counts_as_activity_so_a_busy_session_never_pings():
+    session, connection = established()
+    for _ in range(10):
+        advance(KEEPALIVE_S * 250)
+        session.publish("a/b", b"x")
+        session.service()
+    assert pingreq_packet() not in bytes(connection.sent)
+
+
+def test_a_link_that_takes_nothing_for_too_long_ends_the_session():
+    # A dead link fills the socket, and a full buffer never makes room for a ping, so the stall itself ends it.
+    session, connection = established()
+    connection.write_capacity = 0
+    session.publish("a/b", b"x")
+    advance(STALL_TIMEOUT_MS - 1)
+    session.service()
+    advance(1)
+    error = expect_error(MqttError, session.service)
+    assert "could be sent" in str(error), str(error)
+
+
+def test_the_stall_clock_starts_when_bytes_begin_to_wait_not_at_the_last_send():
+    session, connection = established()
+    advance(KEEPALIVE_S * 400)
+    connection.write_capacity = 0
+    session.publish("a/b", b"x")
+    advance(STALL_TIMEOUT_MS - 1)
+    session.service()
+    advance(1)
+    expect_error(MqttError, session.service)
+
+
+def test_a_broker_that_closes_the_connection_ends_the_session():
+    session, connection = established()
+    connection.closes_after = True
+    error = expect_error(MqttError, session.service)
+    assert "closed" in str(error), str(error)
+
+
+def test_close_says_goodbye_and_closes_the_connection():
+    session, connection = established()
+    session.close()
+    assert bytes(connection.sent) == disconnect_packet()
+    assert connection.closed
+    assert not session.is_open
+    session.close()

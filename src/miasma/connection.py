@@ -2,10 +2,10 @@
 
 Each network operation in Miasma is a generator that yields wherever it would otherwise wait for the network. The
 network service resumes it once per pass of the loop's idle hook, as `miasma.network_service` describes, so the sensor
-rows and the screen run between its steps. Two things still block, because the firmware offers no way round them:
+rows and the screen run between its steps. `miasma.dns` looks each server up in steps too, because
+`socket.getaddrinfo()` held the loop for 6.4 s whenever the name server did not answer. One thing still blocks,
+because the firmware offers no way round it:
 
-- `socket.getaddrinfo()` waits for the name server: about 100 ms on 2026-12-17, and 7 s when no answer came.
-  AddressCache keeps each answer for ADDRESS_LIFETIME_MS, so a lookup happens about once an hour for each server.
 - mbedtls does each step of a TLS handshake's arithmetic in one call. On the Presto on 2026-12-17 the longest step
   took 347 ms to test.mosquitto.org, 603 ms to its web server, and 628 ms to syn.horse, or 1460 ms without the
   intermediate certificate that `miasma.trust` explains. The whole handshake, waits included, took 0.9 s to 4 s on a
@@ -14,6 +14,12 @@ rows and the screen run between its steps. Two things still block, because the f
 A TLS connection's handshake starts with its first `write_some()` or `read_some()`, and each call does one step. The
 connection's socket stays non-blocking for its whole life: `write_some()` returns 0 and `read_some()` returns None
 where they would wait.
+
+A TLS write that returns 0 after the handshake has already built its record. mbedtls's rule is that the next write
+must pass the same bytes: it then sends the waiting record and reports the length it was given as written, whatever
+that record held. So a caller that writes from a buffer that grows, as an MQTT session does, must offer exactly the
+bytes that blocked until they go. Offering more corrupted the stream on the Presto on 2026-12-17, and
+test.mosquitto.org closed the session within seconds of each connect.
 """
 
 import errno
@@ -27,6 +33,8 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Generator
     from typing import Callable, Protocol
+
+    from miasma.dns import AddressCache
 
     class ByteConnection(Protocol):
         """What the protocols need of a connection: Connection, or a fake in the tests. For the type checker only."""
@@ -60,7 +68,6 @@ if TYPE_CHECKING:
 
 CONNECT_TIMEOUT_MS = const(10_000)
 SEND_TIMEOUT_MS = const(20_000)
-ADDRESS_LIFETIME_MS = const(3_600_000)
 READ_CHUNK_BYTES = const(1024)
 
 
@@ -68,33 +75,18 @@ class NetworkError(OSError):
     """A network failure, with a message that names what failed."""
 
 
-def _resolve_with_getaddrinfo(host: str, port: int) -> tuple:
-    return socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)[0][-1]
+_default_addresses = None
 
 
-class AddressCache:
-    """Each server's address, looked up once and kept for ADDRESS_LIFETIME_MS. `resolve(host, port)` does the lookup,
-    and defaults to `socket.getaddrinfo()`, which blocks."""
+def _shared_addresses() -> "AddressCache":
+    """The address cache that every connection shares, built on first use. `miasma.dns` imports this module, so it
+    is imported here, when the first connection opens."""
+    global _default_addresses
+    if _default_addresses is None:
+        from miasma.dns import AddressCache
 
-    def __init__(self, resolve: "Callable[[str, int], tuple] | None" = None):
-        self._resolve = _resolve_with_getaddrinfo if resolve is None else resolve
-        self._entries = {}
-
-    def address(self, host: str, port: int) -> tuple:
-        now_ms = time.ticks_ms()
-        entry = self._entries.get((host, port))
-        if entry is not None and time.ticks_diff(now_ms, entry[1]) < ADDRESS_LIFETIME_MS:
-            return entry[0]
-        address = self._resolve(host, port)
-        self._entries[(host, port)] = (address, now_ms)
-        return address
-
-    def forget(self, host: str, port: int):
-        """Drop the kept address, so that the next connection looks it up again, as after a failure."""
-        self._entries.pop((host, port), None)
-
-
-_default_addresses = AddressCache()
+        _default_addresses = AddressCache()
+    return _default_addresses
 
 
 class Connection:
@@ -148,8 +140,8 @@ def open_connection(
     CONNECT_TIMEOUT_MS. With `tls_context`, wrap it in TLS for `host`, whose handshake then runs in steps as the
     connection is used. `new_socket` and `new_poll` stand in for the `socket` and `select` modules in the tests."""
     if addresses is None:
-        addresses = _default_addresses
-    address = addresses.address(host, port)
+        addresses = _shared_addresses()
+    address = yield from addresses.address_steps(host, port)
     raw_socket: "RawSocket" = socket.socket() if new_socket is None else new_socket()
     try:
         raw_socket.setblocking(False)
@@ -176,7 +168,7 @@ def open_connection(
             stream = tls_context.wrap_socket(raw_socket, server_hostname=host, do_handshake_on_connect=False)
     except OSError:
         raw_socket.close()
-        addresses.forget(host, port)
+        addresses.expire(host)
         raise
     except BaseException:
         # GeneratorExit, when the network service abandons the connection, or a ValueError from the TLS module.

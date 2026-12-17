@@ -173,6 +173,20 @@ class Conditions:
             return None
         return Latest(sources[newest_source][0], newest_source, newest_age_ms, True)
 
+    def source_readings(self, quantity: str) -> "list[tuple[str, float, int]]":
+        """Every source's latest reading of `quantity` as (source, value, age in ms), best source first, leaving out
+        readings older than MISSING_AFTER_MS. The telemetry sends them all, beside the value that the screen shows."""
+        now_ms = time.ticks_ms()
+        readings = []
+        for source in SOURCES[quantity]:
+            entry = self._values[quantity].get(source)
+            if entry is None:
+                continue
+            age_ms = time.ticks_diff(now_ms, entry[1])
+            if age_ms <= MISSING_AFTER_MS:
+                readings.append((source, entry[0], age_ms))
+        return readings
+
     def latest_value(self, quantity: str) -> "float | None":
         latest = self.latest(quantity)
         return None if latest is None else latest.value
