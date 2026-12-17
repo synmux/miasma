@@ -3,6 +3,52 @@
 > [!CAUTION]
 > These are _not_ instructions to a live Claude (or other AI model) session. It is a scratchpad for humans only. Ignore this file.
 
+## WiFi, HTTP, and MQTT
+
+let's have a bit of code infrastructure for wifi comms, periodic http fetches of a config file, and mqtt support to write sensor values.
+
+`secrets.py` is configured for a wifi network here and is on the Presto (I've deployed, so we're running the latest code) so you can use `ezwifi`.
+
+### Periodic HTTP Fetch
+
+you don't need to make anything configurable yet, just set it up to connect to wifi and periodically fetch <https://syn.horse/miasma/config.yaml> and parse it.
+
+the file exists, and contains mqtt information for now - you can fetch it to have a look. STOP and push back if yaml is a particularly bad idea. I'm happy to put the config file in whichever format is most efficient.
+
+Send a `HEAD` to check for updates every 10 minutes. Cloudflare returns an `etag` hash which can be used to watch for updates. If there is an update, `GET` the config file (ensure no caching) and apply the config, restarting if necessary. Make sure to use HTTPS.
+
+Build this FIRST.
+
+### MQTT
+
+The MQTT server details are in the config file, with ports for plaintext and TLS, and websocket plaintext and websocket TLS.
+
+There is also a URL for the CA which signs the TLS certificates. You can fetch and use it to verify the connection.
+
+No authentication is necessary.
+
+The top level topic, as you'll see, is `syn.horse/miasma` and there are three subtopics split between outbound and inbound.
+
+You can connect over any of the protocols, though what I'd prefer is to attempt a TLS connection, and if that fails, fall back to plaintext. The data isn't sensitive. Let me know if your chosen library prefers the websocket connection or the direct TCP connection, and I'll remove the stanza you don't use.
+
+#### Outbound MQTT
+
+Outbound has telemetry which is set to `telemetry` thus the full topic is `syn.horse/miasma/out/telemetry`. This is for sensor data.
+
+There's also a logs key with value `logs` which will resolve to `syn.horse/miasma/out/logs` and should have the logs otherwise streamed to serial/disk (and they should continue to be, MQTT is just a bonus).
+
+Build this SECOND.
+
+#### Inbound
+
+There's also an inbound channel called commands with value `commands` resolving to `syn.horse/miasma/in/commands` which I'd like the Presto to be able to subscribe to, and when commands are sent down this channel, act on them.
+
+If that's possible, a first command should be `restart`, with JSON payload `{ "action": "restart" }`, which should restart the Presto.
+
+Future commands will have other `action` names possibly with additional data in the JSON. Use a library to parse it (NOT `orjson`, it has a vulnerability) and ensure that the JSON can be prettified or minified and still work. Again, if JSON is a particularly bad idea, STOP and push back - though it's traditional to encode MQTT messages in JSON.
+
+Build this THIRD.
+
 ## UX design
 
 Build an actual pretty UX using the design system in `frontend/`. Access the Presto at will, it's dedicated to you for the duration of this task.
