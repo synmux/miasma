@@ -2170,6 +2170,7 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   ├── sample_config.py       # the config file as syn published it
 │   ├── sample_readings.py     # sensor readings built by hand, for the conditions and the telemetry
 │   ├── fake_wifi_secrets.py   # Wi-Fi credentials for the tests, with fake_empty_wifi_secrets.py, so they never read src/secrets.py
+│   ├── real_time.py           # waits that let real time pass, for the tests that use real sockets on 127.0.0.1
 │   ├── fakes/                 # stand-ins for firmware modules (machine, time, the breakout drivers) and C conversions
 │   ├── test_*.py              # logic tests, such as test_twilight.py for civil dusk and dawn and the blue-light window
 │   └── typecheck_environment.py   # self-test for the type-checking setup (see below)

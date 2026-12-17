@@ -8,6 +8,7 @@ import socket
 
 from assertions import expect_error
 from fake_clock import advance
+from real_time import run_real_steps, wait_real_ms
 
 from miasma.connection import (
     CONNECT_TIMEOUT_MS,
@@ -54,7 +55,9 @@ def local_addresses() -> AddressCache:
 
 
 def connect_locally(port: int, tls_context=None) -> Connection:
-    return run_steps(open_connection("localhost", port, tls_context, local_addresses()), limit=10_000)
+    connection = run_real_steps(open_connection("localhost", port, tls_context, local_addresses()))
+    assert isinstance(connection, Connection)
+    return connection
 
 
 def test_a_connection_opens_without_blocking_and_carries_bytes_both_ways():
@@ -63,25 +66,27 @@ def test_a_connection_opens_without_blocking_and_carries_bytes_both_ways():
         connection = connect_locally(port)
         peer, _ = server.accept()
         try:
-            run_steps(send_all(connection, b"ping"), limit=10_000)
+            run_real_steps(send_all(connection, b"ping"))
             assert peer.recv(16) == b"ping"
             assert connection.read_some() is None, "nothing has arrived yet"
             peer.send(b"pong")
             received = b""
-            for _ in range(10_000):
+            for _ in range(5_000):
                 chunk = connection.read_some()
                 if chunk:
                     received += chunk
                 if received == b"pong":
                     break
+                wait_real_ms(1)
             assert received == b"pong"
         finally:
             peer.close()
         chunk = None
-        for _ in range(10_000):
+        for _ in range(5_000):
             chunk = connection.read_some()
             if chunk is not None:
                 break
+            wait_real_ms(1)
         assert chunk == b"", "a closed peer reads as the end of the stream"
         connection.close()
         connection.close()

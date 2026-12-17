@@ -10,6 +10,7 @@ import struct
 import fake_clock
 from assertions import expect_error
 from fake_clock import advance
+from real_time import run_real_steps, until_real, wait_real_ms
 
 from miasma.connection import run_steps
 from miasma.dns import (
@@ -129,17 +130,13 @@ def test_a_lookup_sends_a_query_and_returns_the_first_address_without_blocking()
     try:
         steps = resolve_steps("syn.horse", "127.0.0.1", port=server.port)
         next(steps)
-        query, sender = None, None
-        for _ in range(1_000):
-            received = server.take_query()
-            if received is not None:
-                query, sender = received
-                break
-        assert query is not None, "the query never arrived"
+        arrivals = []
+        assert until_real(lambda: arrivals.append(server.take_query()) or arrivals[-1] is not None), "no query arrived"
+        query, sender = arrivals[-1]
         query_id = struct.unpack(">H", query[:2])[0]
         assert query[2:] == build_query(query_id, "syn.horse")[2:]
         server.answer(query, sender, response(query_id=query_id, answers=[a_record("172.66.40.213")]))
-        assert run_steps(steps, limit=10_000) == "172.66.40.213"
+        assert run_real_steps(steps) == "172.66.40.213"
     finally:
         server.close()
 
@@ -149,17 +146,13 @@ def test_an_answer_to_another_query_is_ignored():
     try:
         steps = resolve_steps("syn.horse", "127.0.0.1", port=server.port)
         next(steps)
-        received = None
-        for _ in range(1_000):
-            received = server.take_query()
-            if received is not None:
-                break
-        assert received is not None
-        query, sender = received
+        arrivals = []
+        assert until_real(lambda: arrivals.append(server.take_query()) or arrivals[-1] is not None), "no query arrived"
+        query, sender = arrivals[-1]
         query_id = struct.unpack(">H", query[:2])[0]
         server.answer(query, sender, response(query_id=query_id ^ 0xFFFF, answers=[a_record("6.6.6.6")]))
         server.answer(query, sender, response(query_id=query_id, answers=[a_record("172.66.40.213")]))
-        assert run_steps(steps, limit=10_000) == "172.66.40.213"
+        assert run_real_steps(steps) == "172.66.40.213"
     finally:
         server.close()
 
@@ -181,11 +174,13 @@ def test_a_silent_server_gets_each_attempt_then_the_lookup_fails():
             advance(ATTEMPT_TIMEOUT_MS // 5)
         assert error is not None, "the lookup never gave up"
         # A datagram on 127.0.0.1 reaches the server a moment after it leaves, so collect any still on the way.
-        for _ in range(10_000):
+        for _ in range(1_000):
             if queries == ATTEMPTS:
                 break
             if server.take_query() is not None:
                 queries += 1
+            else:
+                wait_real_ms(1)
         assert queries == ATTEMPTS, queries
         assert "no answer from the name server 127.0.0.1" in str(error), str(error)
     finally:
