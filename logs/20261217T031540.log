@@ -1,0 +1,214 @@
+2026-12-17 03:15:40.925 logger started on auto, writing logs/20261217T031540.log for 0.02 h
+2026-12-17 03:15:40.931 PORT OPEN /dev/cu.usbmodem211201
+2026-12-17 03:15:44.943 Miasma [      4.187] boot 13 counted in /RESTARTS.txt
+2026-12-17 03:15:44.944 Miasma [      4.189] starting Miasma 0.1.0, reset cause 3
+2026-12-17 03:15:44.944 Miasma [      4.342] storage: microSD card mounted at /sd
+2026-12-17 03:15:56.970 Miasma [     16.518] bus: clear at start-up: was SDA high, SCL high; 1 clock pulse; now SDA high, SCL high: idle; no operation before it
+2026-12-17 03:15:56.970 Miasma [     16.618] sensor check: PCA9548: OK: PCA9548 answers at 0x70
+2026-12-17 03:15:56.970 Miasma [     16.687] sensor check: ICP-10125: OK: ICP-10125 answers and responds on multiplexer channel 0
+2026-12-17 03:15:56.970 Miasma [     16.724] bus: no-timeout call: BME690 opening on multiplexer channel 1
+2026-12-17 03:15:56.970 Miasma [     16.763] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:15:57.975 Miasma [     16.939] sensor check: BME690: OK: BME690 answers and responds on multiplexer channel 1
+2026-12-17 03:15:57.975 Miasma [     17.003] bus: no-timeout call: SCD-41 opening on multiplexer channel 2
+2026-12-17 03:15:57.975 Miasma [     17.544] bus: no-timeout call: SCD-41 reading the temperature offset on multiplexer channel 2
+2026-12-17 03:15:57.975 Miasma [     17.554] sensor check: SCD-41: OK: SCD-41 answers and responds on multiplexer channel 2
+2026-12-17 03:15:58.980 Miasma [     17.927] sensor check: LSM6DSOX: OK: LSM6DSOX answers and responds on multiplexer channel 3
+2026-12-17 03:15:58.980 Miasma [     18.174] sensor check: LIS3MDL: OK: LIS3MDL answers and responds on multiplexer channel 3
+2026-12-17 03:15:58.980 Miasma [     18.212] PMSA003I on multiplexer channel 4: version 0x97, error code 0x00
+2026-12-17 03:15:58.980 Miasma [     18.225] sensor check: PMSA003I: OK: PMSA003I answers and responds on multiplexer channel 4
+2026-12-17 03:15:58.980 Miasma [     18.442] sensor check: AS7343: OK: AS7343 answers and responds on multiplexer channel 5
+2026-12-17 03:15:58.980 Miasma [     18.622] sensor check: DS3231: OK: DS3231 answers and responds on multiplexer channel 6
+2026-12-17 03:15:59.980 Miasma [     18.806] sensor check: AS3935: OK: AS3935 answers and responds on multiplexer channel 7
+2026-12-17 03:15:59.980 Miasma [     18.833] sensor check: 10 of 10 modules OK
+2026-12-17 03:16:10.023 Miasma [     29.091] live readout: AS3935: reading
+2026-12-17 03:16:10.023 Miasma [     29.110] bus: no-timeout call: BME690 opening on multiplexer channel 1
+2026-12-17 03:16:10.023 Miasma [     29.183] bus: no-timeout call: SCD-41 opening on multiplexer channel 2
+2026-12-17 03:16:10.023 Miasma [     29.725] bus: no-timeout call: SCD-41 starting periodic measurement on multiplexer channel 2
+2026-12-17 03:16:10.023 Miasma [     29.737] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:11.025 Miasma [     29.892] PMSA003I on multiplexer channel 4: version 0x97, error code 0x00
+2026-12-17 03:16:11.025 Miasma [     29.895] PMSA003I on multiplexer channel 4: opened; readings settle for 30 s
+2026-12-17 03:16:11.025 Miasma [     30.721] history: loaded /sd/miasma-history.json
+2026-12-17 03:16:11.025 Miasma [     30.729] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:11.025 Miasma [     30.750] live readout: ICP-10125: reading
+2026-12-17 03:16:11.025 Miasma [     30.755] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:12.026 Miasma [     30.933] live readout: BME690: reading
+2026-12-17 03:16:12.026 Miasma [     30.944] live readout: LSM6DSOX: reading
+2026-12-17 03:16:12.026 Miasma [     30.954] live readout: LIS3MDL: reading
+2026-12-17 03:16:12.026 Miasma [     30.968] live readout: PMSA003I: reading
+2026-12-17 03:16:12.026 Miasma [     31.162] live readout: AS7343: reading
+2026-12-17 03:16:12.026 Miasma [     31.180] live readout: DS3231: reading
+2026-12-17 03:16:12.026 Miasma [     31.419] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:12.026 Miasma [     31.669] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:13.031 Miasma [     32.171] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:13.031 Miasma [     32.422] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:13.031 Miasma [     32.673] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:14.036 Miasma [     32.924] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:14.036 Miasma [     33.175] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:14.036 Miasma [     33.676] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:14.036 Miasma [     33.755] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:15.041 Miasma [     33.939] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:15.041 Miasma [     34.191] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:15.041 Miasma [     34.442] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:15.041 Miasma [     34.737] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-17 03:16:15.041 Miasma [     34.749] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-17 03:16:15.041 Miasma [     34.762] live readout: SCD-41: reading
+2026-12-17 03:16:16.046 Miasma [     34.943] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:16.046 Miasma [     35.194] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:16.046 Miasma [     35.695] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:17.051 Miasma [     35.946] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:17.051 Miasma [     36.197] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:17.051 Miasma [     36.448] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:17.051 Miasma [     36.756] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:18.056 Miasma [     36.953] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:18.056 Miasma [     37.203] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:18.056 Miasma [     37.454] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:18.056 Miasma [     37.705] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:19.059 Miasma [     38.207] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:19.059 Miasma [     38.456] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:19.059 Miasma [     38.706] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:20.060 Miasma [     38.957] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:20.060 Miasma [     39.207] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:20.060 Miasma [     39.458] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:20.060 Miasma [     39.738] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-17 03:16:20.060 Miasma [     39.750] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-17 03:16:20.060 Miasma [     39.766] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:21.065 Miasma [     39.963] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:21.065 Miasma [     40.213] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:21.065 Miasma [     40.463] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:22.070 Miasma [     40.965] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:22.070 Miasma [     41.215] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:22.070 Miasma [     41.465] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:22.070 Miasma [     41.715] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:23.073 Miasma [     41.966] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:23.073 Miasma [     42.215] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:23.073 Miasma [     42.466] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:23.073 Miasma [     42.716] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:23.073 Miasma [     42.766] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:24.076 Miasma [     42.966] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:24.076 Miasma [     43.217] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:24.076 Miasma [     43.467] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:25.079 Miasma [     43.969] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:25.079 Miasma [     44.219] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:25.079 Miasma [     44.470] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:25.079 Miasma [     44.721] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:25.079 Miasma [     44.738] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-17 03:16:25.079 Miasma [     44.750] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-17 03:16:26.084 Miasma [     45.221] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:26.084 Miasma [     45.472] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:26.084 Miasma [     45.722] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:26.084 Miasma [     45.766] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:27.086 Miasma [     45.973] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:27.086 Miasma [     46.222] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:27.086 Miasma [     46.472] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:27.086 Miasma [     46.722] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:28.090 Miasma [     47.223] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:28.090 Miasma [     47.472] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:29.093 Miasma [     47.973] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:29.093 Miasma [     48.223] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:29.093 Miasma [     48.473] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:29.093 Miasma [     48.723] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:29.093 Miasma [     48.766] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:30.094 Miasma [     48.973] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:30.094 Miasma [     49.224] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:30.094 Miasma [     49.474] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:30.094 Miasma [     49.739] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-17 03:16:30.094 Miasma [     49.751] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-17 03:16:31.099 Miasma [     49.975] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:31.099 Miasma [     50.226] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:31.099 Miasma [     50.475] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:32.103 Miasma [     50.982] PMSA003I on multiplexer channel 4: attempt 1 of 3 failed: torn frame 424d001c000000000000000000000003ffffffffffffffffffffffffffffffff
+2026-12-17 03:16:32.103 Miasma [     51.025] PMSA003I on multiplexer channel 4: good frame on attempt 2 of 3
+2026-12-17 03:16:32.103 Miasma [     51.033] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:32.103 Miasma [     51.292] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:32.103 Miasma [     51.541] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:32.103 Miasma [     51.766] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:33.107 Miasma [     51.949] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:33.108 Miasma [     52.200] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:33.108 Miasma [     52.451] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:33.108 Miasma [     52.702] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:34.108 Miasma [     52.952] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:34.108 Miasma [     53.253] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:34.108 Miasma [     53.503] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:34.108 Miasma [     53.753] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:35.112 Miasma [     54.004] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:35.112 Miasma [     54.254] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:35.112 Miasma [     54.504] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:35.112 Miasma [     54.739] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-17 03:16:35.112 Miasma [     54.751] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-17 03:16:35.112 Miasma [     54.768] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:35.112 Miasma [     54.775] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:36.114 Miasma [     55.270] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:36.114 Miasma [     55.521] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:36.114 Miasma [     55.771] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:37.118 Miasma [     56.022] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:37.118 Miasma [     56.272] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:37.118 Miasma [     56.523] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:38.122 Miasma [     57.025] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:38.122 Miasma [     57.274] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:38.122 Miasma [     57.524] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:38.122 Miasma [     57.775] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:38.122 Miasma [     57.782] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:39.128 Miasma [     58.026] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:39.128 Miasma [     58.277] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:39.128 Miasma [     58.527] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:39.128 Miasma [     58.777] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:40.131 Miasma [     59.028] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:40.131 Miasma [     59.069] live readout: values: ICP-10125 live: 991.08 hPa  25.1 C
+2026-12-17 03:16:40.131 Miasma [     59.070] live readout: values: BME690 live: 25.0 C  39.9 %RH / 992.02 hPa / gas 45.8 kohm
+2026-12-17 03:16:40.131 Miasma [     59.071] live readout: values: SCD-41 live: 1515 ppm CO2 / 27.6 C  31.6 %RH
+2026-12-17 03:16:40.131 Miasma [     59.073] live readout: values: LSM6DSOX live: acc -0.86 1.25 9.91 m/s2 / gyro 0.6 -0.8 -0.1 dps / chip 24.4 C
+2026-12-17 03:16:40.131 Miasma [     59.074] live readout: values: LIS3MDL live: x -61.6 y 13.3 z -26.2 uT
+2026-12-17 03:16:40.131 Miasma [     59.075] live readout: values: PMSA003I live: PM1 0  PM2.5 0  PM10 0 ug/m3 / settling, 9 s left
+2026-12-17 03:16:40.131 Miasma [     59.076] live readout: values: AS7343 live: mW/m2 at peak nm / 405 0.1  425 0.2  450 0.2 / 475 0.9  515 0.5  550 1.5 / 555 0.6  600 0.5  640 0.8 / 690 0.8  745 0.4  855 0.0
+2026-12-17 03:16:40.131 Miasma [     59.078] live readout: values: DS3231 live: 2026-12-17 03:16:38 UTC / chip 24.75 C
+2026-12-17 03:16:40.131 Miasma [     59.079] live readout: values: AS3935 live: storm none  strikes 0 / disturbers 96  noise 0 / no strikes yet
+2026-12-17 03:16:40.131 Miasma [     59.278] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:40.131 Miasma [     59.529] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:40.131 Miasma [     59.739] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-17 03:16:40.131 Miasma [     59.751] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-17 03:16:41.132 Miasma [     60.029] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:41.132 Miasma [     60.280] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:41.132 Miasma [     60.530] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:41.132 Miasma [     60.785] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:42.136 Miasma [     60.989] PMSA003I on multiplexer channel 4: settled
+2026-12-17 03:16:42.136 Miasma [     61.031] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:42.136 Miasma [     61.282] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:42.136 Miasma [     61.782] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:43.141 Miasma [     62.033] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:43.141 Miasma [     62.284] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:43.141 Miasma [     62.535] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:43.141 Miasma [     62.786] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:44.141 Miasma [     63.036] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:44.141 Miasma [     63.287] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:44.141 Miasma [     63.536] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:44.141 Miasma [     63.786] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:44.141 Miasma [     63.793] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:45.146 Miasma [     64.037] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:45.146 Miasma [     64.288] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:45.146 Miasma [     64.739] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-17 03:16:45.146 Miasma [     64.751] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-17 03:16:45.146 Miasma [     64.788] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:46.148 Miasma [     65.039] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:46.148 Miasma [     65.290] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:46.148 Miasma [     65.540] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:46.148 Miasma [     65.790] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:47.151 Miasma [     66.041] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:47.151 Miasma [     66.292] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:47.151 Miasma [     66.543] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:47.151 Miasma [     66.794] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:47.151 Miasma [     66.801] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:48.151 Miasma [     67.045] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:48.151 Miasma [     67.295] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:48.151 Miasma [     67.546] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:49.155 Miasma [     68.548] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:50.159 Miasma [     69.298] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:50.159 Miasma [     69.739] bus: no-timeout call: SCD-41 checking for a new measurement on multiplexer channel 2
+2026-12-17 03:16:50.159 Miasma [     69.751] bus: no-timeout call: SCD-41 reading a measurement on multiplexer channel 2
+2026-12-17 03:16:50.159 Miasma [     69.803] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:51.160 Miasma [     70.551] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:51.160 Miasma [     70.805] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:52.165 Miasma [     71.305] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:52.165 Miasma [     71.555] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:53.168 Miasma [     72.307] AS3935 event: disturber, code 0x04
+2026-12-17 03:16:53.168 Miasma [     72.805] bus: no-timeout call: BME690 reading on multiplexer channel 1
+2026-12-17 03:16:53.173 logger stopped after 0.02 h
