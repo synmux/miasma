@@ -13,19 +13,8 @@ updates:
       all-dependencies:
         patterns:
           - "*"
-  - package-ecosystem: pip
-    cooldown:
-      default-days: 7
-    directory: /
-    schedule:
-      interval: daily
-    open-pull-requests-limit: 100
-    assignees:
-      - synmux
-    groups:
-      all-dependencies:
-        patterns:
-          - "*"
+  # uv only. The pip updater also reads pyproject.toml, but it raises the requirements there without touching uv.lock,
+  # so its pull requests leave the lockfile stale and collide with these.
   - package-ecosystem: uv
     cooldown:
       default-days: 7
@@ -39,3 +28,12 @@ updates:
       all-dependencies:
         patterns:
           - "*"
+    # These follow the MicroPython version of the Presto firmware, so only "Update the firmware" in README.md moves
+    # them past 1.29. Patch releases still come through.
+    ignore:
+      - dependency-name: mpremote
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: mpy-cross
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: micropython-*-stubs
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]

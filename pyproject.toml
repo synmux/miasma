@@ -29,6 +29,9 @@ stubs = ["micropython-rp2-rpi_pico2_w-stubs~=1.29.0"]
 # Not a distributable package: uv only manages the tooling environment.
 package = false
 default-groups = ["dev"]
+# Resolve only releases at least 7 days old, as syn's global uv config does. Setting it here as well carries the window
+# to Dependabot's uv, which never sees that config, so its updates cannot pull in a fresh transitive release.
+exclude-newer = "7 days"
 
 # ###################################################################
 # basedpyright (CLI, Zed, the VS Code extension, Neovim) and pyright read this table.

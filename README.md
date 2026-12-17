@@ -2081,7 +2081,7 @@ The firmware changes only over USB. "Over-the-air updates" covers Miasma's own f
 1. Run `just backup`.
 2. Hold the **BOOT** button while you tap **RESET**, and the Presto mounts as a drive named `RP2350`.
 3. Copy the `.uf2` file to the `RP2350` drive.
-4. If the MicroPython version changed, update the `~=1.29.0` pins for `mpremote`, `mpy-cross`, and the stubs package in `pyproject.toml`. Change the version in the `justfile`'s `test` recipe too, in its comment, its error message, and its version check, and in the docstring of `tests/run_tests.py`. Install the matching MicroPython Unix port.
+4. If the MicroPython version changed, update the `~=1.29.0` pins for `mpremote`, `mpy-cross`, and the stubs package in `pyproject.toml`. Dependabot never raises these three pins because `.github/dependabot.yml` ignores their minor and major releases. Change the version in the `justfile`'s `test` recipe too, in its comment, its error message, and its version check, and in the docstring of `tests/run_tests.py`. Install the matching MicroPython Unix port.
 5. Run `uv lock` and then `just setup`.
 6. In the `justfile`, set `presto_ref` to the release tag.
 7. In the `justfile`, set `micropython_lib_ref` to the `lib/micropython-lib` submodule commit of the pimoroni/micropython branch that `MICROPYTHON_VERSION` names in the release's `ci/micropython.sh`.
