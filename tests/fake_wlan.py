@@ -18,7 +18,7 @@ STAT_WRONG_PASSWORD = -3
 
 
 class FakeWlan:
-    def __init__(self, rssi: int = -84, address: str = "10.0.99.195"):
+    def __init__(self, rssi: int = -84, address: str = "192.0.2.195"):
         self.is_active = False
         self.link_status = STAT_IDLE
         self.rssi = rssi

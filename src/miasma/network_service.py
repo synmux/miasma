@@ -20,6 +20,11 @@ While an MQTT session is up, every tick also publishes the telemetry when TELEME
 LOG_LINES_PER_TICK of the console's lines from the log relay, while the session has less than LOG_HIGH_WATER_BYTES
 waiting to go. Then it services the session, which sends, reads and keeps it alive without waiting, and hands each
 message from the commands topic to `on_message`. A lost Wi-Fi link ends the session.
+
+Nothing in the network may stop the monitor. An Exception that escapes anything a tick calls, whether a fault in the
+Wi-Fi interface, the telemetry, a command's action or a bug, is logged with its type and message. The tick then
+abandons the operation in progress, ends the MQTT session, and rests the network for FAULT_PAUSE_MS. The heartbeat
+counts these faults. KeyboardInterrupt is not an Exception, so mpremote's Ctrl-C still stops Miasma.
 """
 
 import time
@@ -56,6 +61,7 @@ if TYPE_CHECKING:
 
 
 OPERATION_TIMEOUT_MS = const(60_000)
+FAULT_PAUSE_MS = const(30_000)
 LOG_LINES_PER_TICK = const(20)
 LOG_HIGH_WATER_BYTES = const(4_096)
 # The longest `prepare_for_restart()` waits for the waiting lines to leave.
@@ -130,6 +136,8 @@ class NetworkService:
         self.log_lines_sent = 0
         self._next_telemetry_ms = None
         self._slowest_tick_ms = 0
+        self.faults = 0
+        self._paused_until_ms = None
         self._operation: "_Operation | None" = None
         self._told_about_clock = False
         self._config_checked_ms = None
@@ -143,10 +151,31 @@ class NetworkService:
         """Poll the Wi-Fi link, take one step of the operation in progress or start the next that is due, and keep the
         MQTT session going. The slowest tick since the last status text goes into it."""
         started_ms = time.ticks_ms()
+        if self._paused_until_ms is not None:
+            if time.ticks_diff(started_ms, self._paused_until_ms) < 0:
+                return
+            self._paused_until_ms = None
         try:
             self._tick()
+        except Exception as error:  # noqa: BLE001 - nothing in the network may stop the monitor, as the docstring says
+            self._recover_from_fault(error)
         finally:
             self._slowest_tick_ms = max(self._slowest_tick_ms, time.ticks_diff(time.ticks_ms(), started_ms))
+
+    def _recover_from_fault(self, error: Exception):
+        self.faults += 1
+        self.report(
+            f"network: {describe_error(error)}; dropping the operation and the MQTT session, and pausing for"
+            f" {FAULT_PAUSE_MS // 1000} s"
+        )
+        operation = self._operation
+        self._operation = None
+        if operation is not None:
+            self._without_raising("closing the operation", operation.steps.close)
+        mqtt = self.mqtt
+        if mqtt is not None:
+            self._without_raising("ending the MQTT session", lambda: mqtt.drop("a fault in the network code"))
+        self._paused_until_ms = time.ticks_add(time.ticks_ms(), FAULT_PAUSE_MS)
 
     def _tick(self):
         self.wifi.poll(time.ticks_ms())
@@ -161,9 +190,22 @@ class NetworkService:
             self._start_next()
         self._serve_mqtt()
 
+    def _without_raising(self, what: str, action: "Callable[[], object]"):
+        """Run a step of the recovery, and log a fault in it rather than raise from the recovery too."""
+        try:
+            action()
+        except Exception as error:  # noqa: BLE001 - the recovery must not stop the monitor either
+            self.report(f"network: {describe_error(error)} while {what}")
+
     def status_text(self) -> str:
         """One line for the heartbeat: the Wi-Fi link, the config file, MQTT, the operation in progress, and the
-        slowest tick since the last call."""
+        slowest tick since the last call. It never raises, because the heartbeat calls it from the loop."""
+        try:
+            return self._status_text()
+        except Exception as error:  # noqa: BLE001 - the heartbeat must not stop the monitor
+            return f"network status unavailable: {describe_error(error)}"
+
+    def _status_text(self) -> str:
         parts = [self.wifi.status_text()]
         network_time = self.network_time
         if network_time is not None:
@@ -185,6 +227,10 @@ class NetworkService:
             parts.append(f"{self.log_lines_sent} log lines sent")
         if self._operation is not None:
             parts.append(f"{self._operation.name} running")
+        if self.faults:
+            parts.append(f"{self.faults} fault{'' if self.faults == 1 else 's'}")
+        if self._paused_until_ms is not None:
+            parts.append("paused after a fault")
         parts.append(f"slowest tick {self._slowest_tick_ms} ms")
         self._slowest_tick_ms = 0
         return ", ".join(parts)

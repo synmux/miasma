@@ -129,8 +129,11 @@ class WifiLink:
         self.state = JOINING
         self._join_started_ms = now_ms
         self._next_status_ms = time.ticks_add(now_ms, STATUS_POLL_INTERVAL_MS)
-        self.wlan.active(True)
-        self.wlan.connect(self.ssid, self.password)
+        try:
+            self.wlan.active(True)
+            self.wlan.connect(self.ssid, self.password)
+        except OSError as error:
+            self._fail(now_ms, f"connect() raised {error}")
 
     def _follow_join(self, now_ms, status: int):
         elapsed_ms = time.ticks_diff(now_ms, self._join_started_ms)
@@ -149,7 +152,10 @@ class WifiLink:
             self._fail(now_ms, reason)
 
     def _fail(self, now_ms, reason: str):
-        self.wlan.disconnect()
+        try:
+            self.wlan.disconnect()
+        except OSError:
+            pass
         delay_ms = RETRY_DELAYS_MS[min(self._failures_in_a_row, len(RETRY_DELAYS_MS) - 1)]
         self._failures_in_a_row += 1
         self.state = DOWN

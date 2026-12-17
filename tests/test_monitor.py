@@ -138,3 +138,22 @@ def test_the_card_log_learns_the_clock_and_flushes_on_each_tick():
     assert not card_log.clock_set
     monitor.clock_restored()
     assert card_log.clock_set
+
+
+def test_network_time_stepping_the_clock_back_or_far_forward_leaves_the_history_working():
+    # Network time sets the clock under a running history: a few seconds back when the RP2350 ran fast, or hours
+    # forward when the DS3231 held a valid but wrong time.
+    wall_clock = FakeWallClock(CLOCK_EPOCH_S)
+    monitor = Monitor(
+        store_in(scratch_files.empty_scratch_folder("miasma-monitor-tests"), enabled=False), wall_clock=wall_clock
+    )
+    monitor.clock_restored()
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    wall_clock.epoch_s -= 3
+    monitor.tick()
+    monitor.conditions.note_scd41(scd41.Scd41Reading(700, 21.0, 40.0))
+    assert monitor.history.minute_mean("co2", 0, monitor.now_s()) is not None
+    wall_clock.epoch_s += 6 * 3_600
+    monitor.tick()
+    monitor.conditions.note_scd41(scd41.Scd41Reading(800, 21.0, 40.0))
+    assert monitor.history.minute_mean("co2", 0, monitor.now_s()) == 800

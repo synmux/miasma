@@ -10,7 +10,7 @@ from miasma.local_time import epoch_from_civil
 from miasma.log_relay import LogRelay
 from miasma.mqtt import disconnect_packet, publish_packet
 from miasma.mqtt_link import MqttLink
-from miasma.network_service import LOG_LINES_PER_TICK, OPERATION_TIMEOUT_MS, NetworkService
+from miasma.network_service import FAULT_PAUSE_MS, LOG_LINES_PER_TICK, OPERATION_TIMEOUT_MS, NetworkService
 from miasma.network_time import NTP_SERVERS, NetworkTime, NtpError
 from miasma.network_time import RETRY_DELAYS_MS as TIME_RETRY_DELAYS_MS
 from miasma.remote_config import CHECK_INTERVAL_MS, CONFIG_URL, RETRY_DELAYS_MS, ConfigPoller
@@ -426,3 +426,41 @@ def test_the_log_says_how_far_out_the_clock_was():
         finally:
             time.time = real_time
         assert len(messages.containing(words)) == 1, (words, messages.lines)
+
+
+def test_a_fault_anywhere_in_a_tick_is_logged_and_the_network_pauses_instead_of_stopping_the_loop():
+    link = StubLink()
+    service, connection, _, messages = mqtt_service(link)
+    tick_times(service, 30)
+    assert service.mqtt is not None and service.mqtt.session is not None
+
+    def broken_telemetry() -> bytes:
+        raise TypeError("a bug in the telemetry")
+
+    service.telemetry = broken_telemetry
+    advance(TELEMETRY_INTERVAL_MS)
+    service.tick()
+    faults = messages.containing("network: TypeError: a bug in the telemetry")
+    assert len(faults) == 1, messages.lines
+    assert f"pausing for {FAULT_PAUSE_MS // 1000} s" in faults[0], faults[0]
+    assert connection.closed
+    assert service.mqtt.session is None
+    polls_before = link.polls
+    tick_times(service, 10)
+    assert link.polls == polls_before, "the network rests while it pauses"
+    service.telemetry = lambda: b"{}"
+    advance(FAULT_PAUSE_MS)
+    tick_times(service, 3)
+    assert link.polls > polls_before
+    assert "1 fault" in service.status_text(), service.status_text()
+
+
+def test_the_status_text_never_raises_into_the_heartbeat():
+    link = StubLink()
+
+    def broken_status() -> str:
+        raise OSError("the radio is not answering")
+
+    link.status_text = broken_status
+    service, _, _ = service_with(FakeHttpServer(), link)
+    assert service.status_text().startswith("network status unavailable: OSError"), service.status_text()

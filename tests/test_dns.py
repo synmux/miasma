@@ -188,7 +188,7 @@ def test_a_silent_server_gets_each_attempt_then_the_lookup_fails():
 
 
 def test_an_address_needs_no_lookup():
-    assert run_steps(resolve_steps("10.0.99.1", "127.0.0.1"), limit=1) == "10.0.99.1"
+    assert run_steps(resolve_steps("192.0.2.53", "127.0.0.1"), limit=1) == "192.0.2.53"
 
 
 class Lookups:
@@ -209,7 +209,7 @@ class Lookups:
 
 def cache_with(lookups: Lookups) -> "tuple[AddressCache, list[str]]":
     messages = []
-    return AddressCache(resolve=lookups, name_server=lambda: "10.0.99.1", report=messages.append), messages
+    return AddressCache(resolve=lookups, name_server=lambda: "192.0.2.53", report=messages.append), messages
 
 
 def test_the_cache_looks_a_host_up_once_and_asks_the_dhcp_name_server():
@@ -221,7 +221,7 @@ def test_the_cache_looks_a_host_up_once_and_asks_the_dhcp_name_server():
         run_steps(cache.address_steps("syn.horse", 8883), limit=10)
         == socket.getaddrinfo("172.66.40.213", 8883, 0, socket.SOCK_STREAM)[0][-1]
     )
-    assert lookups.lookups == [("syn.horse", "10.0.99.1")]
+    assert lookups.lookups == [("syn.horse", "192.0.2.53")]
 
 
 def test_an_address_is_looked_up_again_after_its_lifetime():

@@ -80,7 +80,7 @@ def test_a_join_activates_the_interface_and_connects_once_then_waits_for_an_addr
     joined = messages.containing("wifi: joined")
     assert len(joined) == 1, messages.lines
     assert "-84 dBm" in joined[0], joined[0]
-    assert "10.0.99.195" in joined[0], joined[0]
+    assert "192.0.2.195" in joined[0], joined[0]
 
 
 def test_polling_never_waits_and_reads_the_status_at_most_every_poll_interval():
@@ -203,3 +203,25 @@ def test_the_status_text_names_the_state():
     assert link.status_text().startswith("wifi joining"), link.status_text()
     poll_for(link, 4_000)
     assert link.status_text() == "wifi up -71 dBm", link.status_text()
+
+
+def test_a_connect_that_raises_counts_as_a_failed_join():
+    wlan = FakeWlan()
+    wlan.script_join((3_000, STAT_GOT_IP))
+    real_connect = wlan.connect
+    raised = []
+
+    def failing_connect(ssid: str, password: str):
+        if not raised:
+            raised.append(True)
+            raise OSError("Wifi Unknown Error 0x0101")
+        real_connect(ssid, password)
+
+    wlan.connect = failing_connect
+    link, messages = link_with(wlan)
+    poll_for(link, 100)
+    assert link.state == DOWN
+    failures = messages.containing("wifi: join failed")
+    assert len(failures) == 1 and "Wifi Unknown Error" in failures[0], messages.lines
+    poll_for(link, RETRY_DELAYS_MS[0] + 4_000)
+    assert link.connected

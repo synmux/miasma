@@ -6,7 +6,8 @@ lines in `ink` while readings arrive, both in `ink-faint` while the sensor start
 sensor check's label, after a failure. The serial console gets the full message.
 
 Each row sits on an opaque `surface-well` panel, so a change redraws only that panel and sends only its strip to the
-panel with `partial_update()`. When Wi-Fi arrives, its state belongs here too.
+panel with `partial_update()`. The network's state would belong here too, but the 22 lines already reach y = 464, so it
+goes to the console's `network:` line after each heartbeat instead.
 
 As UI code, this module has no logic tests. Check its layout on the device, as AGENTS.md describes.
 """
