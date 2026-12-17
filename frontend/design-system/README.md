@@ -56,7 +56,7 @@ bitmap8 is for sentences, as `prose` at scale 2. It has lowercase, so notices an
 - The screen is `screen` (480 px) square. Inset screens by `space-6` (24 px), except the live readout, which packs 22 lines and keeps its `space-3` (12 px). Everything sits on a 4 px grid, from `space-1` to `space-12`.
 - Home has a header row, the `VerdictCard` at 432 by 90 from (24, 60), and six tiles at `tile-width` by `tile-height` (210 by 90) in two columns of three, with `space-3` gutters, ending at the bottom margin. The left column is the weather, pressure first, then temperature and humidity. The right column is the room: CO2, PM2.5 and the light.
 - The Verdicts and Light screens keep Home's rhythm. A 90 px card sits at (24, 60), and their tiles or well start 12 px below it.
-- Make anything pressable at least `touch-min` (48 px) on its shortest side, and bigger where there is room. A press counts only after the panel has read untouched for half a second (`RELEASE_SETTLE_MS`), so a finger never lands on the next screen. The panel has no hover, so show `surface-pressed` while the finger is down.
+- Make anything pressable at least `touch-min` (48 px) on its shortest side, and bigger where there is room. On the pages, a press counts only after the panel has read untouched for 160 ms (`CONTACT_SETTLE_MS`), and on the splash and the sensor check after half a second (`RELEASE_SETTLE_MS`), so a finger never lands on the next screen. The panel has no hover, so show `surface-pressed` while the finger is down.
 - Redraw by region. A full `update()` takes 24 ms and a strip sent with `partial_update()` takes about 3 ms, while the AS3935 needs a poll every 250 ms. Make each component an opaque rectangle that can redraw alone.
 
 ## Shape
@@ -102,7 +102,7 @@ The theme setting offers `Latte`, `Mocha` and `Auto` in a `SegmentedControl`, wi
 - Swipe left anywhere below the header to turn to the next page, and swipe right to turn back.
 - A tap on a card, tile or chip opens what it leads to. Home's verdict card opens Verdicts, a reading's tile opens its History, and the light's tile opens Light.
 - A tap on blank space below the header, in the left third of the screen, turns back a page, and one in the right third turns to the next.
-- Three taps on the header strip, the top 60 px, open the engineering screen from any page. The panel takes a press only after half a second untouched, so the taps come about half a second apart, and each must lift within 1.5 s of the one before. A tap on History's range control does not count. The next tap or swipe leaves it, unless it lifts within a second of the third tap. Nothing else opens it.
+- Three taps on the header strip, the top 60 px, open the engineering screen from any page. Taps about half a second apart work, and each must lift within 1.5 s of the one before. A tap on History's range control does not count. The next tap or swipe leaves it, unless it lifts within a second of the third tap. Nothing else opens it.
 - A page other than Home returns to Home after 2 minutes untouched. The engineering screen never times out.
 
 ## Using this system
