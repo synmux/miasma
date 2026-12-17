@@ -47,7 +47,7 @@ The generators write plain output, and the committed files are formatted afterwa
 - On 2026-12-16, `miasma.light` matched the colour-science library's implementation of Ohno's 2013 method within 10 K of colour temperature and 0.0001 of Duv for illuminants A, D50, D65, FL2, FL11 and LED-B3. Its colour for each temperature matched Planck's law through the CIE 1931 observer within one step in 255.
 - The canvas renderer in `bundle.js` and `miasma.draw` filled the same pixels for every icon and seven rounded rectangles when compared on 2026-12-16.
 
-On 2026-12-16 the four pages and the engineering screen were drawn on the development Presto, in both themes, and checked in screenshots taken with the method in `AGENTS.md`. `tests/test_ui.py` also draws every page in every state on a fake display. Nobody has tested touch on the glass yet. The previews are pixel-exact copies of what the code should draw, not screenshots from the device, apart from the gaps under "Known gaps".
+On 2026-12-16 the four pages and the engineering screen were drawn on the development Presto, in both themes, and checked in screenshots taken with the method in `AGENTS.md`. `tests/test_ui.py` also draws every page in every state on a fake display. On 2026-12-17 syn tested the gestures on the glass, and checked the final build's pages by eye. The previews are copies of what the code draws, not screenshots from the device. Since 2026-12-17 they draw the waiting `VerdictCard` and the `SettlingMeter` in `ink-muted`, the `LightTile`'s `unmeasured` state, and Home's tile-sized notice through `tileNotice()`, as the Presto does, and every component and screen in `bundle.js` runs under Node with a stub canvas.
 
 ## Adoption
 
@@ -77,10 +77,6 @@ These are syn's to make. The design system names a placeholder for each and says
 - Whether the splash, which stays dark, needs a Latte version. That needs a wordmark source, and only the PNG exists.
 - `touch-min` is 48 px. A 64 px target is kinder to a finger and costs space.
 - What the ambient LEDs show, if anything. The proposal is the verdict colour, dim and steady.
-
-## Known gaps
-
-The previews and `design-system/components/bundle.js` have not caught up with `src/miasma/components.py`. They still draw the waiting `VerdictCard` and the `SettlingMeter` in `ink-faint`, where the Presto draws them in `ink-muted` because `ink-faint` never goes on `surface-tile`. They also lack the `LightTile`'s `unmeasured` state. The component READMEs describe what the Presto draws.
 
 ## Licence
 

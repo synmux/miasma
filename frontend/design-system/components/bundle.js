@@ -1031,25 +1031,31 @@
    * in the top-right corner, and the reason and advice below the word.
    */
   function verdictCard(display, pen, x, y, width, height, props) {
-    var verdict = verdictFor(props.level);
-    display.setPen(pen["verdict_" + verdict.level + "_wash"]);
+    // With no level, a sleeping cat and Waiting, in ink-muted on surface-tile, because ink-faint never goes on a tile.
+    var waiting = !props.level;
+    var verdict = waiting ? null : verdictFor(props.level);
+    var cat = waiting ? "cat-asleep" : verdict.cat;
+    display.setPen(
+      waiting ? pen.surface_tile : pen["verdict_" + verdict.level + "_wash"],
+    );
     roundedRectangle(display, x, y, width, height, 16);
     var catScale = 3,
-      catSize = iconSize(verdict.cat, catScale);
+      catSize = iconSize(cat, catScale);
     var catX = x + 20,
       catY = y + Math.floor((height - catSize[1]) / 2);
-    display.setPen(pen["verdict_" + verdict.level]);
-    drawIcon(display, verdict.cat, catX, catY, catScale);
+    display.setPen(waiting ? pen.ink_muted : pen["verdict_" + verdict.level]);
+    drawIcon(display, cat, catX, catY, catScale);
     var textX = catX + catSize[0] + 20;
-    display.text(verdict.word, textX, y + 12, 4096, 5);
-    verdictScale(
-      display,
-      pen,
-      x + width - 20 - 160,
-      y + 15,
-      160,
-      verdict.level,
-    );
+    display.text(waiting ? "Waiting" : verdict.word, textX, y + 12, 4096, 5);
+    if (!waiting)
+      verdictScale(
+        display,
+        pen,
+        x + width - 20 - 160,
+        y + 15,
+        160,
+        verdict.level,
+      );
     display.setPen(pen.ink);
     display.text(props.reason, textX, y + 50, 4096, 2);
     if (props.advice) {
@@ -1272,11 +1278,13 @@
     bright: "bright",
     coloured: "coloured",
     missing: "",
+    unmeasured: "",
   };
 
   /**
    * LightTile: the light's colour temperature on Home, on the dark spectrum well in both themes, with the number and
-   * the icon in the light's own colour. props.state is "reading", "dark", "bright", "coloured" or "missing".
+   * the icon in the light's own colour. props.state is "reading", "dark", "bright", "coloured", "missing", or
+   * "unmeasured" while Miasma has no matrix from the bands to a colour temperature.
    */
   function lightTile(display, pen, x, y, width, height, props) {
     var state = props.state || "reading";
@@ -1583,6 +1591,31 @@
     return height;
   }
 
+  /**
+   * TileNotice: Home's notice, the size of a tile, in the light tile's place for the first 5 s of each minute. An icon
+   * and a short label along the top, as on a reading's tile, and one short line of prose below.
+   */
+  function tileNotice(display, pen, x, y, width, height, props) {
+    var warn = (props.tone || "warn") === "warn";
+    var iconName = props.icon || "cat-alert";
+    display.setPen(warn ? pen.warn_wash : pen.surface_tile);
+    roundedRectangle(display, x, y, width, height, 8);
+    var size = iconSize(iconName, 2);
+    display.setPen(warn ? pen.warn_ink : pen[props.iconPen || "ink_muted"]);
+    drawIcon(
+      display,
+      iconName,
+      x + 12,
+      y + 12 + Math.floor((26 - size[1]) / 2),
+      2,
+    );
+    display.setPen(pen.ink);
+    display.text(props.label, x + 12 + size[0] + 8, y + 12 + 13 - 7, 4096, 2);
+    display.setFont("bitmap8");
+    display.text(props.text, x + 12, y + 12 + 26 + 10, width - 24, 2);
+    display.setFont("bitmap6");
+  }
+
   function countLines(display, text, wrap, scale) {
     var lines = 1,
       offset = 0,
@@ -1601,7 +1634,8 @@
 
   /** SettlingMeter: a countdown for a reading that is not ready yet, such as the PMSA003I's 30 s. */
   function settlingMeter(display, pen, x, y, width, secondsLeft, secondsTotal) {
-    display.setPen(pen.ink_faint);
+    // ink-muted, because the meter sits in a tile and ink-faint never goes on surface-tile.
+    display.setPen(pen.ink_muted);
     display.text("settling, " + secondsLeft + " s left", x, y, 4096, 2);
     var trackY = y + 22,
       done = Math.round((width - 14) * (1 - secondsLeft / secondsTotal));
@@ -2420,6 +2454,7 @@
     segmentedControl: segmentedControl,
     button: button,
     notice: notice,
+    tileNotice: tileNotice,
     settlingMeter: settlingMeter,
     historyChart: historyChart,
     quantityPicker: quantityPicker,

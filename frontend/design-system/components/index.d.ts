@@ -105,7 +105,8 @@ export interface PawDotsProps {
   current: number;
 }
 export interface VerdictCardProps {
-  level: VerdictLevel;
+  /** Leave out for the waiting card: a sleeping cat and Waiting, with no scale. */
+  level?: VerdictLevel;
   reason: string;
   advice?: string;
 }
@@ -156,6 +157,13 @@ export interface NoticeProps {
   iconPen?: string;
   minHeight?: number;
 }
+export interface TileNoticeProps {
+  label: string;
+  text: string;
+  tone?: "warn" | "info";
+  icon?: string;
+  iconPen?: string;
+}
 export interface SettlingMeterProps {
   secondsLeft: number;
   secondsTotal: number;
@@ -169,7 +177,8 @@ export interface VerdictTileProps {
   pressed?: boolean;
   reason?: string;
 }
-export type LightState = "reading" | "dark" | "bright" | "coloured" | "missing";
+export type LightState =
+  "reading" | "dark" | "bright" | "coloured" | "missing" | "unmeasured";
 export interface LightTileProps {
   state?: LightState;
   kelvin?: number;
@@ -350,6 +359,15 @@ export interface Miasma {
     width: number,
     props: NoticeProps,
   ): number;
+  tileNotice(
+    display: Display,
+    pens: Pens,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    props: TileNoticeProps,
+  ): void;
   settlingMeter(
     display: Display,
     pens: Pens,

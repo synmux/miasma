@@ -1,4 +1,4 @@
-<!-- @dsCard group="Status" height=176 -->
+<!-- @dsCard group="Status" height=290 -->
 <!doctype html>
 <html lang="en">
   <head>
@@ -9,7 +9,7 @@
     <div class="mi-stage">
       <canvas
         id="preview"
-        aria-label="Notices: disturbers climbing, and lightning nearby"
+        aria-label="Notices: disturbers climbing, and lightning nearby, full width and in Home's tile"
       ></canvas>
     </div>
     <script>
@@ -20,14 +20,27 @@
             text: "Lots of interference. Move the sensor box away from the Presto.",
             tone: "warn",
           });
-          Miasma.notice(display, pens, 24, 16 + height + 12, 432, {
+          var second = Miasma.notice(display, pens, 24, 16 + height + 12, 432, {
             text: "Lightning 12 km away.",
             tone: "info",
             icon: "lightning",
             iconPen: "series_lightning",
           });
+          var tileTop = 16 + height + 12 + second + 12;
+          Miasma.tileNotice(display, pens, 24, tileTop, 210, 90, {
+            label: "Interference",
+            text: "Move the sensors away",
+            tone: "warn",
+          });
+          Miasma.tileNotice(display, pens, 246, tileTop, 210, 90, {
+            label: "Lightning",
+            text: "12 km away",
+            tone: "info",
+            icon: "lightning",
+            iconPen: "series_lightning",
+          });
         },
-        { width: 480, height: 160 },
+        { width: 480, height: 274 },
       );
     </script>
   </body>

@@ -14,7 +14,7 @@ A sentence or two that wants attention, with an icon, on a calm ground. It asks 
 
 - The notice spans the margins at 432 px, `radius-md`, at least 58 px tall, growing with its text. Where it takes a 90 px slot, as on Home or in place of the Light screen's card, it is 90 px tall and centres its text.
 - A warning is `warn-wash` with its icon in `warn-ink`, and information is `surface-tile` with its icon in the series colour. Text is always `ink`, in `prose` (bitmap8 at scale 2), wrapped to the space after the icon.
-- Show one notice at a time, at the bottom of Home in place of the bottom row of tiles, and clear it when its cause clears.
+- On Home a notice is the size of a tile and takes the light tile's place for the first 5 s of each minute (`NOTICE_SHOW_S` of `NOTICE_PERIOD_S` in `miasma.views`), so the tile can still be read. It shows its icon and a short label along the top, as a reading's tile does, and one short line of `prose` below, such as `Interference` with `Move the sensors away`, or `Lightning` with `12 km away`. `draw_tile_notice()` in `miasma.components` draws it, and the bundle's `tileNotice()` previews it. Show one notice at a time, and clear it when its cause clears.
 
 ## Don't
 
