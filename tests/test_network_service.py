@@ -538,3 +538,18 @@ def test_a_fault_inside_an_operation_counts_as_its_failure_so_it_backs_off():
     assert "MemoryError" in bundle.last_problem
     assert not bundle.due()
     assert len(messages.containing("network: MemoryError: memory allocation failed")) == 1, messages.lines
+
+
+def test_each_new_session_sends_the_telemetry_at_once():
+    service, connection, _, _ = mqtt_service()
+    tick_times(service, 30)
+    assert sent_publishes(connection, TELEMETRY_TOPIC) == 1
+    tick_times(service, 10, step_ms=1_000)
+    link = service.mqtt
+    assert link is not None
+    link.drop("the test ended the session", reconnect_delay_ms=0)
+    replacement = FakeConnection([ACCEPTED], closes_after=False, answers_pings=True)
+    link.connect = FakeConnector(replacement)
+    tick_times(service, 30)
+    assert link.session is not None and link.session.connection is replacement
+    assert sent_publishes(replacement, TELEMETRY_TOPIC) == 1, "the new session does not wait out the old interval"

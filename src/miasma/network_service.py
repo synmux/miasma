@@ -140,6 +140,8 @@ class NetworkService:
         self.telemetry_skipped = 0
         self.log_lines_sent = 0
         self._next_telemetry_ms = None
+        # The session that the last telemetry went to, so that each new session gets the telemetry at once.
+        self._telemetry_session = None
         self._slowest_tick_ms = 0
         self.faults = 0
         self._paused_until_ms = None
@@ -292,9 +294,12 @@ class NetworkService:
         settings = link.settings
         now_ms = time.ticks_ms()
         if self.telemetry is not None and (
-            self._next_telemetry_ms is None or time.ticks_diff(now_ms, self._next_telemetry_ms) >= 0
+            self._next_telemetry_ms is None
+            or link.session is not self._telemetry_session
+            or time.ticks_diff(now_ms, self._next_telemetry_ms) >= 0
         ):
             self._next_telemetry_ms = time.ticks_add(now_ms, TELEMETRY_INTERVAL_MS)
+            self._telemetry_session = link.session
             if link.publish(settings.telemetry_topic, self.telemetry()):
                 self.telemetry_sent += 1
             else:
