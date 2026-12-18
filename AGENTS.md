@@ -298,6 +298,29 @@ Run every command through `just`. Recipes run under bash, so they work from fish
 - Keep times since 1970 in integers on the Presto. Its floats have 24 bits, which hold today's time in seconds only to the nearest 128 s, and the Unix port's 53-bit floats hide the error in the tests, so `server_time_ms()` works in whole milliseconds.
 - Test network code on the Unix port with `tests/fake_wlan.py`, `tests/fake_connection.py`, and `tests/fake_http_server.py`, and with real sockets on 127.0.0.1, as `tests/test_connection.py` does. Step a real socket with `tests/real_time.py`, which waits real time between steps, because the fake clock does not let the kernel finish a connection or deliver a datagram, and a test that only steps fails now and then. The Unix port has the Presto's Mbed TLS 3.6.6, so a certificate bundle that loads there loads on the device. The credential tests read `tests/fake_secrets.py` and its siblings, never `src/secrets.py`. Build a `FakeConnection` with `tls=True` for anything that writes over TLS from a buffer that changes.
 
+## Config keys and MQTT commands
+
+syn asked on 2026-12-18 for this check. Run it on every change to `src/` that changes what Miasma does, once `just check` passes and before you commit the change. A change to documents, tests, `host/` or tooling skips it, and so does a refactor that leaves behaviour alone.
+
+- Answer two questions about the change: whether any part of it belongs under a new key in the config file, and whether an administrator needs a new command over MQTT to invoke any part of it. "Neither" is a full answer, and most changes need neither, so never add a key or a command only to show that you asked.
+- Get the answer from Fable, a subagent with `model: "fable"`, from the reasoning tools, such as Decision Matrix or Devil's Advocate, or from both. Fable sees the change without your context, so prefer it for a feature, and let the reasoning tools settle a small fix. Fable's brief must stand alone: give it the diff, this section, and "The config file" and "Commands" in README.md. This section is syn's standing permission for that call, whichever model you are. An agent with neither answers the questions itself and says so.
+- Put the answer and its reasons in the change's commit body, "neither" included. Then build what was decided and commit it on its own, so that it reverts alone, and tell syn what was decided.
+- This section grants nothing that another rule withholds. A key or a command must never become a way around a choice that these rules leave to syn. Those choices include the verdict numbers, the AS3935's settings, the bus speed, the PMSA003I's read interval, the DS3231's time, the boot count, limits on commands, and over-the-air updates. When the answer touches one of them, ask syn instead of building it.
+- A key suits a value that syn might want to change on a Presto that nobody can reach, where a wrong value cannot hang the Presto or stop the readout. A value that comes from a datasheet, a measurement, or a source, such as a timing, a budget, or a verdict limit, does not become a key. Anyone can read the config file, at its URL and as `remote/config.example.json` in this public repository, so keep secrets and the Presto's location out of it.
+- A command suits something an administrator wants done at once on a Presto out of reach, such as work that otherwise waits for its interval. Until a config file loads, the broker is test.mosquitto.org, where anyone can send a command, and syn chose to put no limit on commands. So weigh what a stranger could do with a new one, and add no limit unasked.
+- A new key needs all of these:
+  - Make it optional, with a default in the code that keeps today's behaviour, so that Miasma behaves as it does now both with the file syn has published and with no file loaded.
+  - Check its presence and type in `parse_config()`, and name its path in each error, as `parse_config()` does for the keys it reads now.
+  - Add it to `RemoteConfig` and to `RemoteConfig.__eq__`, which compares only `mqtt` now. `ConfigPoller.check_steps()` drops a config equal to the one in use, so a key left out of `__eq__` never applies when it alone changes.
+  - Apply it without a restart through `NetworkService(on_config=...)`, which `run()` does not pass yet, or say in README.md why it needs a restart.
+  - Add it to `remote/config.example.json`, to "The config file" in README.md, and to `tests/test_remote_config.py`, with a new sample in `tests/sample_config.py`. Leave `PUBLISHED` and `PUBLISHED_WITH_AUTH` there as syn published them.
+  - Never publish the live file on syn.horse. Tell syn which key and value to add.
+- A new command needs all of these:
+  - Add its action under its name in the `CommandHandler` that `run()` builds, as "Network" says, and check the presence and type of every field it reads.
+  - An action runs inside `NetworkService.tick()`, so it must stay within `RUN_BUDGET_MS`, never write to the flash, and never log a value from `secrets.py`. Work that waits, such as a request or a sensor read, goes to the network service or the readout as work that is due, never into the action itself.
+  - `CommandHandler.handle()` does not catch an exception from an action. `tick()` counts it as a network fault, which ends the MQTT session and rests the network for `FAULT_PAUSE_MS`, 30 s. So catch the failures that the action expects, and log each outcome, which reaches the logs topic.
+  - Test it in `tests/test_commands.py`, and update "Commands" in README.md, which calls `restart` the only action, and the `miasma.commands` bullet under "Network".
+
 ## Over-the-air updates
 
 "Over-the-air updates" in README.md holds the design for updating a Presto that nobody can reach, and the reasons for each part. None of it is built, and syn has not approved it. Write no update code, boot stage, release recipe, or server until syn asks for it in the current conversation. Change both files together when the design changes.
@@ -364,4 +387,4 @@ Do not edit the vendored or generated files under `stubs/` by hand. Regenerate t
 - UK English in prose, comments, and identifiers where natural. `.slopcop.toml` turns off two slop-cop rules that enforce US conventions. `us-english-spelling` flags correct UK spellings such as "licence", and `quote-period-placement` wants every full stop inside the quotation marks. Follow British style instead, with the full stop inside when it ends a quoted sentence and outside after a quoted word or fragment.
 - Descriptive names everywhere, including loop variables.
 - `TODO.md` is syn's roadmap, and only humans write it. Read it to see what comes next, but never edit it, even when an item is out of date.
-- Commits use Conventional Commits with a GitMoji, for example `✨ feat(sensors): read the SCD-41`, with a detailed multi-line body. Commit after each feature or fix.
+- Commits use Conventional Commits with a GitMoji, for example `✨ feat(sensors): read the SCD-41`, with a detailed multi-line body. Commit after each feature or fix, and before you commit a change to `src/`, answer the questions that "Config keys and MQTT commands" asks.
