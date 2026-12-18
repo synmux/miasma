@@ -102,3 +102,42 @@ WITH_LOGS_OFF = """{
   }
 }
 """
+
+# A file that is not one syn published: the file of 2026-12-18 with the optional key `mqtt.telemetry`, which sends the
+# telemetry every minute instead of every 30 seconds, as the tests for it need. `remote/config.example.json` shows the
+# key at its default.
+WITH_TELEMETRY_EVERY_MINUTE = """{
+  "mqtt": {
+    "auth": {
+      "enabled": true
+    },
+    "ca": "https://assets.emqx.com/data/emqxsl-ca.crt",
+    "host": "i38ea2a1.aka.eu-central-1.emqxsl.com",
+    "ports": {
+      "tcp": {
+        "plaintext": null,
+        "tls": 8883
+      },
+      "ws": {
+        "plaintext": null,
+        "tls": 8084
+      }
+    },
+    "telemetry": {
+      "interval_s": 60
+    },
+    "topic": {
+      "subtopics": {
+        "in": {
+          "commands": "commands"
+        },
+        "out": {
+          "logs": "logs",
+          "telemetry": "telemetry"
+        }
+      },
+      "toplevel": "syn.horse/miasma"
+    }
+  }
+}
+"""

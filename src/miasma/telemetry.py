@@ -1,4 +1,6 @@
-"""The readings that go to the MQTT telemetry topic, every TELEMETRY_INTERVAL_MS, as compact JSON.
+"""The readings that go to the MQTT telemetry topic, as compact JSON.
+
+A message goes out every TELEMETRY_INTERVAL_MS, unless the config file's `mqtt.telemetry.interval_s` says otherwise.
 
 One message holds everything that `miasma.conditions` knows: for each quantity, the value the screen shows, its
 source, age and staleness, and every source's own reading beside it; the AS7343's light; and the AS3935's lightning.

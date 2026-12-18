@@ -5,8 +5,9 @@ raw readout of every sensor, behind three taps on a page's header. The live read
 own schedule and runs the screen between reads, as `miasma.ui` describes.
 
 Wi-Fi, the config file on syn.horse and MQTT run from the loop's background hook, as `miasma.network_service`
-describes, and the heartbeat gains a `network:` line. MQTT carries the telemetry every 30 s and a copy of every console
-line. Commands arrive on the MQTT commands topic, as `miasma.commands` describes, and `restart` restarts the Presto.
+describes, and the heartbeat gains a `network:` line. MQTT carries the telemetry, every 30 s unless the config file
+says otherwise, and a copy of every console line, unless the config file switches that off. Commands arrive on the MQTT
+commands topic, as `miasma.commands` describes, and `restart` restarts the Presto.
 Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs as before.
 
 Once Wi-Fi is up, network time sets the Presto's clock and the DS3231's row copies it into the DS3231, so HTTPS works

@@ -746,3 +746,97 @@ def test_a_failure_while_applying_the_relay_setting_is_logged_and_never_becomes_
     assert service.poller.config is not None and service.poller.config.relay_logs is False
     tick_times(service, 5)
     assert service.faults == 0, "nothing takes lines from the relay while it is off"
+
+
+def telemetry_text(interval_s: int) -> str:
+    return config_text_with(lambda mqtt: mqtt.update(telemetry={"interval_s": interval_s}))
+
+
+def count_telemetry_over(service: NetworkService, connection: FakeConnection, seconds: int) -> int:
+    """Tick once a second for `seconds` and return how many telemetry messages went out meanwhile."""
+    before = sent_publishes(connection, TELEMETRY_TOPIC)
+    tick_times(service, seconds, step_ms=1_000)
+    return sent_publishes(connection, TELEMETRY_TOPIC) - before
+
+
+def test_the_telemetry_interval_starts_at_the_default_and_a_first_config_logs_nothing_about_it():
+    service, connection, _, messages = mqtt_service()
+    tick_times(service, 30)
+    assert service.telemetry_interval_ms == TELEMETRY_INTERVAL_MS
+    assert not messages.containing("config: telemetry every"), messages.lines
+    assert count_telemetry_over(service, connection, TELEMETRY_INTERVAL_MS // 1_000 * 2 + 1) == 2
+
+
+def test_a_config_with_a_new_interval_sends_one_message_at_once_then_follows_the_new_schedule():
+    service, connection, _, messages, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    script_config_change(server, telemetry_text(60))
+    requests_before = len(server.requests)
+    tick_until(service, lambda: len(server.requests) == requests_before + 2)
+    sent_before = sent_publishes(connection, TELEMETRY_TOPIC)
+    service.tick()
+    assert service.telemetry_interval_ms == 60_000
+    assert sent_publishes(connection, TELEMETRY_TOPIC) == sent_before + 1, (
+        "one message goes at once, on the new schedule"
+    )
+    assert len(messages.containing("config: telemetry every 60 s, as the config file asks")) == 1, messages.lines
+    advance(1_000)
+    assert count_telemetry_over(service, connection, 59) == 0, "nothing goes out in the 59 s after it"
+    assert count_telemetry_over(service, connection, 1) == 1, "the next message comes 60 s after the one at once"
+    assert count_telemetry_over(service, connection, 59) == 0
+    assert count_telemetry_over(service, connection, 1) == 1
+
+
+def test_a_new_interval_leaves_the_mqtt_session_up():
+    service, connection, _, _, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    link = service.mqtt
+    assert link is not None
+    session = link.session
+    connects, drops = link.connects, link.drops
+    apply_config_text(service, server, telemetry_text(3_600))
+    assert service.telemetry_interval_ms == 3_600_000
+    assert link.session is session and not connection.closed
+    assert (link.connects, link.drops) == (connects, drops)
+
+
+def test_a_config_that_drops_the_interval_brings_back_the_default_and_says_so():
+    service, connection, _, messages, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    apply_config_text(service, server, telemetry_text(600))
+    assert service.telemetry_interval_ms == 600_000
+    apply_config_text(service, server, config_text_with(lambda mqtt: None))
+    assert service.telemetry_interval_ms == TELEMETRY_INTERVAL_MS
+    default_words = f"config: telemetry every {TELEMETRY_INTERVAL_MS // 1_000} s, the default"
+    assert len(messages.containing(default_words)) == 1, messages.lines
+    assert count_telemetry_over(service, connection, TELEMETRY_INTERVAL_MS // 1_000 * 2 + 1) >= 2
+
+
+def test_an_interval_that_equals_the_default_changes_nothing_and_says_nothing():
+    service, connection, _, messages, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    apply_config_text(service, server, telemetry_text(TELEMETRY_INTERVAL_MS // 1_000))
+    assert service.telemetry_interval_ms == TELEMETRY_INTERVAL_MS
+    assert not messages.containing("config: telemetry every"), messages.lines
+    assert count_telemetry_over(service, connection, 1) == 0, "no extra message goes out for a change that is none"
+
+
+def test_an_interval_set_to_the_default_value_after_another_says_it_was_asked_for_not_defaulted():
+    service, _, _, messages, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    apply_config_text(service, server, telemetry_text(60))
+    apply_config_text(service, server, telemetry_text(TELEMETRY_INTERVAL_MS // 1_000))
+    assert service.telemetry_interval_ms == TELEMETRY_INTERVAL_MS
+    assert len(messages.containing("config: telemetry every 30 s, as the config file asks")) == 1, messages.lines
+    assert not messages.containing("the default")
+
+
+def test_the_relay_and_the_interval_apply_together_from_one_config():
+    service, _, _, messages, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    both = config_text_with(lambda mqtt: mqtt.update(logs={"enabled": False}, telemetry={"interval_s": 120}))
+    apply_config_text(service, server, both)
+    assert service.relay_logs is False and service.telemetry_interval_ms == 120_000
+    assert len(messages.containing("config: MQTT log relay off")) == 1
+    assert len(messages.containing("config: telemetry every 120 s")) == 1
+    assert service.faults == 0

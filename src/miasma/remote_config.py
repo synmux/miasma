@@ -24,8 +24,10 @@ fails, so the telemetry and the log reach a broker even when syn.horse cannot be
 Every setting so far applies without a restart. New MQTT settings make the network service drop its MQTT session and
 connect again with them, as `miasma.network_service` describes. The other settings, which `RemoteConfig` holds beside
 `mqtt`, apply without touching the session. All of them are optional, and each default is what Miasma did before the
-file had the key. `mqtt.logs.enabled`, false, stops the copy of the console that goes to the logs topic. A malformed
-optional key fails the whole file like any other bad setting.
+file had the key. `mqtt.logs.enabled`, false, stops the copy of the console that goes to the logs topic.
+`mqtt.telemetry.interval_s` sets the seconds between telemetry messages, from MIN_TELEMETRY_INTERVAL_S to
+MAX_TELEMETRY_INTERVAL_S, and without it the telemetry keeps its own default. A malformed optional key fails the whole
+file like any other bad setting.
 """
 
 import json
@@ -47,6 +49,11 @@ CONFIG_URL = "https://syn.horse/miasma/config.json"
 CHECK_INTERVAL_MS = const(600_000)
 RETRY_DELAYS_MS = (30_000, 60_000, 120_000, 300_000, 600_000)
 MAX_CONFIG_BYTES = const(16_384)
+# The seconds between telemetry messages that `mqtt.telemetry.interval_s` may name. Both limits are Miasma's own
+# choice. Nothing in the telemetry changes faster than the SCD-41's 5 s, and nobody has timed a telemetry build on the
+# Presto, so the floor keeps twice that. The ceiling is an hour, which rejects a value typed in milliseconds.
+MIN_TELEMETRY_INTERVAL_S = const(10)
+MAX_TELEMETRY_INTERVAL_S = const(3_600)
 
 # Characters that a topic Miasma publishes to must not hold: MQTT's wildcards, and the NUL that ends a C string.
 TOPIC_FORBIDDEN = ("+", "#", "\x00")
@@ -103,17 +110,19 @@ class MqttSettings:
 class RemoteConfig:
     """Every setting in the config file that Miasma uses. `mqtt` says where the broker is and what to publish to. The
     other settings are optional, and each default is what Miasma did before the file had the key: `relay_logs` is
-    False when `mqtt.logs.enabled` is false, which stops the console's lines going to the logs topic. They sit here
-    and not in `MqttSettings` because a change to one must not end the MQTT session, which any change to
-    `MqttSettings` does. `__eq__` compares every setting, because `ConfigPoller.check_steps()` drops a config that
+    False when `mqtt.logs.enabled` is false, which stops the console's lines going to the logs topic, and
+    `telemetry_interval_s` is None, which leaves the telemetry on its own default, until `mqtt.telemetry.interval_s`
+    names the seconds between messages. They sit here and not in `MqttSettings` because a change to one must not end
+    the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every setting, because `ConfigPoller.check_steps()` drops a config that
     equals the one in use, so a setting left out would never apply when it alone changed."""
 
-    def __init__(self, mqtt: MqttSettings, relay_logs: bool = True):
+    def __init__(self, mqtt: MqttSettings, relay_logs: bool = True, telemetry_interval_s: "int | None" = None):
         self.mqtt = mqtt
         self.relay_logs = relay_logs
+        self.telemetry_interval_s = telemetry_interval_s
 
     def _fields(self) -> tuple:
-        return (self.mqtt, self.relay_logs)
+        return (self.mqtt, self.relay_logs, self.telemetry_interval_s)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, RemoteConfig) and self._fields() == other._fields()
@@ -148,6 +157,10 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
     relay_logs = True
     if "logs" in mqtt:
         relay_logs = _enabled(_child_object(mqtt, "logs", "mqtt.logs"), "mqtt.logs")
+    telemetry_interval_s = None
+    if "telemetry" in mqtt:
+        telemetry = _child_object(mqtt, "telemetry", "mqtt.telemetry")
+        telemetry_interval_s = _telemetry_interval(telemetry, "mqtt.telemetry.interval_s")
     topic = _child_object(mqtt, "topic", "mqtt.topic")
     subtopics = _child_object(topic, "subtopics", "mqtt.topic.subtopics")
     outbound = _child_object(subtopics, "out", "mqtt.topic.subtopics.out")
@@ -176,6 +189,7 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
             auth_required=auth_required,
         ),
         relay_logs=relay_logs,
+        telemetry_interval_s=telemetry_interval_s,
     )
 
 
@@ -201,6 +215,25 @@ def _enabled(section: dict, path: str) -> bool:
     if not isinstance(enabled, bool):
         raise ConfigError(f"{path}.enabled must be true or false")
     return enabled
+
+
+def _telemetry_interval(telemetry: dict, path: str) -> int:
+    """The seconds between telemetry messages, a whole number from MIN_TELEMETRY_INTERVAL_S to
+    MAX_TELEMETRY_INTERVAL_S. The key must be there, because the firmware's `json` drops a key left without a value.
+    JSON's true and false arrive as bool, which Python counts as int, and a number with a fraction arrives as a float,
+    so neither passes."""
+    if "interval_s" not in telemetry:
+        raise ConfigError(f"{path} is missing")
+    seconds = telemetry["interval_s"]
+    if (
+        isinstance(seconds, bool)
+        or not isinstance(seconds, int)
+        or not MIN_TELEMETRY_INTERVAL_S <= seconds <= MAX_TELEMETRY_INTERVAL_S
+    ):
+        raise ConfigError(
+            f"{path} must be a whole number from {MIN_TELEMETRY_INTERVAL_S} to {MAX_TELEMETRY_INTERVAL_S}"
+        )
+    return seconds
 
 
 def _string(parent: dict, key: str, path: str) -> str:

@@ -18,6 +18,9 @@
         "tls": 8084
       }
     },
+    "telemetry": {
+      "interval_s": 30
+    },
     "topic": {
       "subtopics": {
         "in": {

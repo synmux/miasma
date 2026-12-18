@@ -6,7 +6,7 @@ from assertions import expect_error
 from fake_clock import advance
 from fake_http_server import FakeHttpServer
 from fake_http_server import response as fake_response
-from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_LOGS_OFF
+from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_LOGS_OFF, WITH_TELEMETRY_EVERY_MINUTE
 
 from miasma.connection import NetworkError, run_steps
 from miasma.http_client import HttpError
@@ -15,6 +15,8 @@ from miasma.remote_config import (
     CONFIG_URL,
     DEFAULT_MQTT_SETTINGS,
     MAX_CONFIG_BYTES,
+    MAX_TELEMETRY_INTERVAL_S,
+    MIN_TELEMETRY_INTERVAL_S,
     RETRY_DELAYS_MS,
     ConfigError,
     ConfigPoller,
@@ -74,6 +76,27 @@ def test_mqtt_logs_enabled_switches_the_log_relay_on_or_off():
     assert parse_config(config_text(document)).relay_logs is True
     document["mqtt"]["logs"] = {"enabled": False, "future": "ignored"}
     assert parse_config(config_text(document)).relay_logs is False
+
+
+def test_without_a_telemetry_stanza_the_interval_is_left_to_the_default():
+    assert parse_config(PUBLISHED).telemetry_interval_s is None
+    assert parse_config(PUBLISHED_WITH_AUTH).telemetry_interval_s is None
+    assert RemoteConfig(parse_config(PUBLISHED).mqtt).telemetry_interval_s is None
+
+
+def test_mqtt_telemetry_interval_s_sets_the_seconds_between_messages():
+    config = parse_config(WITH_TELEMETRY_EVERY_MINUTE)
+    assert config.telemetry_interval_s == 60
+    assert config.relay_logs is True
+    assert config.mqtt.auth_required is True
+    for seconds in (MIN_TELEMETRY_INTERVAL_S, 30, 3_599, MAX_TELEMETRY_INTERVAL_S):
+        document = published()
+        document["mqtt"]["telemetry"] = {"interval_s": seconds, "future": "ignored"}
+        assert parse_config(config_text(document)).telemetry_interval_s == seconds
+
+
+def test_the_telemetry_interval_runs_from_10_s_to_an_hour():
+    assert (MIN_TELEMETRY_INTERVAL_S, MAX_TELEMETRY_INTERVAL_S) == (10, 3_600)
 
 
 def test_either_port_may_be_null_but_not_both():
@@ -165,6 +188,18 @@ def test_every_setting_is_checked_and_a_bad_one_is_named_by_its_path():
     check_rejected(
         lambda document: document[mqtt].update(logs={"enabled": None}), "mqtt.logs.enabled must be true or false"
     )
+    interval_path = "mqtt.telemetry.interval_s"
+    interval_words = "mqtt.telemetry.interval_s must be a whole number from 10 to 3600"
+    check_rejected(lambda document: document[mqtt].update(telemetry=True), "mqtt.telemetry must be a JSON object")
+    check_rejected(lambda document: document[mqtt].update(telemetry=None), "mqtt.telemetry must be a JSON object")
+    check_rejected(lambda document: document[mqtt].update(telemetry=[30]), "mqtt.telemetry must be a JSON object")
+    check_rejected(lambda document: document[mqtt].update(telemetry={}), interval_path + " is missing")
+    check_rejected(lambda document: document[mqtt].update(telemetry={"seconds": 30}), interval_path + " is missing")
+    for bad_interval in (9, 3_601, 0, -30, 30_000, True, False, 30.5, 30.0, "30", None, [30], {"s": 30}):
+        check_rejected(
+            lambda document, bad_interval=bad_interval: document[mqtt].update(telemetry={"interval_s": bad_interval}),
+            interval_words,
+        )
     check_rejected(lambda document: document[mqtt].update(ca="http://example.org/ca.crt"), "mqtt.ca")
     check_rejected(lambda document: document[mqtt].update(ca=7), "mqtt.ca")
     check_rejected(lambda document: document[mqtt]["topic"].update(toplevel="syn.horse/#"), "mqtt.topic.toplevel")
@@ -229,6 +264,18 @@ def test_configs_that_differ_only_in_the_relay_setting_are_not_equal():
     assert (on != parse_config(PUBLISHED)) is False
     assert parse_config(WITH_LOGS_OFF) != parse_config(PUBLISHED_WITH_AUTH)
     assert on != "not a config"
+
+
+def test_configs_that_differ_only_in_the_telemetry_interval_are_not_equal():
+    default = parse_config(PUBLISHED)
+    minute = RemoteConfig(default.mqtt, telemetry_interval_s=60)
+    assert default.mqtt == minute.mqtt
+    assert default != minute and minute != default
+    assert (default == minute) is False
+    assert minute == RemoteConfig(default.mqtt, telemetry_interval_s=60)
+    assert minute != RemoteConfig(default.mqtt, telemetry_interval_s=120)
+    assert minute != RemoteConfig(default.mqtt, relay_logs=False, telemetry_interval_s=60)
+    assert parse_config(WITH_TELEMETRY_EVERY_MINUTE) != parse_config(PUBLISHED_WITH_AUTH)
 
 
 def response(status: int = 200, etag: "str | None" = '"one"', body: "str | bytes" = PUBLISHED):
@@ -303,6 +350,21 @@ def test_a_check_that_changes_only_the_relay_setting_returns_the_new_config():
     config = check(poller, server)
     assert config is not None and config.relay_logs is False
     assert config.mqtt == first.mqtt
+    assert poller.config is config
+
+
+def test_a_check_that_changes_only_the_telemetry_interval_returns_the_new_config():
+    poller = ConfigPoller(report=quiet)
+    first = check(poller, FakeHttpServer(("GET", response())))
+    assert first is not None and first.telemetry_interval_s is None
+    document = published()
+    document["mqtt"]["telemetry"] = {"interval_s": 120}
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"two"', body=config_text(document)))
+    )
+    config = check(poller, server)
+    assert config is not None and config.telemetry_interval_s == 120
+    assert config.mqtt == first.mqtt and config.relay_logs is True
     assert poller.config is config
 
 

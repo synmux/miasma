@@ -17,7 +17,8 @@ broker's CA, or connecting. An operation is
 abandoned, and counts as a failure, when the Wi-Fi link drops or when it runs past OPERATION_TIMEOUT_MS. Abandoning it
 closes its generator, which closes its connection.
 
-While an MQTT session is up, every tick also publishes the telemetry when TELEMETRY_INTERVAL_MS has passed, and up to
+While an MQTT session is up, every tick also publishes the telemetry when `telemetry_interval_ms` has passed, which is
+TELEMETRY_INTERVAL_MS unless the config file says otherwise, and up to
 LOG_LINES_PER_TICK of the console's lines from the log relay, while the session has less than LOG_HIGH_WATER_BYTES
 waiting to go, unless the config file has switched the relay off, as `_apply_config()` below describes. Then it
 services the session, which sends, reads and keeps it alive without waiting, and hands each message from the commands
@@ -149,6 +150,9 @@ class NetworkService:
         # Whether the console's lines go to the logs topic: the config file's `mqtt.logs.enabled`, true until it says
         # otherwise. The relay keeps its newest lines while this is False.
         self.relay_logs = True
+        # The milliseconds between telemetry messages: TELEMETRY_INTERVAL_MS, until the config file's
+        # `mqtt.telemetry.interval_s` names another.
+        self.telemetry_interval_ms = TELEMETRY_INTERVAL_MS
         self._next_telemetry_ms = None
         # The session that the last telemetry went to, so that each new session gets the telemetry at once.
         self._telemetry_session = None
@@ -310,7 +314,7 @@ class NetworkService:
             or link.session is not self._telemetry_session
             or time.ticks_diff(now_ms, self._next_telemetry_ms) >= 0
         ):
-            self._next_telemetry_ms = time.ticks_add(now_ms, TELEMETRY_INTERVAL_MS)
+            self._next_telemetry_ms = time.ticks_add(now_ms, self.telemetry_interval_ms)
             self._telemetry_session = link.session
             if link.publish(settings.telemetry_topic, self.telemetry()):
                 self.telemetry_sent += 1
@@ -417,7 +421,11 @@ class NetworkService:
         handler, which counts it as a network fault, and the poller already holds this config, so it would never be
         applied again."""
         wanted_relay_logs = config.relay_logs
+        wanted_interval_s = config.telemetry_interval_s
         self._without_raising("applying the log relay setting", lambda: self._apply_relay_logs(wanted_relay_logs))
+        self._without_raising(
+            "applying the telemetry interval", lambda: self._apply_telemetry_interval(wanted_interval_s)
+        )
 
     def _apply_relay_logs(self, wanted: bool):
         if wanted == self.relay_logs:
@@ -434,6 +442,19 @@ class NetworkService:
             self._publish_logs(0 if relay is None else relay.waiting + 1)
         finally:
             self.relay_logs = False
+
+    def _apply_telemetry_interval(self, wanted_s: "int | None"):
+        """Use the config file's seconds between telemetry messages, or TELEMETRY_INTERVAL_MS when the file has none.
+        A change sends one message at once, so the new schedule starts from it."""
+        wanted_ms = TELEMETRY_INTERVAL_MS if wanted_s is None else wanted_s * 1_000
+        if wanted_ms == self.telemetry_interval_ms:
+            return
+        self.telemetry_interval_ms = wanted_ms
+        self._next_telemetry_ms = None
+        if wanted_s is None:
+            self.report(f"config: telemetry every {TELEMETRY_INTERVAL_MS // 1_000} s, the default")
+        else:
+            self.report(f"config: telemetry every {wanted_s} s, as the config file asks")
 
     def _config_failed(self, problem: str):
         delay_ms = self.poller.check_failed()
