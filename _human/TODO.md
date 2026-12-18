@@ -18,6 +18,17 @@ The implementing model should ask Fable and/or the reasoning tools to come up wi
 
 The VOC data should affect the verdict if it strays out of the baseline, up or down. By baseline, I mean that we should have a calibration routine which runs for the first hour or so after boot (allowing for possible spikes in the meantime which should be ignored). This may already have been built.
 
+## Things to watch
+
+So the purpose of this unit is to remind Mog when things stray outside healthy ranges, because they dissociate and don't realise. Talking to them I have two more which we should consider for verdicts -
+
+- Whether it's too dark (or too light). Thresholds for this will have to be manually configured.
+- Whether it's too hot or too cold. Again, thresholds will have to be manually configured to taste.
+
+I'd like a piezo alert when things stray below 'fair' too. A few very short frequency upsweeps is a good alert sound. We shouldn't repeat more ofthen than once per 10m and we should have some way of saying "I know it sucks, snooze for [period of time]."
+
+It might be worth saving the rationale for the entire project into README, AGENTS, and Basic Memory for future agents as it might affect the decisions they make and more information is better than less.
+
 ## OTA
 
 We have MQTT comms, which is great, and HTTP fetches for the config. This sets us up for OTA. Let's have OTA. Plan out how it should work before you start building; you should already be in plan mode. I may want to back and forth parts of the plan.
