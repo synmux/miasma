@@ -32,8 +32,11 @@ updates:
     # them past 1.29. Patch releases still come through.
     ignore:
       - dependency-name: mpremote
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+        update-types:
+          ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: mpy-cross
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+        update-types:
+          ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: micropython-*-stubs
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+        update-types:
+          ["version-update:semver-minor", "version-update:semver-major"]
