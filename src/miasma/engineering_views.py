@@ -137,17 +137,32 @@ def signal_tone(dbm: int) -> str:
 
 def tab_lines(tab: int, sources: EngineeringSources, now_ms) -> "list[Line]":
     """The lines of the network, MQTT or system tab, or an empty list for any other tab. Never raises: a fault
-    becomes a line that names it."""
+    becomes a line that names it. Every label and value is a string, whatever the interface answered, because the
+    screen measures them and PicoGraphics raises TypeError for anything else."""
     try:
         if tab == NETWORK_TAB:
-            return network_lines(sources, now_ms)
-        if tab == MQTT_TAB:
-            return mqtt_lines(sources, now_ms)
-        if tab == SYSTEM_TAB:
-            return system_lines(sources, now_ms)
+            lines = network_lines(sources, now_ms)
+        elif tab == MQTT_TAB:
+            lines = mqtt_lines(sources, now_ms)
+        elif tab == SYSTEM_TAB:
+            lines = system_lines(sources, now_ms)
+        else:
+            return []
+        return [(_text(label), _text(value), tone) for label, value, tone in lines]
     except Exception as error:  # noqa: BLE001 - the screen must never stop the monitor
         return [("Fault", "", HEADING), ("", f"{type(error).__name__}: {error}", BAD)]
-    return []
+
+
+def _text(value: object) -> str:
+    """`value` as text: bytes decoded as UTF-8 where they can be, and anything else through str()."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        try:
+            return bytes(value).decode()
+        except UnicodeError:
+            return str(value)
+    return str(value)
 
 
 def network_lines(sources: EngineeringSources, now_ms) -> "list[Line]":

@@ -285,3 +285,25 @@ def test_the_log_keeps_the_newest_rows_at_the_bottom():
     assert len(rows) == 4
     assert "[1.000] first" not in rows, "the oldest line has scrolled off"
     assert log_rows(lines, 0, 120, twelve_per_character) == []
+
+
+class OddWifi(WifiLink):
+    """An interface that answers with bytes and numbers where strings belong."""
+
+    def network_name(self) -> "str | None":
+        return b"Mog's network"  # pyright: ignore[reportReturnType] - an odd interface on purpose
+
+    def gateway(self) -> "str | None":
+        return 3232235521  # pyright: ignore[reportReturnType] - an odd interface on purpose
+
+
+def test_every_value_reaches_the_screen_as_a_string_whatever_the_interface_answers():
+    wlan = FakeWlan(rssi=-71)
+    wlan.script_join((26, STAT_CONNECTING), (500, STAT_GOT_IP))
+    wifi = OddWifi(wlan, SSID, "password", report=quiet)
+    for _ in range(100):
+        wifi.poll(time.ticks_ms())
+        advance(20)
+    for tab in (NETWORK_TAB, MQTT_TAB, SYSTEM_TAB):
+        for label, value, tone in tab_lines(tab, sources_with(wifi=wifi), time.ticks_ms()):
+            assert isinstance(label, str) and isinstance(value, str) and isinstance(tone, str), (label, value, tone)

@@ -525,3 +525,16 @@ def test_a_trust_bundle_that_fails_is_retried_later_and_holds_nothing_up():
     assert service.mqtt is not None and service.mqtt.transport == "TLS", messages.lines
     assert len(messages.containing("trust: check failed")) == 1, messages.lines
     assert "trust bundle not loaded" in service.status_text(), service.status_text()
+
+
+def test_a_fault_inside_an_operation_counts_as_its_failure_so_it_backs_off():
+    # A MemoryError while loading the trust bundle is not an OSError or ValueError, so it reaches the fault shield.
+    # The bundle must still count it, or it would download 189 KB again after every pause.
+    service, _, _, messages = bundle_service(("GET", MemoryError("memory allocation failed")))
+    tick_times(service, 40)
+    bundle = service.trust_bundle
+    assert bundle is not None
+    assert bundle.failures == 1, messages.lines
+    assert "MemoryError" in bundle.last_problem
+    assert not bundle.due()
+    assert len(messages.containing("network: MemoryError: memory allocation failed")) == 1, messages.lines

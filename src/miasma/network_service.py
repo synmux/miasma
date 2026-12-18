@@ -185,6 +185,10 @@ class NetworkService:
         self._operation = None
         if operation is not None:
             self._without_raising("closing the operation", operation.steps.close)
+            # The fault counts as the operation's failure, so that it backs off as a failure does, rather than
+            # starting again, a trust bundle's 189 KB download included, after every pause.
+            problem = describe_error(error)
+            self._without_raising("counting the failure", lambda: operation.failed(problem))
         mqtt = self.mqtt
         if mqtt is not None:
             self._without_raising("ending the MQTT session", lambda: mqtt.drop("a fault in the network code"))
