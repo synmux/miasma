@@ -49,20 +49,6 @@ JOINING = "joining"
 UP = "up"
 
 
-def read_credentials(module_name: str = "secrets") -> "tuple[str, str] | None":
-    """Return (WIFI_SSID, WIFI_PASSWORD) from the module `module_name`, or None when it is missing or either is
-    empty. The tests name a module of their own, so that they never read the real secrets.py."""
-    try:
-        module = __import__(module_name)
-    except ImportError:
-        return None
-    ssid = getattr(module, "WIFI_SSID", "")
-    password = getattr(module, "WIFI_PASSWORD", "")
-    if not ssid or not password:
-        return None
-    return ssid, password
-
-
 def open_station():
     """Return the Presto's Wi-Fi station interface, `network.WLAN(network.STA_IF)`."""
     import network

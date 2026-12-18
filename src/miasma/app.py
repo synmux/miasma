@@ -26,6 +26,7 @@ from miasma.bus import open_guarded_qwst_bus
 from miasma.card_log import CardLog
 from miasma.commands import RESTART, CommandHandler
 from miasma.console import add_line_sink, drain, log, running_ms
+from miasma.credentials import mqtt_credentials, wifi_credentials
 from miasma.history import HistoryStore
 from miasma.live_readout import LiveReadout, run_live_readout
 from miasma.log_relay import LogRelay
@@ -41,7 +42,7 @@ from miasma.sensor_check_screen import show_sensor_check
 from miasma.storage import forbid_flash_writes, mount_sd_card
 from miasma.telemetry import telemetry_payload
 from miasma.ui import Ui
-from miasma.wifi import WifiLink, open_station, read_credentials
+from miasma.wifi import WifiLink, open_station
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -76,7 +77,7 @@ def _start_network(
     return NetworkService(
         WifiLink(open_station(), ssid, password),
         clock_ready=lambda: monitor.clock_set,
-        mqtt=MqttLink(_client_id()),
+        mqtt=MqttLink(_client_id(), credentials=mqtt_credentials()),
         telemetry=telemetry,
         log_relay=log_relay,
         network_time=NetworkTime(),
@@ -98,7 +99,7 @@ def run(duration_ms: "int | None" = None):
     card_log = CardLog()
     add_line_sink(card_log.add)
     # The log relay keeps the console's lines for MQTT from the start, so that the start-up reaches the broker too.
-    credentials = read_credentials()
+    credentials = wifi_credentials()
     log_relay = None
     if credentials is not None:
         log_relay = LogRelay()

@@ -59,6 +59,11 @@ PINGREQ = const(0xC0)
 PINGRESP = const(0xD0)
 DISCONNECT = const(0xE0)
 
+# CONNECT's flags.
+CLEAN_SESSION = const(0x02)
+HAS_PASSWORD = const(0x40)
+HAS_USER_NAME = const(0x80)
+
 CONNACK_REFUSALS = {
     1: "the broker does not speak this protocol version",
     2: "the broker refused the client identifier",
@@ -96,10 +101,17 @@ def _packet(first_byte: int, body: bytes) -> bytes:
     return bytes((first_byte,)) + encode_remaining_length(len(body)) + body
 
 
-def connect_packet(client_id: str, keepalive_s: int) -> bytes:
-    """CONNECT for a clean session with no will, user name or password."""
-    variable_header = _string("MQTT") + bytes((4, 0x02)) + keepalive_s.to_bytes(2, "big")
-    return _packet(CONNECT, variable_header + _string(client_id))
+def connect_packet(client_id: str, keepalive_s: int, credentials: "tuple[str, str] | None" = None) -> bytes:
+    """CONNECT for a clean session with no will. With `credentials`, (user name, password), it carries both, which
+    MQTT 3.1.1 puts after the client identifier and marks with bits 7 and 6 of the connect flags."""
+    flags = CLEAN_SESSION
+    payload = _string(client_id)
+    if credentials is not None:
+        user_name, password = credentials
+        flags |= HAS_USER_NAME | HAS_PASSWORD
+        payload += _string(user_name) + _string(password)
+    variable_header = _string("MQTT") + bytes((4, flags)) + keepalive_s.to_bytes(2, "big")
+    return _packet(CONNECT, variable_header + payload)
 
 
 def publish_packet(topic: str, payload: bytes, retain: bool = False) -> bytes:
@@ -202,11 +214,20 @@ class MqttSession:
     After that, `publish()` queues messages and `service()` does the rest. Any MqttError or OSError ends the
     session, and the caller closes it and connects again."""
 
-    def __init__(self, connection: "ByteConnection", client_id: str, keepalive_s: int = KEEPALIVE_S):
+    def __init__(
+        self,
+        connection: "ByteConnection",
+        client_id: str,
+        keepalive_s: int = KEEPALIVE_S,
+        credentials: "tuple[str, str] | None" = None,
+    ):
         self.connection = connection
         self.client_id = client_id
         self.keepalive_s = keepalive_s
+        # The user name and password for CONNECT, or None. They go nowhere else: never into a message or the log.
+        self._credentials = credentials
         self.published = 0
+        self.bytes_sent = 0
         self.received = 0
         self._next_packet_id = 1
         # Packets that arrived while the session waited for a SUBACK, for the first `service()`.
@@ -232,7 +253,9 @@ class MqttSession:
         """Send CONNECT, and wait up to CONNACK_TIMEOUT_MS for the broker to accept it, then subscribe to each topic in
         `subscriptions` and wait up to SUBACK_TIMEOUT_MS for each SUBACK. Raises MqttError when the broker refuses,
         closes, or does not answer."""
-        yield from send_all(self.connection, connect_packet(self.client_id, self.keepalive_s))
+        packet = connect_packet(self.client_id, self.keepalive_s, self._credentials)
+        yield from send_all(self.connection, packet)
+        self.bytes_sent += len(packet)
         self._last_sent_ms = time.ticks_ms()
         started_ms = time.ticks_ms()
         while True:
@@ -254,7 +277,9 @@ class MqttSession:
     def _subscribe_steps(self, topic: str) -> "Generator[None, None, None]":
         packet_id = self._next_packet_id
         self._next_packet_id = packet_id % 65_535 + 1
-        yield from send_all(self.connection, subscribe_packet(packet_id, topic))
+        packet = subscribe_packet(packet_id, topic)
+        yield from send_all(self.connection, packet)
+        self.bytes_sent += len(packet)
         self._last_sent_ms = time.ticks_ms()
         started_ms = time.ticks_ms()
         while True:
@@ -343,6 +368,7 @@ class MqttSession:
                 self._blocked_length = length
                 return
             self._blocked_length = 0
+            self.bytes_sent += written
             self._outgoing = self._outgoing[written:]
             self._last_sent_ms = now_ms
             self._waiting_since_ms = now_ms

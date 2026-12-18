@@ -20,7 +20,6 @@ from miasma.wifi import (
     STATUS_POLL_INTERVAL_MS,
     UP,
     WifiLink,
-    read_credentials,
 )
 
 SSID = "Mog's network"
@@ -51,15 +50,6 @@ def poll_for(link: WifiLink, duration_ms: int, step_ms: int = 20):
         advance(step_ms)
         waited_ms += step_ms
     link.poll(time.ticks_ms())
-
-
-def test_the_credentials_come_from_the_named_secrets_module():
-    assert read_credentials("fake_wifi_secrets") == (SSID, PASSWORD)
-
-
-def test_missing_or_empty_credentials_read_as_none():
-    assert read_credentials("fake_empty_wifi_secrets") is None
-    assert read_credentials("no_such_secrets_module") is None
 
 
 def test_a_join_activates_the_interface_and_connects_once_then_waits_for_an_address():

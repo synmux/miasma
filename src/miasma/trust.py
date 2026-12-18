@@ -6,6 +6,10 @@ its documentation warns against pinning, so WEB_TRUST_ANCHORS_PEM holds the root
 from its authority's own site or from crt.sh by its SHA-256 fingerprint, and TRUST_ANCHOR_FINGERPRINTS lists those
 fingerprints, which `tests/test_trust.py` checks against the PEM text. Nothing here comes from Mozilla's bundle.
 
+DigiCert Global Root G2 is there for the MQTT broker that the config file names. On 2026-12-18 its CA file came from
+assets.emqx.com, whose certificate chains to that root, so without it the broker's CA could not be fetched over
+verified HTTPS. The CA file holds the same root.
+
 WE1 is not a root. It is the intermediate that issues syn.horse's certificate today, listed first so that mbedtls
 trusts it directly and never checks its P-384 signature from GTS Root R4. On the Presto on 2026-12-17 that check was
 one unbroken step of 1460 ms in the handshake, and with WE1 trusted the longest step fell to 628 ms. Anything that
@@ -26,6 +30,7 @@ the roots still verify it, at the slower speed. WE1 expires on 2029-02-20.
 | SSL.com Root Certification Authority RSA | SSL.com, RSA | Feb 12 17:39:39 2041 GMT | crt.sh by SHA-256 |
 | USERTrust ECC Certification Authority | Sectigo, ECDSA | Jan 18 23:59:59 2038 GMT | crt.sh by SHA-256 |
 | USERTrust RSA Certification Authority | Sectigo, RSA | Jan 18 23:59:59 2038 GMT | crt.sh by SHA-256 |
+| DigiCert Global Root G2 | DigiCert, RSA, which assets.emqx.com chains to | Jan 15 12:00:00 2038 GMT | https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem |
 
 mbedtls checks every certificate's dates against the Presto's clock, which reads 2021-01-01 until the DS3231 sets it,
 so a verified connection must wait for the clock. A context costs about 27 KB of heap and 60 to 80 ms to build, so
@@ -52,6 +57,7 @@ TRUST_ANCHOR_FINGERPRINTS = (
     ("SSL.com Root Certification Authority RSA", "85666a562ee0be5ce925c1d8890a6f76a87ec16d4d7d5f29ea7419cf20123b69"),
     ("USERTrust ECC Certification Authority", "4ff460d54b9c86dabfbcfc5712e0400d2bed3fbc4d4fbdaa86e06adcd2a9ad7a"),
     ("USERTrust RSA Certification Authority", "e793c9b02fd8aa13e21c31228accb08119643b749c898964b1746d46c3d4cbd2"),
+    ("DigiCert Global Root G2", "cb3ccbb76031e5e0138f8dd39a23f9de47ffc35e43c1144cea27d46a5ab1cb5f"),
 )
 
 WEB_TRUST_ANCHORS_PEM = """-----BEGIN CERTIFICATE-----
@@ -318,6 +324,28 @@ qS3fuQL39ZeatTXaw2ewh0qpKJ4jjv9cJ2vhsE/zB+4ALtRZh8tSQZXq9EfX7mRB
 VXyNWQKV3WKdwrnuWih0hKWbt5DHDAff9Yk2dDLWKMGwsAvgnEzDHNb842m1R0aB
 L6KCq9NjRHDEjf8tM7qtj3u1cIiuPhnPQCjY/MiQu12ZIvVS5ljFH4gxQ+6IHdfG
 jjxDah2nGN59PRbxYvnKkKj9
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
+MQswCQYDVQQGEwJVUzEVMBMGA1UEChMMRGlnaUNlcnQgSW5jMRkwFwYDVQQLExB3
+d3cuZGlnaWNlcnQuY29tMSAwHgYDVQQDExdEaWdpQ2VydCBHbG9iYWwgUm9vdCBH
+MjAeFw0xMzA4MDExMjAwMDBaFw0zODAxMTUxMjAwMDBaMGExCzAJBgNVBAYTAlVT
+MRUwEwYDVQQKEwxEaWdpQ2VydCBJbmMxGTAXBgNVBAsTEHd3dy5kaWdpY2VydC5j
+b20xIDAeBgNVBAMTF0RpZ2lDZXJ0IEdsb2JhbCBSb290IEcyMIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuzfNNNx7a8myaJCtSnX/RrohCgiN9RlUyfuI
+2/Ou8jqJkTx65qsGGmvPrC3oXgkkRLpimn7Wo6h+4FR1IAWsULecYxpsMNzaHxmx
+1x7e/dfgy5SDN67sH0NO3Xss0r0upS/kqbitOtSZpLYl6ZtrAGCSYP9PIUkY92eQ
+q2EGnI/yuum06ZIya7XzV+hdG82MHauVBJVJ8zUtluNJbd134/tJS7SsVQepj5Wz
+tCO7TG1F8PapspUwtP1MVYwnSlcUfIKdzXOS0xZKBgyMUNGPHgm+F6HmIcr9g+UQ
+vIOlCsRnKPZzFBQ9RnbDhxSJITRNrw9FDKZJobq7nMWxM4MphQIDAQABo0IwQDAP
+BgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBhjAdBgNVHQ4EFgQUTiJUIBiV
+5uNu5g/6+rkS7QYXjzkwDQYJKoZIhvcNAQELBQADggEBAGBnKJRvDkhj6zHd6mcY
+1Yl9PMWLSn/pvtsrF9+wX3N3KjITOYFnQoQj8kVnNeyIv/iPsGEMNKSuIEyExtv4
+NeF22d+mQrvHRAiGfzZ0JFrabA0UWTW98kndth/Jsw1HKj2ZL7tcu7XUIOGZX1NG
+Fdtom/DzMNU+MeKNhJ7jitralj41E6Vf8PlwUHBHQRFXGU7Aj64GxJUTFy8bJZ91
+8rGOmaFvE7FBcf6IKshPECBV1/MUReXgRPTqh5Uykw7+U0b6LJ3/iyK5S9kJRaTe
+pLiaWN0bfVKfjllDiIGknibVb63dDcY3fe0Dkhvld1927jyNxF1WW6LZZm6zNTfl
+MrY=
 -----END CERTIFICATE-----
 """
 

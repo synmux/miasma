@@ -46,6 +46,30 @@ def test_connect_asks_for_a_clean_session_with_a_keepalive():
     assert connect_packet("miasma-probe", 60) == b"\x10\x18\x00\x04MQTT\x04\x02\x00\x3c\x00\x0cmiasma-probe"
 
 
+def test_connect_with_credentials_carries_the_user_name_and_password_after_the_client_identifier():
+    # Flags 0xc2: user name, password and a clean session. Remaining length 35: a 10-byte variable header, then the
+    # client identifier, the user name and the password, each with its two-byte length.
+    packet = connect_packet("miasma-probe", 60, ("mog", "tuna"))
+    assert packet == b"\x10\x23\x00\x04MQTT\x04\xc2\x00\x3c\x00\x0cmiasma-probe\x00\x03mog\x00\x04tuna", packet
+
+
+def test_a_session_with_credentials_sends_them_in_its_connect():
+    connection = FakeConnection([ACCEPTED], closes_after=False)
+    session = MqttSession(connection, "miasma-test", credentials=("mog", "tuna"))
+    run_steps(session.establish_steps(), limit=10)
+    assert bytes(connection.sent) == connect_packet("miasma-test", KEEPALIVE_S, ("mog", "tuna"))
+
+
+def test_a_session_counts_the_bytes_it_has_sent():
+    connection = FakeConnection([ACCEPTED], closes_after=False)
+    session = session_over(connection)
+    run_steps(session.establish_steps(), limit=10)
+    assert session.bytes_sent == len(connect_packet("miasma-test", KEEPALIVE_S)), session.bytes_sent
+    session.publish("a/b", b"hi")
+    session.service()
+    assert session.bytes_sent == len(connection.sent), (session.bytes_sent, len(connection.sent))
+
+
 def test_publish_carries_the_topic_and_payload_at_qos_0():
     assert publish_packet("a/b", b"hi") == b"\x30\x07\x00\x03a/bhi"
     assert publish_packet("a/b", b"hi", retain=True)[0] == 0x31

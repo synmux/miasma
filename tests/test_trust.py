@@ -40,6 +40,12 @@ def test_the_four_certificate_authorities_that_cloudflare_uses_are_all_trusted()
     assert any(name.startswith("USERTrust") for name in names), "Sectigo issues Cloudflare's backup certificates"
 
 
+def test_the_root_that_the_mqtt_brokers_ca_file_is_served_under_is_trusted():
+    # assets.emqx.com, which serves the CA file that the config file names, chains to DigiCert Global Root G2.
+    names = [name for name, _ in TRUST_ANCHOR_FINGERPRINTS]
+    assert "DigiCert Global Root G2" in names, names
+
+
 def test_the_web_trust_anchors_parse_into_a_context():
     context = tls_context(WEB_TRUST_ANCHORS_PEM)
     assert context is not None

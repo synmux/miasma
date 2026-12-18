@@ -5,17 +5,18 @@ import json
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
-from sample_config import PUBLISHED
+from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH
 
 from miasma.connection import NetworkError, run_steps
-from miasma.mqtt import publish_packet, subscribe_packet
+from miasma.mqtt import KEEPALIVE_S, connect_packet, publish_packet, subscribe_packet
 from miasma.mqtt_link import RECONNECT_DELAYS_MS, TLS_RETRY_INTERVAL_MS, MqttLink
-from miasma.remote_config import parse_config
+from miasma.remote_config import DEFAULT_MQTT_SETTINGS, parse_config
 
 # CONNACK accepting the session, then SUBACK granting the subscription to the commands topic at QoS 0.
 ACCEPTED = b"\x20\x02\x00\x00" + b"\x90\x03\x00\x01\x00"
 CA_PEM = b"-----BEGIN CERTIFICATE-----\nbW9zcXVpdHRv\n-----END CERTIFICATE-----\n"
 WEB_CONTEXT = "the web context"
+CREDENTIALS = ("mog", "tuna and biscuits")
 
 
 class Messages:
@@ -53,10 +54,22 @@ def accepting() -> FakeConnection:
     return FakeConnection([ACCEPTED], closes_after=False)
 
 
-def link_with(server: FakeHttpServer, connector: FakeConnector, contexts: "Contexts | None" = None):
+def settings_with_auth(**port_changes):
+    document = json.loads(PUBLISHED_WITH_AUTH)
+    document["mqtt"]["ports"]["tcp"].update(port_changes)
+    return parse_config(json.dumps(document)).mqtt
+
+
+def link_with(
+    server: FakeHttpServer,
+    connector: FakeConnector,
+    contexts: "Contexts | None" = None,
+    credentials: "tuple[str, str] | None" = None,
+):
     messages = Messages()
     link = MqttLink(
         "miasma-test",
+        credentials=credentials,
         report=messages,
         request=server,
         connect=connector,
@@ -93,9 +106,84 @@ def run_next(link: MqttLink):
     return name
 
 
-def test_nothing_happens_until_the_config_names_a_broker():
-    link, _ = link_with(FakeHttpServer(), FakeConnector())
+def test_until_a_config_file_loads_the_link_uses_test_mosquitto_org():
+    server = FakeHttpServer(("GET", response(body=CA_PEM)))
+    connection = accepting()
+    link, messages = link_with(server, FakeConnector(connection), credentials=CREDENTIALS)
+    assert link.settings == DEFAULT_MQTT_SETTINGS
+    assert not link.from_config
+    assert run_next(link) == "MQTT CA fetch"
+    assert server.requests[0][:2] == ("GET", "https://test.mosquitto.org/ssl/mosquitto.org.crt")
+    assert run_next(link) == "MQTT connect over TLS"
+    assert len(messages.containing("mqtt: connected to test.mosquitto.org:8883 over TLS")) == 1, messages.lines
+    # The built-in broker takes anyone, so the user name and password in secrets.py never go to it.
+    assert bytes(connection.sent).startswith(connect_packet("miasma-test", KEEPALIVE_S))
+    link.apply_settings(DEFAULT_MQTT_SETTINGS)
+    assert link.from_config, "a config file that names the same broker still counts as loaded"
+
+
+def test_a_broker_that_wants_credentials_gets_them_over_tls():
+    server = FakeHttpServer(("GET", response(body=CA_PEM)))
+    connection = accepting()
+    connector = FakeConnector(connection)
+    link, messages = link_with(server, connector, credentials=CREDENTIALS)
+    link.apply_settings(settings_with_auth())
+    assert run_next(link) == "MQTT CA fetch"
+    assert server.requests[0][:2] == ("GET", "https://assets.emqx.com/data/emqxsl-ca.crt")
+    assert run_next(link) == "MQTT connect over TLS"
+    assert connector.requests == [("i38ea2a1.aka.eu-central-1.emqxsl.com", 8883, ("context for", CA_PEM))]
+    assert bytes(connection.sent).startswith(connect_packet("miasma-test", KEEPALIVE_S, CREDENTIALS))
+    assert link.transport == "TLS"
+    for line in messages.lines:
+        assert CREDENTIALS[0] not in line and CREDENTIALS[1] not in line, line
+
+
+def test_a_broker_that_wants_credentials_stays_down_without_them():
+    link, messages = link_with(FakeHttpServer(), FakeConnector())
+    link.apply_settings(settings_with_auth())
     assert link.next_operation() is None
+    assert link.next_operation() is None
+    assert len(messages.containing("secrets.py has no MQTT_USERNAME and MQTT_PASSWORD")) == 1, messages.lines
+    assert "no MQTT credentials" in link.status_text(), link.status_text()
+
+
+def test_without_a_plaintext_port_a_failed_tls_connection_waits_for_the_next_round():
+    server = FakeHttpServer(("GET", response(body=CA_PEM)))
+    connector = FakeConnector(FakeConnection([], closes_after=True))
+    link, messages = link_with(server, connector, credentials=CREDENTIALS)
+    link.apply_settings(settings_with_auth())
+    run_next(link)
+    assert run_next(link) == "MQTT connect over TLS"
+    assert link.session is None
+    assert not messages.containing("trying without TLS"), messages.lines
+    assert len(messages.containing(f"next try in {RECONNECT_DELAYS_MS[0] // 1000} s")) == 1, messages.lines
+    assert link.next_operation() is None
+    advance(RECONNECT_DELAYS_MS[0])
+    connector.connections.append(accepting())
+    assert run_next(link) == "MQTT connect over TLS", "the CA is kept, so the round starts with TLS"
+    assert link.transport == "TLS"
+
+
+def test_without_a_plaintext_port_a_ca_that_cannot_be_fetched_waits_for_the_next_round():
+    server = FakeHttpServer(("GET", NetworkError("timed out connecting")))
+    link, messages = link_with(server, FakeConnector(), credentials=CREDENTIALS)
+    link.apply_settings(settings_with_auth())
+    assert run_next(link) == "MQTT CA fetch"
+    assert len(messages.containing("could not fetch the broker's CA")) == 1, messages.lines
+    assert link.next_operation() is None
+    advance(RECONNECT_DELAYS_MS[0])
+    assert next_operation(link)[0] == "MQTT CA fetch"
+
+
+def test_a_broker_without_a_tls_port_is_reached_without_tls_and_never_asked_for_it():
+    connector = FakeConnector(accepting())
+    link, _ = link_with(FakeHttpServer(), connector)
+    link.apply_settings(settings(ports={"tcp": {"plaintext": 1883, "tls": None}}))
+    assert run_next(link) == "MQTT connect without TLS"
+    assert connector.requests == [("test.mosquitto.org", 1883, None)]
+    advance(TLS_RETRY_INTERVAL_MS)
+    assert link.next_operation() is None
+    assert link.session is not None
 
 
 def test_the_broker_ca_is_fetched_then_tls_connects_with_it():
@@ -260,7 +348,7 @@ def test_drop_closes_the_session_and_says_why():
 
 def test_the_status_text_follows_the_session():
     link, _ = link_with(FakeHttpServer(("GET", response(body=CA_PEM))), FakeConnector(accepting()))
-    assert link.status_text() == "mqtt waiting for the config"
+    assert link.status_text() == "mqtt connecting to test.mosquitto.org, the built-in broker", link.status_text()
     link.apply_settings(settings())
     run_next(link)
     run_next(link)

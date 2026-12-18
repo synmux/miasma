@@ -6,12 +6,13 @@ from assertions import expect_error
 from fake_clock import advance
 from fake_http_server import FakeHttpServer
 from fake_http_server import response as fake_response
-from sample_config import PUBLISHED
+from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH
 
 from miasma.connection import NetworkError, run_steps
 from miasma.remote_config import (
     CHECK_INTERVAL_MS,
     CONFIG_URL,
+    DEFAULT_MQTT_SETTINGS,
     MAX_CONFIG_BYTES,
     RETRY_DELAYS_MS,
     ConfigError,
@@ -38,6 +39,47 @@ def test_the_published_file_parses_into_mqtt_settings():
     assert settings.telemetry_topic == "syn.horse/miasma/out/telemetry"
     assert settings.logs_topic == "syn.horse/miasma/out/logs"
     assert settings.commands_topic == "syn.horse/miasma/in/commands"
+
+
+def test_the_file_of_2026_12_18_names_a_broker_that_takes_tls_alone_and_wants_credentials():
+    settings = parse_config(PUBLISHED_WITH_AUTH).mqtt
+    assert settings.host == "i38ea2a1.aka.eu-central-1.emqxsl.com"
+    assert settings.plaintext_port is None
+    assert settings.tls_port == 8883
+    assert settings.auth_required is True
+    assert settings.ca_url == "https://assets.emqx.com/data/emqxsl-ca.crt"
+    assert settings.commands_topic == "syn.horse/miasma/in/commands"
+
+
+def test_without_an_auth_stanza_or_with_it_disabled_the_broker_needs_no_credentials():
+    assert parse_config(PUBLISHED).mqtt.auth_required is False
+    document = published()
+    document["mqtt"]["auth"] = {"enabled": False}
+    assert parse_config(config_text(document)).mqtt.auth_required is False
+
+
+def test_either_port_may_be_null_but_not_both():
+    document = published()
+    document["mqtt"]["ports"]["tcp"]["tls"] = None
+    settings = parse_config(config_text(document)).mqtt
+    assert settings.tls_port is None
+    assert settings.plaintext_port == 1883
+    document["mqtt"]["ports"]["tcp"]["plaintext"] = None
+    error = expect_error(ConfigError, lambda: parse_config(config_text(document)))
+    assert "mqtt.ports.tcp" in str(error), str(error)
+
+
+def test_credentials_need_a_tls_port_because_miasma_never_sends_them_without_tls():
+    document = json.loads(PUBLISHED_WITH_AUTH)
+    document["mqtt"]["ports"]["tcp"] = {"plaintext": 1883, "tls": None}
+    error = expect_error(ConfigError, lambda: parse_config(config_text(document)))
+    assert "mqtt.auth.enabled" in str(error), str(error)
+
+
+def test_the_built_in_settings_are_the_file_of_2026_12_17_for_test_mosquitto_org():
+    assert parse_config(PUBLISHED).mqtt == DEFAULT_MQTT_SETTINGS
+    assert DEFAULT_MQTT_SETTINGS.host == "test.mosquitto.org"
+    assert DEFAULT_MQTT_SETTINGS.auth_required is False
 
 
 def test_minified_and_pretty_text_and_bytes_parse_the_same():
@@ -83,6 +125,12 @@ def test_every_setting_is_checked_and_a_bad_one_is_named_by_its_path():
     check_rejected(lambda document: document[mqtt]["ports"]["tcp"].update(plaintext=0), "mqtt.ports.tcp.plaintext")
     check_rejected(lambda document: document[mqtt]["ports"]["tcp"].update(plaintext=65_536), "mqtt.ports.tcp.plaintext")
     check_rejected(lambda document: document[mqtt]["ports"].pop("tcp"), "mqtt.ports.tcp")
+    check_rejected(lambda document: document[mqtt]["ports"]["tcp"].pop("plaintext"), "mqtt.ports.tcp.plaintext")
+    check_rejected(lambda document: document[mqtt].update(auth=True), "mqtt.auth")
+    check_rejected(lambda document: document[mqtt].update(auth={}), "mqtt.auth.enabled")
+    check_rejected(lambda document: document[mqtt].update(auth={"enabled": 1}), "mqtt.auth.enabled")
+    check_rejected(lambda document: document[mqtt].update(auth={"enabled": "true"}), "mqtt.auth.enabled")
+    check_rejected(lambda document: document[mqtt].update(auth={"enabled": None}), "mqtt.auth.enabled")
     check_rejected(lambda document: document[mqtt].update(ca="http://example.org/ca.crt"), "mqtt.ca")
     check_rejected(lambda document: document[mqtt].update(ca=7), "mqtt.ca")
     check_rejected(lambda document: document[mqtt]["topic"].update(toplevel="syn.horse/#"), "mqtt.topic.toplevel")
@@ -127,6 +175,9 @@ def test_settings_compare_by_value():
     assert (first != second) is False
     document = published()
     document["mqtt"]["ports"]["tcp"]["tls"] = 8884
+    assert parse_config(config_text(document)).mqtt != first
+    document = published()
+    document["mqtt"]["auth"] = {"enabled": True}
     assert parse_config(config_text(document)).mqtt != first
     assert first != "not settings"
     assert isinstance(first, MqttSettings)

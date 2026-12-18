@@ -2,3 +2,6 @@
 
 WIFI_SSID = ""
 WIFI_PASSWORD = ""
+
+MQTT_USERNAME = ""
+MQTT_PASSWORD = ""

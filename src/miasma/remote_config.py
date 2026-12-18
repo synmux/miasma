@@ -12,6 +12,15 @@ MicroPython's `json` is looser than the standard: it reads `{"host": }` as `{}` 
 It ignores keys it does not know, so the file can grow before the code does. The `ws` ports in the file are unused,
 because Miasma's MQTT client speaks plain TCP.
 
+Either TCP port may be `null`, for a broker that takes only TLS or only plaintext, but each key must be there, so that a
+key left without a value, which the firmware's `json` drops, still reads as missing. `mqtt.auth.enabled`, when true,
+says the broker wants the user name and password in secrets.py, which `miasma.credentials` reads. Miasma sends them
+only over TLS, so a broker with auth enabled must have a TLS port.
+
+Until a config file loads, the MQTT link uses DEFAULT_MQTT_SETTINGS: test.mosquitto.org, which takes anyone over TLS
+or plaintext, with the topics of the file that syn published on 2026-12-17. It keeps those settings while every check
+fails, so the telemetry and the log reach a broker even when syn.horse cannot be reached.
+
 Every setting so far applies without a restart: new MQTT settings make the network service drop its MQTT session and
 connect again with them, as `miasma.network_service` describes.
 """
@@ -45,18 +54,20 @@ class ConfigError(ValueError):
 
 
 class MqttSettings:
-    """Where the MQTT broker is, and the full topic of each subtopic. `ca_url` is None when the broker's certificate
-    comes from a public authority, so `miasma.trust` verifies it."""
+    """Where the MQTT broker is, and the full topic of each subtopic. Either port is None when the broker does not
+    offer it. `ca_url` is None when the broker's certificate comes from a public authority, so `miasma.trust` verifies
+    it. `auth_required` says the broker wants the user name and password in secrets.py."""
 
     def __init__(
         self,
         host: str,
-        plaintext_port: int,
-        tls_port: int,
+        plaintext_port: "int | None",
+        tls_port: "int | None",
         ca_url: "str | None",
         telemetry_topic: str,
         logs_topic: str,
         commands_topic: str,
+        auth_required: bool = False,
     ):
         self.host = host
         self.plaintext_port = plaintext_port
@@ -65,6 +76,7 @@ class MqttSettings:
         self.telemetry_topic = telemetry_topic
         self.logs_topic = logs_topic
         self.commands_topic = commands_topic
+        self.auth_required = auth_required
 
     def _fields(self) -> tuple:
         return (
@@ -75,6 +87,7 @@ class MqttSettings:
             self.telemetry_topic,
             self.logs_topic,
             self.commands_topic,
+            self.auth_required,
         )
 
     def __eq__(self, other: object) -> bool:
@@ -109,6 +122,22 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
     _require_object(document, "the config file")
     mqtt = _child_object(document, "mqtt", "mqtt")
     ports = _child_object(_child_object(mqtt, "ports", "mqtt.ports"), "tcp", "mqtt.ports.tcp")
+    plaintext_port = _port(ports, "plaintext", "mqtt.ports.tcp.plaintext")
+    tls_port = _port(ports, "tls", "mqtt.ports.tcp.tls")
+    if plaintext_port is None and tls_port is None:
+        raise ConfigError("mqtt.ports.tcp needs a plaintext port, a tls port, or both")
+    auth_required = False
+    if "auth" in mqtt:
+        auth = _child_object(mqtt, "auth", "mqtt.auth")
+        if "enabled" not in auth:
+            raise ConfigError("mqtt.auth.enabled is missing")
+        auth_required = auth["enabled"]
+        if not isinstance(auth_required, bool):
+            raise ConfigError("mqtt.auth.enabled must be true or false")
+        if auth_required and tls_port is None:
+            raise ConfigError(
+                "mqtt.auth.enabled needs mqtt.ports.tcp.tls, because Miasma sends credentials only over TLS"
+            )
     topic = _child_object(mqtt, "topic", "mqtt.topic")
     subtopics = _child_object(topic, "subtopics", "mqtt.topic.subtopics")
     outbound = _child_object(subtopics, "out", "mqtt.topic.subtopics.out")
@@ -128,12 +157,13 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
     return RemoteConfig(
         MqttSettings(
             host=_host(mqtt, "host", "mqtt.host"),
-            plaintext_port=_port(ports, "plaintext", "mqtt.ports.tcp.plaintext"),
-            tls_port=_port(ports, "tls", "mqtt.ports.tcp.tls"),
+            plaintext_port=plaintext_port,
+            tls_port=tls_port,
             ca_url=ca_url,
             telemetry_topic=f"{root}/out/{_topic_part(outbound, 'telemetry', 'mqtt.topic.subtopics.out.telemetry')}",
             logs_topic=f"{root}/out/{_topic_part(outbound, 'logs', 'mqtt.topic.subtopics.out.logs')}",
             commands_topic=f"{root}/in/{_topic_part(inbound, 'commands', 'mqtt.topic.subtopics.in.commands')}",
+            auth_required=auth_required,
         )
     )
 
@@ -168,13 +198,16 @@ def _host(parent: dict, key: str, path: str) -> str:
     return host
 
 
-def _port(parent: dict, key: str, path: str) -> int:
+def _port(parent: dict, key: str, path: str) -> "int | None":
+    """A port from 1 to 65535, or None for JSON's null, which says the broker does not offer it."""
     if key not in parent:
         raise ConfigError(f"{path} is missing")
     port = parent[key]
+    if port is None:
+        return None
     # JSON's true and false arrive as bool, which Python counts as int.
     if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65_536:
-        raise ConfigError(f"{path} must be a whole number from 1 to 65535")
+        raise ConfigError(f"{path} must be a whole number from 1 to 65535, or null")
     return port
 
 
@@ -186,6 +219,19 @@ def _topic_part(parent: dict, key: str, path: str) -> str:
         if character in part:
             raise ConfigError(f"{path} must not hold the MQTT wildcards + and #")
     return part
+
+
+# The broker that the MQTT link uses until a config file loads: test.mosquitto.org, which takes anyone, as the file
+# that syn published on 2026-12-17 named it.
+DEFAULT_MQTT_SETTINGS = MqttSettings(
+    host="test.mosquitto.org",
+    plaintext_port=1883,
+    tls_port=8883,
+    ca_url="https://test.mosquitto.org/ssl/mosquitto.org.crt",
+    telemetry_topic="syn.horse/miasma/out/telemetry",
+    logs_topic="syn.horse/miasma/out/logs",
+    commands_topic="syn.horse/miasma/in/commands",
+)
 
 
 class ConfigPoller:
