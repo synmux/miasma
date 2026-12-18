@@ -445,3 +445,22 @@ def test_a_check_is_due_at_once_then_every_interval_and_sooner_after_failures():
     poller.check_failed()
     advance(RETRY_DELAYS_MS[0])
     assert poller.due(), "a success resets the retry delays"
+
+
+def test_a_check_asked_for_now_is_due_at_once_whatever_the_interval_or_the_retry_delay():
+    poller = ConfigPoller(report=quiet)
+    poller.check_succeeded()
+    assert not poller.due()
+    poller.check_now()
+    assert poller.due()
+    poller.check_succeeded()
+    assert not poller.due(), "the check that answers the request schedules the next one as any check does"
+    advance(CHECK_INTERVAL_MS - 1)
+    assert not poller.due()
+    poller.check_failed()
+    assert not poller.due()
+    poller.check_now()
+    assert poller.due()
+    delay_ms = poller.check_failed()
+    assert delay_ms == RETRY_DELAYS_MS[1], "asking for a check does not reset the failures in a row"
+    assert not poller.due()

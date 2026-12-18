@@ -23,11 +23,12 @@ fails, so the telemetry and the log reach a broker even when syn.horse cannot be
 
 Every setting so far applies without a restart. New MQTT settings make the network service drop its MQTT session and
 connect again with them, as `miasma.network_service` describes. The other settings, which `RemoteConfig` holds beside
-`mqtt`, apply without touching the session. All of them are optional, and each default is what Miasma did before the
-file had the key. `mqtt.logs.enabled`, false, stops the copy of the console that goes to the logs topic.
-`mqtt.telemetry.interval_s` sets the seconds between telemetry messages, from MIN_TELEMETRY_INTERVAL_S to
-MAX_TELEMETRY_INTERVAL_S, and without it the telemetry keeps its own default. A malformed optional key fails the whole
-file like any other bad setting.
+`mqtt`, apply without touching the session.
+
+The other settings are optional, and each default is what Miasma did before the file had the key.
+`mqtt.logs.enabled`, false, stops the copy of the console that goes to the logs topic. `mqtt.telemetry.interval_s`
+sets the seconds between telemetry messages, from MIN_TELEMETRY_INTERVAL_S to MAX_TELEMETRY_INTERVAL_S, and without it
+the telemetry keeps its own default. A malformed optional key fails the whole file like any other bad setting.
 """
 
 import json
@@ -108,13 +109,15 @@ class MqttSettings:
 
 
 class RemoteConfig:
-    """Every setting in the config file that Miasma uses. `mqtt` says where the broker is and what to publish to. The
-    other settings are optional, and each default is what Miasma did before the file had the key: `relay_logs` is
-    False when `mqtt.logs.enabled` is false, which stops the console's lines going to the logs topic, and
+    """Every setting in the config file that Miasma uses. `mqtt` says where the broker is and what to publish to.
+
+    The other settings are optional, and each default is what Miasma did before the file had the key. `relay_logs` is
+    False when `mqtt.logs.enabled` is false, which stops the console's lines going to the logs topic.
     `telemetry_interval_s` is None, which leaves the telemetry on its own default, until `mqtt.telemetry.interval_s`
     names the seconds between messages. They sit here and not in `MqttSettings` because a change to one must not end
-    the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every setting, because `ConfigPoller.check_steps()` drops a config that
-    equals the one in use, so a setting left out would never apply when it alone changed."""
+    the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every setting, because
+    `ConfigPoller.check_steps()` drops a config that equals the one in use, so a setting left out would never apply
+    when it alone changed."""
 
     def __init__(self, mqtt: MqttSettings, relay_logs: bool = True, telemetry_interval_s: "int | None" = None):
         self.mqtt = mqtt
@@ -306,6 +309,12 @@ class ConfigPoller:
 
     def due(self) -> bool:
         return self._next_check_ms is None or time.ticks_diff(time.ticks_ms(), self._next_check_ms) >= 0
+
+    def check_now(self):
+        """Make the next check due at once, as the `check_config` command asks, instead of at the end of the
+        interval. A check that is already running answers the request, because its end schedules the next check as
+        usual. The failures in a row stay as they were, so a file that cannot be fetched still backs off."""
+        self._next_check_ms = None
 
     def check_succeeded(self):
         self.checks += 1

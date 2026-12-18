@@ -2,7 +2,7 @@
 
 from assertions import expect_error
 
-from miasma.commands import MAX_COMMAND_BYTES, RESTART, CommandError, CommandHandler, parse_command
+from miasma.commands import CHECK_CONFIG, MAX_COMMAND_BYTES, RESTART, CommandError, CommandHandler, parse_command
 from miasma.mqtt import InboundMessage
 
 TOPIC = "syn.horse/miasma/in/commands"
@@ -112,3 +112,27 @@ def test_the_handler_counts_what_it_ran_and_what_it_ignored_for_the_engineering_
     assert (handler.handled, handler.ignored) == (1, 3)
     assert handler.last_action == RESTART
     assert handler.last_action_ms == time.ticks_ms()
+
+
+def test_the_action_names_are_the_words_in_the_readme():
+    assert RESTART == "restart"
+    assert CHECK_CONFIG == "check_config"
+
+
+def test_check_config_runs_its_action_and_leaves_restart_alone():
+    restart = Recorder()
+    check_config = Recorder()
+    handler, messages = handler_with({RESTART: restart, CHECK_CONFIG: check_config})
+    handler.handle(message(b'{ "action": "check_config" }'))
+    assert check_config.commands == [{"action": "check_config"}]
+    assert restart.commands == []
+    assert messages == ["commands: check_config"], messages
+    assert handler.last_action == CHECK_CONFIG
+
+
+def test_a_retained_check_config_is_ignored_like_any_other_command():
+    check_config = Recorder()
+    handler, messages = handler_with({CHECK_CONFIG: check_config})
+    handler.handle(message(b'{"action": "check_config"}', retained=True))
+    assert check_config.commands == []
+    assert len(messages) == 1 and "retained" in messages[0], messages

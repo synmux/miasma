@@ -7,6 +7,7 @@ from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
 from sample_config import PUBLISHED
 
+from miasma.commands import CHECK_CONFIG, CommandHandler
 from miasma.connection import NetworkError
 from miasma.local_time import epoch_from_civil
 from miasma.log_relay import LogRelay
@@ -839,4 +840,144 @@ def test_the_relay_and_the_interval_apply_together_from_one_config():
     assert service.relay_logs is False and service.telemetry_interval_ms == 120_000
     assert len(messages.containing("config: MQTT log relay off")) == 1
     assert len(messages.containing("config: telemetry every 120 s")) == 1
+    assert service.faults == 0
+
+
+CONFIG_CURRENT_LINE = "config: checked as the commands topic asked; the settings in use are current"
+
+
+def checked_service(*script, steps_per_request: int = 1):
+    """A service that has loaded the published file, over a server with `script` queued for what follows."""
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)), *script, steps_per_request=steps_per_request)
+    service, messages, configs = service_with(server)
+    tick_times(service, 5 + 2 * steps_per_request)
+    assert len(configs) == 1 and service.operation_name is None
+    return service, server, messages, configs
+
+
+def test_the_check_config_command_runs_the_check_at_the_next_tick_in_the_middle_of_the_interval():
+    service, server, messages, _ = checked_service(("HEAD", response()), ("HEAD", response()))
+    advance(CHECK_INTERVAL_MS // 2)
+    tick_times(service, 5)
+    assert [request[0] for request in server.requests] == ["GET"], "without the command nothing is due yet"
+    service.request_config_check()
+    service.tick()
+    assert service.operation_name == "config check", "the next tick starts the check"
+    tick_times(service, 3)
+    assert [request[0] for request in server.requests] == ["GET", "HEAD"]
+    assert len(messages.containing(CONFIG_CURRENT_LINE)) == 1, messages.lines
+    advance(CHECK_INTERVAL_MS - 1_000)
+    tick_times(service, 5)
+    assert [request[0] for request in server.requests] == ["GET", "HEAD"], "the interval starts again from the check"
+
+
+def test_a_routine_check_that_finds_nothing_new_stays_silent():
+    service, server, messages, _ = checked_service(("HEAD", response()))
+    advance(CHECK_INTERVAL_MS)
+    tick_times(service, 5)
+    assert [request[0] for request in server.requests] == ["GET", "HEAD"]
+    assert not messages.containing("settings in use are current"), messages.lines
+    assert not messages.containing("commands topic"), messages.lines
+
+
+def test_a_commanded_check_that_finds_new_settings_applies_them_and_adds_no_current_line():
+    changed = config_text_with(lambda mqtt: mqtt.update(host="broker.example.org"))
+    service, server, messages, configs = checked_service(
+        ("HEAD", response(etag='"two"')), ("GET", response(etag='"two"', body=changed))
+    )
+    service.request_config_check()
+    tick_times(service, 6)
+    assert [request[0] for request in server.requests] == ["GET", "HEAD", "GET"]
+    assert len(configs) == 2 and configs[1].mqtt.host == "broker.example.org"
+    assert len(messages.containing("config: new settings from")) == 1, messages.lines
+    assert not messages.containing("settings in use are current"), messages.lines
+
+
+def test_a_commanded_check_that_finds_a_new_etag_with_the_same_settings_logs_both_facts():
+    service, _, messages, configs = checked_service(
+        ("HEAD", response(etag='"two"')), ("GET", response(etag='"two"', body=PUBLISHED))
+    )
+    service.request_config_check()
+    tick_times(service, 6)
+    assert len(configs) == 1
+    assert len(messages.containing("has a new ETag")) == 1, messages.lines
+    assert len(messages.containing(CONFIG_CURRENT_LINE)) == 1, messages.lines
+
+
+def test_a_failed_commanded_check_logs_its_failure_and_the_request_does_not_linger():
+    service, server, messages, _ = checked_service(
+        ("HEAD", NetworkError("timed out connecting to syn.horse:443")), ("HEAD", response())
+    )
+    service.request_config_check()
+    tick_times(service, 5)
+    assert len(messages.containing("config: check failed: NetworkError: timed out connecting")) == 1, messages.lines
+    assert not messages.containing("settings in use are current")
+    advance(RETRY_DELAYS_MS[0])
+    tick_times(service, 5)
+    assert [request[0] for request in server.requests] == ["GET", "HEAD", "HEAD"]
+    assert not messages.containing("settings in use are current"), "the later routine check stays silent"
+
+
+def test_an_abandoned_commanded_check_does_not_make_the_next_one_talk():
+    link = StubLink()
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)), ("HEAD", response()), ("HEAD", response()))
+    service, messages, _ = service_with(server, link)
+    tick_times(service, 5)
+    server.steps_per_request = 50
+    service.request_config_check()
+    tick_times(service, 5)
+    assert service.operation_name == "config check"
+    link.connected = False
+    service.tick()
+    assert service.operation_name is None and server.abandoned == 1
+    link.connected = True
+    server.steps_per_request = 1
+    advance(RETRY_DELAYS_MS[0])
+    tick_times(service, 5)
+    assert [request[0] for request in server.requests] == ["GET", "HEAD", "HEAD"]
+    assert not messages.containing("settings in use are current"), messages.lines
+
+
+def test_a_command_while_a_check_is_running_is_answered_by_that_check_and_starts_no_second():
+    service, server, messages, _ = checked_service(("HEAD", response()), steps_per_request=3)
+    advance(CHECK_INTERVAL_MS)
+    service.tick()
+    assert service.operation_name == "config check"
+    service.request_config_check()
+    tick_times(service, 8)
+    assert service.operation_name is None
+    assert [request[0] for request in server.requests] == ["GET", "HEAD"]
+    assert len(messages.containing(CONFIG_CURRENT_LINE)) == 1, messages.lines
+    advance(CHECK_INTERVAL_MS - 1_000)
+    tick_times(service, 8)
+    assert [request[0] for request in server.requests] == ["GET", "HEAD"], "no second check follows the answer"
+
+
+def test_the_check_waits_for_the_clock_like_any_other_request_and_then_answers_the_command():
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)), ("HEAD", response()))
+    clock = Clock(ready=True)
+    service, messages, _ = service_with(server, clock=clock)
+    tick_times(service, 5)
+    clock.ready = False
+    service.request_config_check()
+    tick_times(service, 5)
+    assert [request[0] for request in server.requests] == ["GET"]
+    clock.ready = True
+    tick_times(service, 5)
+    assert [request[0] for request in server.requests] == ["GET", "HEAD"]
+    assert len(messages.containing(CONFIG_CURRENT_LINE)) == 1, messages.lines
+
+
+def test_a_check_config_message_on_the_commands_topic_reaches_the_check():
+    service, connection, _, messages, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    handler = CommandHandler({CHECK_CONFIG: lambda command: service.request_config_check()}, report=messages)
+    service.on_message = handler.handle
+    server.answer(("HEAD", response()))
+    requests_before = len(server.requests)
+    connection.arrive(publish_packet(COMMANDS_TOPIC, b'{"action": "check_config"}'))
+    tick_times(service, 5)
+    assert len(messages.containing("commands: check_config")) == 1, messages.lines
+    assert [request[0] for request in server.requests[requests_before:]] == ["HEAD"]
+    assert len(messages.containing(CONFIG_CURRENT_LINE)) == 1, messages.lines
     assert service.faults == 0

@@ -4,10 +4,13 @@ A command is a JSON object with an `action` string, and any other fields that th
 
     {"action": "restart"}
 
-The firmware's `json` module parses it, in C. MicroPython's `json` is looser than the standard, and reads
+CommandHandler runs the action that the command names. `restart` restarts the Presto, and `check_config` has the
+network service check the config file at its next tick, instead of at the end of its interval.
+
+The firmware's `json` module parses a command, in C. MicroPython's `json` is looser than the standard, and reads
 `{"action": }` as `{}`, so `parse_command()` checks the action itself, and refuses anything that is not a JSON object
-with a non-empty `action` string, a payload over MAX_COMMAND_BYTES, and bytes that are not UTF-8. A command
-names an action that `CommandHandler` knows, or it is logged and ignored.
+with a non-empty `action` string, a payload over MAX_COMMAND_BYTES, and bytes that are not UTF-8. A command names an
+action that `CommandHandler` knows, or it is logged and ignored.
 
 The handler ignores a retained command, which the broker keeps and sends again to every new session. A retained
 `restart` would otherwise restart the Presto at every connection, for good. Every other command runs as it arrives.
@@ -29,6 +32,7 @@ if TYPE_CHECKING:
 
 MAX_COMMAND_BYTES = const(4_096)
 RESTART = "restart"
+CHECK_CONFIG = "check_config"
 
 
 class CommandError(ValueError):

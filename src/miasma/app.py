@@ -7,8 +7,8 @@ own schedule and runs the screen between reads, as `miasma.ui` describes.
 Wi-Fi, the config file on syn.horse and MQTT run from the loop's background hook, as `miasma.network_service`
 describes, and the heartbeat gains a `network:` line. MQTT carries the telemetry, every 30 s unless the config file
 says otherwise, and a copy of every console line, unless the config file switches that off. Commands arrive on the MQTT
-commands topic, as `miasma.commands` describes, and `restart` restarts the Presto.
-Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs as before.
+commands topic, as `miasma.commands` describes: `restart` restarts the Presto, and `check_config` checks the config
+file at once. Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs as before.
 
 Once Wi-Fi is up, network time sets the Presto's clock and the DS3231's row copies it into the DS3231, so HTTPS works
 without a DS3231, and the DS3231 keeps good time for the next start-up. The engineering screen's tabs show the
@@ -25,7 +25,7 @@ from presto import Presto
 from miasma import VERSION
 from miasma.bus import open_guarded_qwst_bus
 from miasma.card_log import CardLog
-from miasma.commands import RESTART, CommandHandler
+from miasma.commands import CHECK_CONFIG, RESTART, CommandHandler
 from miasma.console import add_line_sink, drain, log, running_ms
 from miasma.credentials import mqtt_credentials, wifi_credentials
 from miasma.dns import name_server
@@ -190,7 +190,13 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
             drain()
             machine.reset()
 
-        commands = CommandHandler({RESTART: restart})
+        def check_config(command: dict):
+            """The `check_config` command: have the network service check the config file at its next free tick,
+            without waiting out the interval. It only asks. The check runs from the network ticks, as the routine one
+            does, and logs how it ended."""
+            started_network.request_config_check()
+
+        commands = CommandHandler({RESTART: restart, CHECK_CONFIG: check_config})
         sources.commands = commands
         network.on_message = commands.handle
 

@@ -27,8 +27,10 @@ topic to `on_message`. A lost Wi-Fi link ends the session.
 New settings from the config file apply without a restart. `_config_checked()` gives the MQTT settings to the MqttLink,
 which ends the session when they differ, and then calls `_apply_config()` for the settings that the service uses
 itself, which leave the session alone. `_apply_config()` never raises, because it runs outside the operation's error
-handler, so a fault in it would count as a network fault, and the poller, which already holds the new config, would
-never offer it again. Whatever else a config check brings goes to `on_config`.
+handler, so a fault in it counts as a network fault, and the poller, which already holds the new config, never offers
+it again. Whatever else a config check brings goes to `on_config`. The `check_config` command's action
+calls `request_config_check()`, which makes the config check due at the next tick that no other operation holds. That
+check says how it ended, and a routine one that finds nothing new stays silent.
 
 Nothing in the network may stop the monitor. An Exception that escapes anything a tick calls, whether a fault in the
 Wi-Fi interface, the telemetry, a command's action or a bug, is logged with its type and message. The tick then
@@ -161,6 +163,8 @@ class NetworkService:
         self._paused_until_ms = None
         self._operation: "_Operation | None" = None
         self._told_about_clock = False
+        # Whether the `check_config` command has asked for a check that has not ended yet.
+        self._config_check_requested = False
         # When the last config check succeeded, as a `time.ticks_ms()` value, and why the last one failed, or "".
         self.config_checked_ms = None
         self.config_problem = ""
@@ -404,11 +408,22 @@ class NetworkService:
         delay_ms = self.network_time.failed()
         self.report(f"network time: {problem}; next try in {delay_ms // 1000} s")
 
+    def request_config_check(self):
+        """The `check_config` command: make the config check due at the next tick that no other operation holds,
+        instead of at the end of its interval, and have the check say how it ended. It only sets flags, so it returns
+        at once and cannot fail. A check already running answers the request."""
+        self._config_check_requested = True
+        self.poller.check_now()
+
     def _config_checked(self, config: object):
+        commanded = self._config_check_requested
+        self._config_check_requested = False
         self.poller.check_succeeded()
         self.config_checked_ms = time.ticks_ms()
         self.config_problem = ""
         if config is None:
+            if commanded:
+                self.report("config: checked as the commands topic asked; the settings in use are current")
             return
         if self.mqtt is not None:
             self.mqtt.apply_settings(config.mqtt)  # pyright: ignore[reportAttributeAccessIssue] - a RemoteConfig
@@ -417,9 +432,8 @@ class NetworkService:
             self.on_config(config)  # pyright: ignore[reportArgumentType] - check_steps() returns RemoteConfig or None
 
     def _apply_config(self, config: "RemoteConfig"):
-        """Apply the settings that the service itself uses. It never raises: a fault here would reach `tick()`'s
-        handler, which counts it as a network fault, and the poller already holds this config, so it would never be
-        applied again."""
+        """Apply the settings that the service itself uses. It never raises. A fault here reaches `tick()`'s handler,
+        which counts it as a network fault, and the poller already holds this config, so nothing applies it again."""
         wanted_relay_logs = config.relay_logs
         wanted_interval_s = config.telemetry_interval_s
         self._without_raising("applying the log relay setting", lambda: self._apply_relay_logs(wanted_relay_logs))
@@ -457,6 +471,7 @@ class NetworkService:
             self.report(f"config: telemetry every {wanted_s} s, as the config file asks")
 
     def _config_failed(self, problem: str):
+        self._config_check_requested = False
         delay_ms = self.poller.check_failed()
         self.config_problem = problem
         self.report(f"config: check failed: {problem}; next try in {delay_ms // 1000} s")
