@@ -318,7 +318,9 @@ def test_an_as3935_strike_shows_on_its_row():
     assert lines[2] == "last 12 km, energy 5000", lines
 
 
-def test_each_as3935_event_goes_to_the_log_as_it_is_read():
+def test_each_as3935_strike_and_noise_event_goes_to_the_log_but_disturbers_only_as_a_count():
+    # syn asked on 2026-12-18 for disturbers only as a count in the heartbeat: near a computer the chip reports one
+    # every 250 ms or so, and a line for each drowned the log and the MQTT logs topic.
     readout = ReadoutOnFakeBus(make_boards())
     readout.run_for(2_000)
     lightning_sensor = readout.boards["AS3935"]
@@ -326,13 +328,35 @@ def test_each_as3935_event_goes_to_the_log_as_it_is_read():
     readout.logged.clear()
     lightning_sensor.strike(12, 5000)
     readout.run_for(1_000)
-    lightning_sensor.disturb()
+    for _ in range(3):
+        lightning_sensor.disturb()
+        readout.run_for(1_000)
+    lightning_sensor.report_noise()
     readout.run_for(1_000)
     events = [message for message in readout.logged if message.startswith("AS3935 event: ")]
     assert events == [
         "AS3935 event: lightning, code 0x08, energy 5000, distance code 0x0c, 12 km",
-        "AS3935 event: disturber, code 0x04",
+        "AS3935 event: noise too high, code 0x01",
     ], readout.logged
+    assert readout.row("AS3935").lines[1] == "disturbers 3  noise 1", "the row still counts every disturber"
+
+
+def test_the_heartbeat_counts_the_as3935_disturbers_since_the_last_one():
+    readout = ReadoutOnFakeBus(make_boards())
+    lightning_sensor = readout.boards["AS3935"]
+    assert isinstance(lightning_sensor, FakeAs3935)
+    readout.run_for(2_000)
+    for _ in range(4):
+        lightning_sensor.disturb()
+        readout.run_for(1_000)
+    heartbeat = readout.readout.take_heartbeat()
+    assert "; AS3935: 4 disturbers since the last heartbeat;" in heartbeat, heartbeat
+    lightning_sensor.disturb()
+    readout.run_for(1_000)
+    heartbeat = readout.readout.take_heartbeat()
+    assert "; AS3935: 1 disturber since the last heartbeat;" in heartbeat, heartbeat
+    heartbeat = readout.readout.take_heartbeat()
+    assert "; AS3935: 0 disturbers since the last heartbeat;" in heartbeat, heartbeat
 
 
 def test_a_row_needs_drawing_only_when_its_text_changes():
@@ -596,13 +620,15 @@ def test_the_heartbeat_sums_up_every_row_the_bus_and_the_memory():
     assert parts[1] == (
         "PMSA003I: PM2.5 0 ug/m3, error code 0x00, torn 0, no answer 0, recovered 0, slowest read 6310 us"
     ), heartbeat
-    assert parts[2] == "bus SDA high, SCL high, freed 0, stuck 0", heartbeat
+    # The AS3935's own part: its disturbers since the last heartbeat, which get no lines of their own.
+    assert parts[2] == "AS3935: 0 disturbers since the last heartbeat", heartbeat
+    assert parts[3] == "bus SDA high, SCL high, freed 0, stuck 0", heartbeat
     # The AS7343's read is the longest operation in the steady state, at one integration time for each six channels.
-    slowest_text, slowest_name = parts[3].split(" ms by ")
+    slowest_text, slowest_name = parts[4].split(" ms by ")
     assert slowest_name == "AS7343", heartbeat
     assert 100 < int(slowest_text[len("slowest run ") :]) < 250, heartbeat
-    assert parts[4].endswith(" bytes free"), heartbeat
-    assert int(parts[4].split(" ")[0]) > 0
+    assert parts[5].endswith(" bytes free"), heartbeat
+    assert int(parts[5].split(" ")[0]) > 0
 
 
 def test_the_heartbeat_repeats_every_interval_and_leaves_the_bus_out_without_a_guard():

@@ -425,8 +425,13 @@ class Ds3231Probe(Probe):
 
 
 class As3935Probe(Probe):
-    """The AS3935, polled for events, with the storm distance read on a slower timer. Each event goes to `report` as
-    it is read, and to `publish_event(event)` when given, and each storm distance to `publish_distance(km)`."""
+    """The AS3935, polled for events, with the storm distance read on a slower timer. Each strike, noise report or
+    unknown event goes to `report` as it is read, and every event to `publish_event(event)` when given, and each storm
+    distance to `publish_distance(km)`.
+
+    A disturber goes to no line of its own. Near a computer the chip reports one every 250 ms or so, and on 2026-12-18
+    syn asked for them only as a count in the heartbeat, which `take_heartbeat_detail()` gives for the time since the
+    last heartbeat. The row and the conditions still count every one."""
 
     def __init__(
         self,
@@ -442,6 +447,12 @@ class As3935Probe(Probe):
         self.tally = As3935Tally()
         self._storm_distance_km: "int | None" = None
         self._distance_read_ms = None
+        self._disturbers_since_heartbeat = 0
+
+    def take_heartbeat_detail(self) -> str:
+        count = self._disturbers_since_heartbeat
+        self._disturbers_since_heartbeat = 0
+        return f"{count} {'disturber' if count == 1 else 'disturbers'} since the last heartbeat"
 
     def open(self, route: Route):
         self.sensor = as3935.As3935(route)
@@ -455,7 +466,10 @@ class As3935Probe(Probe):
         now_ms = time.ticks_ms()
         if event is not None:
             self.tally.count(event)
-            self.report(f"{self.name} event: {as3935_event_text(event)}")
+            if event.kind == as3935.INTERRUPT_DISTURBER:
+                self._disturbers_since_heartbeat += 1
+            else:
+                self.report(f"{self.name} event: {as3935_event_text(event)}")
             if self.publish_event is not None:
                 self.publish_event(event)
             if event.lightning:
