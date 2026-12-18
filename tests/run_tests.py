@@ -15,6 +15,7 @@ Four folders go on sys.path, in this order:
    assertions.
 """
 
+import gc
 import os
 import sys
 
@@ -66,6 +67,10 @@ def main():
     all_failures = []
     for module_name in discover_test_modules():
         passed_count, failures = run_test_module(module_name)
+        # Let go of the module and everything its tests built, so that each module starts with as much heap as the
+        # first. The Unix port's default heap is 2 MB, and the TLS contexts that some tests build take tens of KB.
+        sys.modules.pop(module_name, None)
+        gc.collect()
         total_passed += passed_count
         all_failures.extend(failures)
         print(f"{module_name}: {passed_count} passed, {len(failures)} failed")
