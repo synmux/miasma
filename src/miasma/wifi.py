@@ -22,7 +22,9 @@ from miasma.console import log
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Callable
+    from typing import Callable, TypeVar
+
+    Answer = TypeVar("Answer")
 
 # The station interface's link states, as `network.WLAN.status()` gives them on the Presto's CYW43. The firmware names
 # all but 2, the CYW43's state after it has joined and before DHCP has given it an address.
@@ -74,6 +76,8 @@ class WifiLink:
         self._next_status_ms = 0
         self._join_started_ms = 0
         self._now_ms = 0
+        # When the link last came up, as a `time.ticks_ms()` value.
+        self.joined_ms = 0
 
     @property
     def connected(self) -> bool:
@@ -111,6 +115,48 @@ class WifiLink:
         reason = f" ({self.last_failure})" if self.last_failure else ""
         return f"wifi down, next join in {wait_s} s{reason}"
 
+    # The link's details, for the engineering screen. Each reads the interface and returns None when it cannot, because
+    # the screen runs from the loop, outside the network service's fault shield, and must never stop the monitor.
+
+    def network_name(self) -> "str | None":
+        """The name of the network joined. Only the screen shows it: never log it, as the module's docstring says."""
+        return self._ask(lambda: self.wlan.config("ssid"))
+
+    def signal_dbm(self) -> "int | None":
+        return self._ask(lambda: self.wlan.status("rssi"))
+
+    def channel(self) -> "int | None":
+        return self._ask(lambda: self.wlan.config("channel"))
+
+    def address_and_mask(self) -> "tuple[str, str] | None":
+        answer = self._ask(lambda: self.wlan.ipconfig("addr4"))
+        return None if answer is None else (answer[0], answer[1])
+
+    def gateway(self) -> "str | None":
+        return self._ask(lambda: self.wlan.ipconfig("gw4"))
+
+    def mac_address(self) -> "str | None":
+        mac = self._ask(lambda: self.wlan.config("mac"))
+        return None if mac is None else ":".join(f"{byte:02x}" for byte in mac)
+
+    def next_join_in_s(self) -> "int | None":
+        """Seconds until the next join while the link is down and one is scheduled, or None."""
+        if self.state != DOWN or self._next_attempt_ms is None:
+            return None
+        return max(0, time.ticks_diff(self._next_attempt_ms, self._now_ms)) // 1000
+
+    def up_for_ms(self) -> "int | None":
+        """How long the link has been up, or None while it is not."""
+        if self.state != UP:
+            return None
+        return time.ticks_diff(self._now_ms, self.joined_ms)
+
+    def _ask(self, question: "Callable[[], Answer]") -> "Answer | None":
+        try:
+            return question()
+        except Exception:  # noqa: BLE001 - a detail the interface cannot give must never stop the monitor
+            return None
+
     def _start_join(self, now_ms):
         self.state = JOINING
         self._join_started_ms = now_ms
@@ -125,6 +171,7 @@ class WifiLink:
         elapsed_ms = time.ticks_diff(now_ms, self._join_started_ms)
         if status == STAT_GOT_IP:
             self.state = UP
+            self.joined_ms = now_ms
             self.joins += 1
             self._failures_in_a_row = 0
             self.last_failure = ""

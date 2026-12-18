@@ -10,8 +10,8 @@ line. Commands arrive on the MQTT commands topic, as `miasma.commands` describes
 Without Wi-Fi credentials in secrets.py the network stays off, and the rest runs as before.
 
 Once Wi-Fi is up, network time sets the Presto's clock and the DS3231's row copies it into the DS3231, so HTTPS works
-without a DS3231, and the DS3231 keeps good time for the next start-up. The engineering screen has no room left for
-the network's state, so it goes to the console.
+without a DS3231, and the DS3231 keeps good time for the next start-up. The engineering screen's tabs show the
+network, MQTT, the system and the console's latest lines, from the EngineeringSources that `run()` builds.
 """
 
 import binascii
@@ -27,9 +27,12 @@ from miasma.card_log import CardLog
 from miasma.commands import RESTART, CommandHandler
 from miasma.console import add_line_sink, drain, log, running_ms
 from miasma.credentials import mqtt_credentials, wifi_credentials
+from miasma.dns import name_server
+from miasma.engineering_views import EngineeringSources
 from miasma.history import HistoryStore
 from miasma.live_readout import LiveReadout, run_live_readout
 from miasma.log_relay import LogRelay
+from miasma.log_tail import LogTail
 from miasma.monitor import Monitor
 from miasma.mqtt_link import MqttLink
 from miasma.multiplexer import Multiplexer
@@ -64,19 +67,20 @@ def _start_network(
     monitor: Monitor,
     log_relay: "LogRelay | None",
     on_network_time: "Callable[[int], object]",
-) -> "NetworkService | None":
-    """The network service, or None when secrets.py names no Wi-Fi network."""
+) -> "tuple[NetworkService, WifiLink] | None":
+    """The network service and its Wi-Fi link, or None when secrets.py names no Wi-Fi network."""
     if credentials is None:
         log("network: off, because secrets.py has no WIFI_SSID and WIFI_PASSWORD")
         return None
     ssid, password = credentials
+    wifi = WifiLink(open_station(), ssid, password)
 
     def telemetry() -> bytes:
         epoch_s = monitor.now_s() if monitor.clock_set else None
         return telemetry_payload(monitor.conditions, running_ms() // 1000, epoch_s)
 
-    return NetworkService(
-        WifiLink(open_station(), ssid, password),
+    network = NetworkService(
+        wifi,
         clock_ready=lambda: monitor.clock_set,
         mqtt=MqttLink(_client_id(), credentials=mqtt_credentials()),
         telemetry=telemetry,
@@ -85,28 +89,34 @@ def _start_network(
         on_network_time=on_network_time,
         trust_bundle=TrustBundle(),
     )
+    return network, wifi
 
 
 def _log_values(values: str):
     log(f"live readout: values: {values}")
 
 
-def run(duration_ms: "int | None" = None):
+def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     """Run Miasma. It runs until the power goes off, or for `duration_ms` after the sensor check when given, as for a
-    timed run under `just run`."""
+    timed run under `just run`. `boot_count` is what `miasma.restarts.count_boot()` returned, for the engineering
+    screen."""
     # The cause is logged as the number that MicroPython gives. "Over-the-air updates" in README.md says how little
     # the rp2 port tells apart, so read it beside the boot count and the gaps in the log, never alone.
     # The card log keeps every console line from here on, and writes them to the card once it has mounted and the
     # DS3231 has set the clock. Without a card it drops them.
     card_log = CardLog()
     add_line_sink(card_log.add)
+    # The engineering screen's log tab shows the latest lines, from the first.
+    log_tail = LogTail()
+    add_line_sink(log_tail.add)
     # The log relay keeps the console's lines for MQTT from the start, so that the start-up reaches the broker too.
     credentials = wifi_credentials()
     log_relay = None
     if credentials is not None:
         log_relay = LogRelay()
         add_line_sink(log_relay.add)
-    log(f"starting Miasma {VERSION}, reset cause {machine.reset_cause()}")
+    reset_cause = machine.reset_cause()
+    log(f"starting Miasma {VERSION}, reset cause {reset_cause}")
     card_mounted = mount_sd_card()
     if not card_mounted:
         card_log.enabled = False
@@ -140,7 +150,17 @@ def run(duration_ms: "int | None" = None):
         i2c, multiplexer, conditions=monitor.conditions, on_clock_set=clock_restored, clock_save=clock_save
     )
     readout = LiveReadout(rows, guard)
-    ui = Ui(presto, readout, monitor)
+    sources = EngineeringSources(
+        readout=readout,
+        log_tail=log_tail,
+        guard=guard,
+        monitor=monitor,
+        card_mounted=card_mounted,
+        boot_count=boot_count,
+        reset_cause=reset_cause,
+        name_server=name_server,
+    )
+    ui = Ui(presto, readout, monitor, sources=sources)
 
     def network_time_set(epoch_s: int):
         """Network time: set the Presto's clock, start the history's UTC if the DS3231 has not, and have the DS3231's
@@ -149,9 +169,13 @@ def run(duration_ms: "int | None" = None):
         clock_restored()
         clock_save.request()
 
-    network = _start_network(credentials, monitor, log_relay, network_time_set)
-    if network is not None:
+    started = _start_network(credentials, monitor, log_relay, network_time_set)
+    network = None
+    if started is not None:
+        network, wifi = started
         started_network = network
+        sources.network = network
+        sources.wifi = wifi
 
         def restart(command: dict):
             """The `restart` command: send what the log holds, say goodbye to the broker, save the card log, and
@@ -162,7 +186,9 @@ def run(duration_ms: "int | None" = None):
             drain()
             machine.reset()
 
-        network.on_message = CommandHandler({RESTART: restart}).handle
+        commands = CommandHandler({RESTART: restart})
+        sources.commands = commands
+        network.on_message = commands.handle
 
     def log_heartbeat(heartbeat: str):
         log(f"live readout: {heartbeat}")

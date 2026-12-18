@@ -7,10 +7,13 @@ Light, and on History a chip picks the quantity and the range control picks the 
 on blank space below the header in the left or right third of the screen turns the page too.
 
 Three taps on the header strip, each lifting within HEADER_TAP_GAP_MS of the one before, with no other gesture between
-them, open the engineering screen, the live readout of every sensor, which nothing else leads to. The next lift or
-swipe closes it and goes back to the page it was opened from. One that lifts within ENGINEERING_EXIT_GRACE_MS of the
-third tap does not count, so a fourth tap of an eager finger does not close the screen as soon as it opens. The
-engineering screen never times out. Any other page goes back to Home after IDLE_RETURN_MS untouched.
+them, open the engineering screen, which nothing else leads to. It has the tabs in ENGINEERING_TABS: the live readout
+of every sensor, the network, MQTT, the system, and the log. syn chose on 2026-12-18 that the tabs turn as the pages do:
+a swipe moves one tab, left forward and right back, and a tap in the left or right third moves one tab too, with no
+wrap. A tap in the centre third closes the screen and goes back to the page it was opened from. A lift that is neither
+a tap nor a swipe does nothing. A gesture that ends within ENGINEERING_EXIT_GRACE_MS of the third header tap does not
+count, so a fourth tap of an eager finger does not act as soon as the screen opens. The screen opens on the tab it
+closed on, and never times out. Any other page goes back to Home after IDLE_RETURN_MS untouched.
 
 `miasma.touch_gestures` turns the panel's polls into the gestures that `handle()` takes. Nothing here draws, so the
 logic tests drive it with scripted gestures and a plain millisecond clock.
@@ -48,6 +51,15 @@ HISTORY = const(2)
 LIGHT = const(3)
 PAGES = (HOME, VERDICTS, HISTORY, LIGHT)
 PAGE_NAMES = ("Home", "Verdicts", "History", "Light")
+
+# The engineering screen's tabs, in order.
+SENSORS_TAB = const(0)
+NETWORK_TAB = const(1)
+MQTT_TAB = const(2)
+SYSTEM_TAB = const(3)
+LOG_TAB = const(4)
+ENGINEERING_TABS = (SENSORS_TAB, NETWORK_TAB, MQTT_TAB, SYSTEM_TAB, LOG_TAB)
+ENGINEERING_TAB_NAMES = ("Sensors", "Network", "MQTT", "System", "Log")
 
 HOUR = "hour"
 DAY = "day"
@@ -106,6 +118,7 @@ class Navigator:
     def __init__(self, started_ms):
         self.page = HOME
         self.engineering = False
+        self.engineering_tab = SENSORS_TAB
         self.history_quantity = HISTORY_QUANTITIES[0]
         self.history_range = HOUR
         self._last_touch_ms = started_ms
@@ -118,7 +131,7 @@ class Navigator:
         self._last_touch_ms = now_ms
         kind = event.kind
         if self.engineering:
-            return self._handle_on_engineering_screen(kind, now_ms)
+            return self._handle_on_engineering_screen(event, now_ms)
         if kind not in (TAP, SWIPE_LEFT, SWIPE_RIGHT, LIFT):
             return False
         if kind == TAP and _in_header(event.y) and not self._on_range_control(event.x, event.y):
@@ -142,12 +155,27 @@ class Navigator:
         self.page = HOME
         return True
 
-    def _handle_on_engineering_screen(self, kind: str, now_ms) -> bool:
-        if kind not in (TAP, SWIPE_LEFT, SWIPE_RIGHT, LIFT):
+    def _handle_on_engineering_screen(self, event: "TouchEvent", now_ms) -> bool:
+        kind = event.kind
+        if kind not in (TAP, SWIPE_LEFT, SWIPE_RIGHT):
             return False
         if time.ticks_diff(now_ms, self._engineering_opened_ms) < ENGINEERING_EXIT_GRACE_MS:
             return False
+        if kind == SWIPE_LEFT:
+            return self._go_to_tab(self.engineering_tab + 1)
+        if kind == SWIPE_RIGHT:
+            return self._go_to_tab(self.engineering_tab - 1)
+        if event.x < SIDE_THIRD_WIDTH:
+            return self._go_to_tab(self.engineering_tab - 1)
+        if event.x >= SCREEN - SIDE_THIRD_WIDTH:
+            return self._go_to_tab(self.engineering_tab + 1)
         self.engineering = False
+        return True
+
+    def _go_to_tab(self, tab: int) -> bool:
+        if tab < ENGINEERING_TABS[0] or tab > ENGINEERING_TABS[-1] or tab == self.engineering_tab:
+            return False
+        self.engineering_tab = tab
         return True
 
     def _on_range_control(self, x: int, y: int) -> bool:

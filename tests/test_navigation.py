@@ -14,12 +14,17 @@ from miasma.layout import (
 from miasma.navigation import (
     DAY,
     ENGINEERING_EXIT_GRACE_MS,
+    ENGINEERING_TAB_NAMES,
+    ENGINEERING_TABS,
     HEADER_TAP_GAP_MS,
     HISTORY,
     HOME,
     HOUR,
     IDLE_RETURN_MS,
     LIGHT,
+    LOG_TAB,
+    NETWORK_TAB,
+    SENSORS_TAB,
     VERDICTS,
     Navigator,
 )
@@ -201,15 +206,49 @@ def test_presses_and_slides_neither_count_nor_break_the_header_taps():
     assert driver.navigator.engineering
 
 
-def test_any_lift_or_swipe_leaves_the_engineering_screen_but_a_press_does_not():
+def test_on_the_engineering_screen_only_a_tap_in_the_centre_third_closes_it():
     driver = Driver()
     driver.navigator.engineering = True
     assert driver.gesture(PRESS, MIDDLE_BLANK, step_ms=ENGINEERING_EXIT_GRACE_MS + 100) is False
     assert driver.gesture(SLIDE, MIDDLE_BLANK) is False
+    assert driver.gesture(LIFT, MIDDLE_BLANK) is False
     assert driver.navigator.engineering
-    assert driver.gesture(SWIPE_LEFT, MIDDLE_BLANK) is True
+    assert driver.tap((SCREEN - 10, 300)) is True
+    assert driver.navigator.engineering, "a tap in the right third turns the tab"
+    assert driver.tap((SCREEN // 2, 20)) is True
     assert not driver.navigator.engineering
     assert driver.page() == HOME
+
+
+def test_swipes_and_side_taps_turn_the_engineering_tabs_without_wrapping():
+    driver = Driver()
+    driver.navigator.engineering = True
+    assert driver.navigator.engineering_tab == SENSORS_TAB
+    assert driver.gesture(SWIPE_RIGHT, MIDDLE_BLANK, step_ms=ENGINEERING_EXIT_GRACE_MS + 100) is False
+    assert driver.gesture(SWIPE_LEFT, MIDDLE_BLANK) is True
+    assert driver.navigator.engineering_tab == NETWORK_TAB
+    assert driver.tap((10, 300)) is True
+    assert driver.navigator.engineering_tab == SENSORS_TAB
+    for _ in ENGINEERING_TABS:
+        driver.tap((SCREEN - 10, 300))
+    assert driver.navigator.engineering_tab == LOG_TAB
+    assert driver.tap((SCREEN - 10, 300)) is False, "the last tab has nothing to its right"
+    assert driver.gesture(SWIPE_LEFT, MIDDLE_BLANK) is False
+    assert driver.navigator.engineering
+    assert len(ENGINEERING_TAB_NAMES) == len(ENGINEERING_TABS)
+
+
+def test_the_engineering_screen_opens_on_the_tab_it_closed_on():
+    driver = Driver()
+    for _ in range(3):
+        driver.tap(HEADER_POINT)
+    driver.gesture(SWIPE_LEFT, MIDDLE_BLANK, step_ms=ENGINEERING_EXIT_GRACE_MS + 100)
+    driver.tap(MIDDLE_BLANK)
+    assert not driver.navigator.engineering
+    for _ in range(3):
+        driver.tap(HEADER_POINT)
+    assert driver.navigator.engineering
+    assert driver.navigator.engineering_tab == NETWORK_TAB
 
 
 def test_pages_other_than_home_return_home_after_a_spell_untouched():

@@ -8,10 +8,12 @@ import fake_clock
 from fake_canvas import FakePresto
 
 from miasma.conditions import Conditions
+from miasma.engineering_views import EngineeringSources
 from miasma.history import HistoryStore
 from miasma.layout import CARD, HEADER_HEIGHT, home_light_tile_rect, home_tile_rect
 from miasma.live_readout import IDLE_HOOK_INTERVAL_MS, LiveReadout, ReadoutRow
 from miasma.local_time import epoch_from_civil
+from miasma.log_tail import LogTail
 from miasma.monitor import Monitor
 from miasma.navigation import HISTORY, HOME, IDLE_RETURN_MS, LIGHT, PAGES, VERDICTS
 from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
@@ -42,7 +44,7 @@ class WallClock:
 class Screen:
     """A Ui on a fake Presto, with helpers that let fake time pass with the loop's idle calls."""
 
-    def __init__(self, theme: str = MOCHA, clock_set: bool = True):
+    def __init__(self, theme: str = MOCHA, clock_set: bool = True, sources: "EngineeringSources | None" = None):
         self.presto = FakePresto()
         self.monitor = Monitor(
             HistoryStore("/nowhere/history.json", enabled=False), WallClock(), report=lambda line: None
@@ -55,7 +57,10 @@ class Screen:
         ]
         self.readout = LiveReadout(rows)
         self.reports = []
-        self.ui = Ui(self.presto, self.readout, self.monitor, theme, report=self.reports.append)  # pyright: ignore[reportArgumentType] - a fake Presto
+        if sources is not None:
+            sources.readout = self.readout
+            sources.monitor = self.monitor
+        self.ui = Ui(self.presto, self.readout, self.monitor, theme, report=self.reports.append, sources=sources)  # pyright: ignore[reportArgumentType] - a fake Presto
         self.ui.start()
 
     def wait(self, duration_ms: int):
@@ -184,7 +189,7 @@ def test_three_header_taps_open_the_engineering_screen_and_the_next_tap_closes_i
         screen.tap(240, HEADER_HEIGHT // 2)
     assert screen.ui.navigator.engineering
     assert "Engineering" in screen.presto.display.texts
-    assert "screen: engineering" in screen.reports
+    assert "screen: engineering, Sensors tab" in screen.reports
     screen.wait(1_000)
     screen.tap(240, 300)
     assert not screen.ui.navigator.engineering
@@ -284,3 +289,81 @@ def test_the_notice_comes_and_goes_in_the_light_tile_without_a_full_redraw():
     screen.wait(1_100)
     assert screen.presto.updates == updates_before
     assert screen.presto.partial_updates[partial_count:].count(home_light_tile_rect()) == 2
+
+
+def open_engineering(screen: Screen):
+    for _ in range(3):
+        screen.tap(240, HEADER_HEIGHT // 2)
+    assert screen.ui.navigator.engineering
+    screen.wait(1_000)
+
+
+def test_swipes_and_side_taps_turn_the_engineering_tabs_and_each_draws_on_the_screen():
+    from test_engineering_views import sources_with
+
+    sources = sources_with()
+    sources.log_tail = LogTail()
+    sources.log_tail.add("Miasma [     12.345] wifi: joined in 518 ms at -84 dBm, address 192.0.2.195")
+    screen = Screen(sources=sources)
+    open_engineering(screen)
+    for expected in ("Network", "MQTT", "System", "Log"):
+        screen.swipe(400, 200, 300)
+        assert f"screen: engineering, {expected} tab" in screen.reports, screen.reports
+        assert expected in screen.presto.display.texts
+    assert "[12.345] wifi: joined in 518 ms at -84 dBm, address" in " ".join(screen.presto.display.texts)
+    screen.tap(20, 300)
+    assert "screen: engineering, System tab" in screen.reports[-1]
+    assert "Miasma" in screen.presto.display.texts
+    screen.tap(240, 300)
+    assert not screen.ui.navigator.engineering
+
+
+def test_the_network_tab_redraws_only_the_rows_that_changed():
+    from test_engineering_views import sources_with
+
+    sources = sources_with()
+    screen = Screen(sources=sources)
+    open_engineering(screen)
+    screen.swipe(400, 200, 300)
+    assert "Wi-Fi" in screen.presto.display.texts
+    screen.wait(2_100)
+    updates_before = screen.presto.updates
+    partial_count = len(screen.presto.partial_updates)
+    wifi = sources.wifi
+    assert wifi is not None
+    wifi.wlan.rssi = -60
+    screen.wait(1_100)
+    assert screen.presto.updates == updates_before
+    # The signal's row, and the clock's, whose seconds move on: rows 3 and 11 below the header at y = 44.
+    assert screen.presto.partial_updates[partial_count:] == [(6, 44 + 3 * 16, 468, 16), (6, 44 + 11 * 16, 468, 16)], (
+        screen.presto.partial_updates[partial_count:]
+    )
+    assert "-60 dBm" in screen.presto.display.texts
+
+
+def test_the_log_tab_redraws_when_a_line_arrives():
+    tail = LogTail()
+    screen = Screen(sources=EngineeringSources(log_tail=tail))
+    open_engineering(screen)
+    for _ in range(4):
+        screen.swipe(400, 200, 300)
+    assert screen.ui.navigator.engineering_tab == 4
+    screen.wait(2_100)
+    partial_count = len(screen.presto.partial_updates)
+    screen.wait(1_100)
+    assert len(screen.presto.partial_updates) == partial_count, "nothing new, nothing drawn"
+    tail.add("Miasma [     99.000] commands: restart")
+    screen.wait(1_100)
+    assert len(screen.presto.partial_updates) == partial_count + 1
+    assert "[99.000] commands: restart" in screen.presto.display.texts
+
+
+def test_sensor_rows_are_not_drawn_while_another_engineering_tab_shows():
+    screen = Screen()
+    open_engineering(screen)
+    screen.swipe(400, 200, 300)
+    row = screen.readout.rows[0]
+    row.needs_drawing = True
+    partial_count = len(screen.presto.partial_updates)
+    screen.ui.after_run(row)
+    assert len(screen.presto.partial_updates) == partial_count

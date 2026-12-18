@@ -215,3 +215,33 @@ def test_a_connect_that_raises_counts_as_a_failed_join():
     assert len(failures) == 1 and "Wifi Unknown Error" in failures[0], messages.lines
     poll_for(link, RETRY_DELAYS_MS[0] + 4_000)
     assert link.connected
+
+
+def joined_link() -> "tuple[WifiLink, FakeWlan]":
+    wlan = FakeWlan()
+    wlan.script_join((26, STAT_CONNECTING), (500, STAT_GOT_IP))
+    link, _ = link_with(wlan)
+    poll_for(link, 2_000)
+    assert link.state == UP
+    return link, wlan
+
+
+def test_the_engineering_screen_reads_the_link_details_from_the_interface():
+    link, _ = joined_link()
+    assert link.network_name() == SSID
+    assert link.signal_dbm() == -84
+    assert link.channel() == 6
+    assert link.address_and_mask() == ("192.0.2.195", "255.255.255.0")
+    assert link.gateway() == "192.0.2.1"
+    assert link.mac_address() == "28:cd:c1:0a:bb:01"
+    assert link.up_for_ms() == 1_500, link.up_for_ms()
+
+
+def test_a_detail_the_interface_cannot_give_reads_as_none_rather_than_raising():
+    link, wlan = joined_link()
+    wlan.broken = True
+    assert link.network_name() is None
+    assert link.signal_dbm() is None
+    assert link.mac_address() is None
+    link.state = DOWN
+    assert link.up_for_ms() is None

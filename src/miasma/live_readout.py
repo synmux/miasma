@@ -270,6 +270,8 @@ class LiveReadout:
     """
 
     def __init__(self, rows: "list[ReadoutRow]", guard: "BusGuard | None" = None):
+        # The free heap at the last heartbeat, or None before the first.
+        self.free_bytes: "int | None" = None
         self.rows = rows
         self.guard = guard
         self._slowest_run_ms = 0
@@ -299,7 +301,9 @@ class LiveReadout:
             parts.append("no run")
         else:
             parts.append(f"slowest run {self._slowest_run_ms} ms by {self._slowest_row_name}")
-        parts.append(f"{gc.mem_free()} bytes free")
+        # gc.mem_free() walks the whole heap, about 130 ms on the Presto, so the engineering screen shows this reading.
+        self.free_bytes = gc.mem_free()
+        parts.append(f"{self.free_bytes} bytes free")
         self._slowest_run_ms = 0
         self._slowest_row_name = None
         return "; ".join(parts)

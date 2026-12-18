@@ -15,6 +15,7 @@ syn chose on 2026-12-17 not to limit commands further, because the broker will b
 """
 
 import json
+import time
 
 from micropython import const
 
@@ -61,21 +62,33 @@ class CommandHandler:
     def __init__(self, actions: "dict[str, Callable[[dict], object]]", report: "Callable[[str], object]" = log):
         self.actions = actions
         self.report = report
+        # For the engineering screen: how many commands ran and how many were ignored, and the last that ran, with
+        # its `time.ticks_ms()` value.
+        self.handled = 0
+        self.ignored = 0
+        self.last_action: "str | None" = None
+        self.last_action_ms = None
 
     def handle(self, message: "InboundMessage"):
         """Act on one message from the commands topic, or log why not."""
         if message.retained:
+            self.ignored += 1
             self.report(f"commands: ignored a retained command on {message.topic}, because the broker replays it")
             return
         try:
             command = parse_command(message.payload)
         except CommandError as error:
+            self.ignored += 1
             self.report(f"commands: ignored a message that is not a command, because {error}")
             return
         name = command["action"]
         action = self.actions.get(name)
         if action is None:
+            self.ignored += 1
             self.report(f"commands: ignored the unknown action {name!r}")
             return
+        self.handled += 1
+        self.last_action = name
+        self.last_action_ms = time.ticks_ms()
         self.report(f"commands: {name}")
         action(command)

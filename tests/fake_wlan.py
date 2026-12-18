@@ -20,6 +20,11 @@ STAT_WRONG_PASSWORD = -3
 class FakeWlan:
     def __init__(self, rssi: int = -84, address: str = "192.0.2.195"):
         self.is_active = False
+        self.ssid = ""
+        self.channel = 6
+        self.mac = bytes((0x28, 0xCD, 0xC1, 0x0A, 0xBB, 0x01))
+        self.gateway = "192.0.2.1"
+        self.broken = False
         self.link_status = STAT_IDLE
         self.rssi = rssi
         self.address = address
@@ -48,6 +53,7 @@ class FakeWlan:
         if not self.is_active:
             raise OSError("the interface is not active")
         self.connect_calls.append((ssid, password, time.ticks_ms()))
+        self.ssid = ssid
         self.link_status = STAT_CONNECTING
         started_ms = time.ticks_ms()
         steps = self._join_scripts.pop(0) if self._join_scripts else []
@@ -60,6 +66,8 @@ class FakeWlan:
 
     def status(self, parameter: "str | None" = None) -> int:
         if parameter == "rssi":
+            if self.broken:
+                raise OSError("the CYW43 did not answer")
             return self.rssi
         if parameter is not None:
             raise ValueError("unknown status parameter")
@@ -72,6 +80,21 @@ class FakeWlan:
         return self.status() == STAT_GOT_IP
 
     def ipconfig(self, key: str):
-        if key != "addr4":
-            raise ValueError("unknown ipconfig key")
-        return (self.address, "255.255.255.0")
+        if key == "addr4":
+            return (self.address, "255.255.255.0")
+        if key == "gw4":
+            return self.gateway
+        raise ValueError("unknown ipconfig key")
+
+    def config(self, key: str):
+        """The firmware's `WLAN.config()` for the keys the engineering screen reads. In station mode, `ssid` is the
+        network joined."""
+        if self.broken:
+            raise OSError("the CYW43 did not answer")
+        if key in ("ssid", "essid"):
+            return self.ssid
+        if key == "channel":
+            return self.channel
+        if key == "mac":
+            return self.mac
+        raise ValueError("unknown config key")

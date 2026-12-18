@@ -594,3 +594,55 @@ def draw_readout_panel(
     for line_index, line in enumerate(lines):
         display.text(line, value_x, y + padding + line_index * LINE_PITCH + text_offset, NO_WRAP_WIDTH, BODY_SCALE)
     display.remove_clip()
+
+
+def draw_info_row(
+    display: "PicoGraphics",
+    pens: "Pens",
+    rect: "tuple[int, int, int, int]",
+    label_x: int,
+    value_x: int,
+    label: str,
+    value: str,
+    value_pen: int,
+    heading: bool,
+):
+    """One row of an engineering tab, an opaque strip clipped to `rect`: a heading in `lime-ink` on `surface`, or a
+    label in `ink-muted` and its value in `value_pen` on `surface-well`. The value starts at `value_x`."""
+    x, y, width, height = rect
+    display.set_clip(x, y, width, height)
+    display.set_pen(pens.surface if heading else pens.surface_well)
+    display.rectangle(x, y, width, height)
+    text_y = y + (height - BODY_SCALE * CAPITAL_ROWS) // 2
+    if heading:
+        display.set_pen(pens.lime_ink)
+        display.text(label, label_x, text_y, NO_WRAP_WIDTH, BODY_SCALE)
+    else:
+        if label:
+            display.set_pen(pens.ink_muted)
+            display.text(label, label_x, text_y, NO_WRAP_WIDTH, BODY_SCALE)
+        display.set_pen(value_pen)
+        display.text(value, value_x, text_y, NO_WRAP_WIDTH, BODY_SCALE)
+    display.remove_clip()
+
+
+def draw_log_rows(
+    display: "PicoGraphics",
+    pens: "Pens",
+    rect: "tuple[int, int, int, int]",
+    text_x: int,
+    rows: "list[str]",
+    pitch: int,
+):
+    """The engineering screen's log on one opaque `surface-well` panel: each row in `ink`, in the prose font, which
+    has lower case, `pitch` apart from the top."""
+    x, y, width, height = rect
+    display.set_clip(x, y, width, height)
+    display.set_pen(pens.surface_well)
+    display.rectangle(x, y, width, height)
+    display.set_font(PROSE_FONT)
+    display.set_pen(pens.ink)
+    for index, row in enumerate(rows):
+        display.text(row, text_x, y + 2 + index * pitch, NO_WRAP_WIDTH, PROSE_SCALE)
+    display.set_font(FONT)
+    display.remove_clip()

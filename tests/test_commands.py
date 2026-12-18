@@ -96,3 +96,19 @@ def test_a_message_that_is_not_a_command_is_logged_and_nothing_runs():
     handler.handle(message(b"restart please"))
     assert restart.commands == []
     assert len(messages) == 1 and messages[0].startswith("commands: ignored a message that is not a command"), messages
+
+
+def test_the_handler_counts_what_it_ran_and_what_it_ignored_for_the_engineering_screen():
+    import time
+
+    ran = []
+    handler = CommandHandler({RESTART: ran.append}, report=lambda line: None)
+    assert (handler.handled, handler.ignored, handler.last_action, handler.last_action_ms) == (0, 0, None, None)
+    handler.handle(message(b'{"action": "restart"}', retained=True))
+    handler.handle(message(b"restart please"))
+    handler.handle(message(b'{"action": "explode"}'))
+    assert (handler.handled, handler.ignored) == (0, 3)
+    handler.handle(message(b'{"action": "restart"}'))
+    assert (handler.handled, handler.ignored) == (1, 3)
+    assert handler.last_action == RESTART
+    assert handler.last_action_ms == time.ticks_ms()
