@@ -9,6 +9,13 @@ Note: this file is maintained by **humans only**. AI models should never write t
 
 The VOC data should affect the verdict if it strays out of the baseline, up or down. By baseline, I mean that we should have a calibration routine which runs for the first hour or so after boot (allowing for possible spikes in the meantime which should be ignored). This may already have been built.
 
+Unrelated: we should have a rule in the AGENTS file which encourages the AI model to consider the following for any changes which have just been built:
+
+- whether any new keys should go in the configuration file
+- whether any new commands should be made available to be invoked over MQTT by an administrator
+
+Ask Fable and/or the reasoning tools to come up with an answer to those two points, and implement.
+
 ## OTA
 
 We have MQTT comms, which is great, and HTTP fetches for the config. This sets us up for OTA. Let's have OTA. Plan out how it should work before you start building; you should already be in plan mode. I may want to back and forth parts of the plan.
@@ -236,7 +243,7 @@ Everything in `src/miasma/data/esphome/` is GPL-3.0-only, the README included. N
 3. Parses `DEFAULT_CHANNEL_CORRECTION_43` and `BANDS_43` from `__init__.py`, and pairs them by position. Both are in ESPHome's band order.
 4. Drops Clear, which Miasma doesn't read, and writes weights only for bands whose row is not all zeros.
 5. Writes schema 1 with `basis: "basic_counts"`, `licence: "GPL-3.0-only"`, and all three correction tables. `dark_current` stays out.
-   - `provenance.modification` reads: "Converted from C++ to JSON by frontend/tools/convert_esphome_xyz.py on <date>; values unchanged."
+   - `provenance.modification` reads: "Converted from C++ to JSON by frontend/tools/convert_esphome_xyz.py on `<date>`; values unchanged."
    - `upstream_url` is `https://github.com/esphome/esphome`, with the commit and the two files.
 6. Writes JSON with sorted keys and a trailing newline, so a re-run makes no diff.
 
@@ -462,12 +469,10 @@ Ruff also formats Python inside Markdown, so the READMEs' recipes have to pass t
 
 Answers have been given.
 
-1. **Should the live readout show** which matrix loaded and any problems with the others? That is a change to `src/`.
-
+- **Should the live readout show** which matrix loaded and any problems with the others? That is a change to `src/`.
 - Answer: yes, but only on the engineering screen.
 
-2. **Is the proposed real-light target**, ±150 K and ±0.005 Duv, the right bar?
-
+- **Is the proposed real-light target**, ±150 K and ±0.005 Duv, the right bar?
 - Answer: I'm afraid I don't really understand this, you have permission to use your judgment. Ground it in a Web search with Exa or your native tools if that will help - and run it through the reasoning tools to be certain.
 
 Answered on 2026-12-16:
