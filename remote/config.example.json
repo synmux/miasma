@@ -1,19 +1,10 @@
 {
   "mqtt": {
-    "topic": {
-      "toplevel": "syn.horse/miasma",
-      "subtopics": {
-        "out": {
-          "telemetry": "telemetry",
-          "logs": "logs"
-        },
-        "in": {
-          "commands": "commands"
-        }
-      }
+    "auth": {
+      "enabled": true
     },
-    "host": "i38ea2a1.aka.eu-central-1.emqxsl.com",
     "ca": "https://assets.emqx.com/data/emqxsl-ca.crt",
+    "host": "i38ea2a1.aka.eu-central-1.emqxsl.com",
     "ports": {
       "tcp": {
         "plaintext": null,
@@ -23,6 +14,18 @@
         "plaintext": null,
         "tls": 8084
       }
+    },
+    "topic": {
+      "subtopics": {
+        "in": {
+          "commands": "commands"
+        },
+        "out": {
+          "logs": "logs",
+          "telemetry": "telemetry"
+        }
+      },
+      "toplevel": "syn.horse/miasma"
     }
   }
 }
