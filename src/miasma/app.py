@@ -40,6 +40,7 @@ from miasma.network_service import NetworkService
 from miasma.network_time import NetworkTime, set_system_clock
 from miasma.readout_probes import ClockSave, live_readout_rows
 from miasma.screen import draw_centred_png, wait_for_timeout_or_touch
+from miasma.screenshot import remember as remember_for_screenshot
 from miasma.sensor_check import sensor_checks
 from miasma.sensor_check_screen import show_sensor_check
 from miasma.storage import forbid_flash_writes, mount_sd_card
@@ -124,6 +125,8 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     # as `miasma.storage` explains. The guard turns such a write into an error.
     forbid_flash_writes()
     presto = Presto(full_res=True, ambient_light=True)
+    # `just screenshot` finds the display here after it stops Miasma, as `miasma.screenshot` explains.
+    remember_for_screenshot(presto)
     png = PNG(presto.display)
 
     if draw_centred_png(presto.display, png, SPLASH_IMAGE_PATH, presto.width, presto.height):

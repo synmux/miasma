@@ -1319,7 +1319,7 @@ On the Presto on 2026-12-18, a full draw of a tab with its `update()` took 128 m
 
 #### Screenshots and tests
 
-To take a screenshot, print `memoryview(presto.display)` in base64 over serial under `just run`, raw, because the firmware's `deflate` module only decompresses, and decode it on the computer as big-endian RGB565, 16 bits a pixel. The buffer is 480×480 pixels only with `Presto(full_res=True)`, as `miasma.app.run()` builds it. A screenshot shows the draw buffer, not the panel.
+To take a screenshot of the running Miasma, run `just screenshot`, as "Device workflow" describes. To take one from a scratch script under `just run`, print `memoryview(presto.display)` in base64 over serial, raw, because the firmware's `deflate` module only decompresses, and decode it on the computer as big-endian RGB565, 16 bits a pixel. The buffer is 480×480 pixels only with `Presto(full_res=True)`, as `miasma.app.run()` builds it. A screenshot shows the draw buffer, not the panel.
 
 `tests/test_ui.py` runs the whole `Ui` against a fake Presto on the fake clock, with `tests/fake_canvas.py` as its display. It draws every page in every state, in both themes, and plays taps, swipes and the three header taps through the real recogniser and navigator. It draws every engineering tab, turns them with swipes and side taps, and checks that a tab redraws only the rows that changed. Take a screenshot of the network tab with placeholder sources, because it shows the network's name. The fake canvas raises an error for a rectangle or text that lands off the screen. It cannot check a layout to the pixel, so check layouts on the Presto. `miasma.sensor_check_screen` has no test, so check its layout there too.
 
@@ -2203,6 +2203,7 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   │   ├── remote_config.py   # the config file on syn.horse, checked by ETag and parsed (see Network)
 │   │   ├── restarts.py        # counts each boot from flash in /RESTARTS.txt
 │   │   ├── screen.py          # what every screen shares: the splash PNG, touch waits, font
+│   │   ├── screenshot.py      # keeps the display for `just screenshot`, and prints its draw buffer
 │   │   ├── sensor_check.py    # the start-up check of each module (see The application)
 │   │   ├── sensor_check_screen.py  # draws the sensor check screen
 │   │   ├── sensors/           # one wrapper module per sensor, plus common.py (see Sensor modules)
@@ -2248,6 +2249,7 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 │   └── describe_modules.py    # runs on the Presto to generate stubs/device
 ├── host/                      # scripts that run on this computer under CPython, never on the Presto
 │   ├── presto_port.py         # picks the first USB serial port in mpremote's order, without opening it
+│   ├── screenshot.py          # saves a PNG of the Presto's display (`just screenshot`)
 │   ├── serial_logger.py       # copies the serial console to logs/ with timestamps (`just logger`)
 │   ├── set_clock.py           # sets the DS3231 to this computer's clock (`just set-clock`)
 │   ├── test_*.py              # their tests, which `just test-host` runs
@@ -2263,6 +2265,7 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 ├── typings/                   # MicroPython stubs from PyPI (gitignored; `just stubs` rebuilds it)
 ├── backups/                   # age-encrypted device backups, safe to commit (see Device workflow)
 ├── logs/                      # serial console logs from `just logger` (gitignored)
+├── screenshots/               # PNGs from `just screenshot` (gitignored)
 ├── .vscode/                   # Visual Studio Code workspace settings and recommended extensions
 ├── .zed/                      # Zed settings
 ├── .gitignore                 # keeps .venv/, typings/, src/secrets.py, logs/, and unencrypted backups out of git
@@ -2283,30 +2286,33 @@ Application code lives in the `src/miasma/` package, not in `src/lib/`. On the P
 
 ## Device workflow
 
-| Recipe                    | Effect                                                                                                     | Writes to flash? |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------- |
-| `just devices`            | Lists the serial ports mpremote can see                                                                    | no               |
-| `just repl`               | Opens a REPL; leave it with Ctrl-] or Ctrl-x                                                               | no               |
-| `just ls [path]`          | Shows the device file system as a tree                                                                     | no               |
-| `just run [script]`       | Mounts `src/` at `/remote` and runs `src/main.py`, or another script                                       | no               |
-| `just set-clock`          | Sets the DS3231 to this computer's clock, in UTC, checks it, then resets the device                        | no               |
-| `just backup`             | Copies the whole device file system, then compresses it with zstd and encrypts it with age into `backups/` | no               |
-| `just deploy`             | Copies `src/` to the device root, then resets the device, without asking first                             | **yes**          |
-| `just cycle`              | Runs `just backup`, then `just deploy`                                                                     | **yes**          |
-| `just reset`              | Hard-resets the device, which runs `boot.py` then `main.py`                                                | no               |
-| `just restarts`           | Prints the boot count in `/RESTARTS.txt`, then resets the device, which counts one more boot               | no               |
-| `just zero-restarts`      | Sets the boot count in `/RESTARTS.txt` to 0, then resets the device, which leaves the count at 0           | **yes**          |
-| `just soak`               | Backs up, deploys, clears the boot count, then logs a soak test until Ctrl-C                               | **yes**          |
-| `just logger [--hours N]` | Copies the serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours         | no               |
-| `just mip <package>`      | Installs a micropython-lib or GitHub package into `/lib`                                                   | **yes**          |
+| Recipe                     | Effect                                                                                                     | Writes to flash? |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------- |
+| `just devices`             | Lists the serial ports mpremote can see                                                                    | no               |
+| `just repl`                | Opens a REPL; leave it with Ctrl-] or Ctrl-x                                                               | no               |
+| `just ls [path]`           | Shows the device file system as a tree                                                                     | no               |
+| `just run [script]`        | Mounts `src/` at `/remote` and runs `src/main.py`, or another script                                       | no               |
+| `just set-clock`           | Sets the DS3231 to this computer's clock, in UTC, checks it, then resets the device                        | no               |
+| `just screenshot [output]` | Saves a PNG of the display in `screenshots/`, then resets the device, which counts one more boot           | no               |
+| `just backup`              | Copies the whole device file system, then compresses it with zstd and encrypts it with age into `backups/` | no               |
+| `just deploy`              | Copies `src/` to the device root, then resets the device, without asking first                             | **yes**          |
+| `just cycle`               | Runs `just backup`, then `just deploy`                                                                     | **yes**          |
+| `just reset`               | Hard-resets the device, which runs `boot.py` then `main.py`                                                | no               |
+| `just restarts`            | Prints the boot count in `/RESTARTS.txt`, then resets the device, which counts one more boot               | no               |
+| `just zero-restarts`       | Sets the boot count in `/RESTARTS.txt` to 0, then resets the device, which leaves the count at 0           | **yes**          |
+| `just soak`                | Backs up, deploys, clears the boot count, then logs a soak test until Ctrl-C                               | **yes**          |
+| `just logger [--hours N]`  | Copies the serial console, with timestamps, to `logs/<start time>.log` until Ctrl-C or for N hours         | no               |
+| `just mip <package>`       | Installs a micropython-lib or GitHub package into `/lib`                                                   | **yes**          |
 
 The last column shows what the recipe itself writes. Every reset also boots `main.py` from flash, which writes the new boot count to `/RESTARTS.txt`. While Miasma runs, it writes the history to the microSD card every 15 minutes, and nothing to the flash, as "Storage and the flash" describes. Under `just run` the boot count is not written either.
 
-Every recipe that runs code on the Presto stops Miasma first. `just deploy`, `just cycle`, `just set-clock`, `just restarts`, and `just zero-restarts` reset the Presto at the end, so Miasma starts again. After `just ls`, `just backup`, `just run`, `just mip`, or `just stubs-device`, run `just reset`, or Miasma stays stopped.
+Every recipe that runs code on the Presto stops Miasma first. `just deploy`, `just cycle`, `just set-clock`, `just screenshot`, `just restarts`, and `just zero-restarts` reset the Presto at the end, so Miasma starts again. After `just ls`, `just backup`, `just run`, `just mip`, or `just stubs-device`, run `just reset`, or Miasma stays stopped.
 
 `just run` is the normal edit-and-test loop. The Presto reads files from your computer over USB, so it always runs the code in your editor, and the flash never wears.
 
 `just set-clock` sets the DS3231 by hand, from this computer's clock, so check that the computer's clock is right first. It writes UTC to within about 10 ms, then watches the chip tick for four seconds and fails if the clock ended up more than 100 ms out. It writes the clock chip, not the flash, and resets the Presto at the end, even after a failure, so that the application runs again. `host/set_clock.py` explains how it times the write.
+
+`just screenshot` saves a PNG of what the Presto's display shows in `screenshots/`, named for the UTC time, such as `screenshots/20261218T110509Z.png`, or at the path that `just screenshot <path>` gives. It enters mpremote's raw REPL without the soft reset that mpremote usually sends, so it stops Miasma and keeps its heap. `miasma.screenshot` still holds the display, so the recipe prints its draw buffer over serial in base64 and turns it into a PNG on this computer. It then resets the Presto, even after a failure, so Miasma runs again, and that reset counts one more boot in `/RESTARTS.txt`, so take no screenshot during a soak test. It captures the code on the flash, so a Presto that runs a deploy without `miasma.screenshot` fails with `ImportError`. A screenshot of the engineering screen's network tab shows the network's name, so `.gitignore` keeps `screenshots/` out of the repository.
 
 `just logger` copies the Presto's serial console to `logs/<start time>.log`, such as `logs/20261215T002921.log`, and puts the date and time, to the millisecond, at the start of each line. It shows each line in the terminal too. It runs until Ctrl-C, or for a set time with `just logger --hours 10`. It reads the port and never sends a byte, so Miasma keeps running. `.gitignore` keeps `logs/` out of the repository.
 
@@ -2358,7 +2364,7 @@ The logic tests run on the MicroPython 1.29 Unix port, the Presto's interpreter 
 
 A test proves the logic and the driver calls, not the hardware. Hardware tests need the device, through `just run`.
 
-`host/` holds the scripts that run on this computer instead of the Presto. `host/presto_port.py` holds `AUTO_PORT`, `BAUD_RATE`, the `Port` protocol, `PortNotFoundError`, `choose_port(requested, ports)`, and `list_ports()`, which every host script that opens the port uses. They pick the first USB serial device, unless `--port` names one. `mpremote connect auto` tries the ports in the same order, but skips one that another program holds, and these scripts do not: `just set-clock` fails on the held port, and `just logger` waits for it. `host/pyrightconfig.json` checks them against the CPython and the packages in `.venv`, and their tests use the standard library's `unittest`, so they need nothing beyond `just setup`. ruff lets them import `typing`, because CPython has it.
+`host/` holds the scripts that run on this computer instead of the Presto. `host/presto_port.py` holds `AUTO_PORT`, `BAUD_RATE`, the `Port` protocol, `PortNotFoundError`, `choose_port(requested, ports)`, and `list_ports()`, which every host script that opens the port uses. They pick the first USB serial device, unless `--port` names one. `mpremote connect auto` tries the ports in the same order, but skips one that another program holds, and these scripts do not: `just set-clock` and `just screenshot` fail on the held port, and `just logger` waits for it. `host/pyrightconfig.json` checks them against the CPython and the packages in `.venv`, and their tests use the standard library's `unittest`, so they need nothing beyond `just setup`. ruff lets them import `typing`, because CPython has it.
 
 ## Type checking and editor setup
 

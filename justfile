@@ -125,6 +125,25 @@ set-clock:
     fi
     exit "$reset_status"
 
+# Stopping Miasma for the screenshot means the reset counts one more boot.
+# Save a PNG of the Presto's display in screenshots/, or at `output`, then reset it. Writes nothing to the Presto.
+screenshot output="":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    # Taking the screenshot stops Miasma, so reset even when it failed, then report the first failure.
+    arguments=(--port "{{ presto_port }}")
+    if [ -n "{{ output }}" ]; then
+        arguments+=(--output "{{ output }}")
+    fi
+    capture_status=0
+    uv run --frozen python host/screenshot.py "${arguments[@]}" || capture_status=$?
+    reset_status=0
+    {{ mpremote }} reset || reset_status=$?
+    if [ "$capture_status" -ne 0 ]; then
+        exit "$capture_status"
+    fi
+    exit "$reset_status"
+
 # Copy the Presto's whole filesystem, secrets.py included, into backups/, compress, and encrypt
 backup:
     #!/usr/bin/env bash
