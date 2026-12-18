@@ -10,5 +10,8 @@ src/secrets.py to flash if it exists, and never copies this template.
 WIFI_SSID = ""
 WIFI_PASSWORD = ""
 
+MQTT_USERNAME = ""
+MQTT_PASSWORD = ""
+
 # Hours to add to UTC for local time, for example 0 for GMT or 1 for BST.
 UTC_OFFSET = 0
