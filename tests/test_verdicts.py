@@ -5,18 +5,23 @@ import fake_clock
 from miasma.conditions import Conditions
 from miasma.history import MINUTE_S, History
 from miasma.local_time import epoch_from_civil
+from miasma.remote_config import BOUNDARY_LEVELS, VerdictLimits, parse_config
 from miasma.sensors import as7343, bme690, pmsa003i, scd41
 from miasma.verdicts import (
     ADVICE,
     CO2_LIMITS_PPM,
     CO2_MARGIN_PPM,
     CO2_PERSIST_MINUTES,
+    DEFAULT_BANDS,
     GAS_SETTLE_MS,
+    LEVELS,
     LIGHT_FLOOR_MW_PER_M2,
     LIGHT_LEVEL_CAP,
     PARTICLES_CONFIRM_MINUTES,
     PARTICLES_LIMITS_UG_PER_M3,
+    Bands,
     VerdictMemory,
+    bands_from_config,
     card_view,
     level_for,
     light_card,
@@ -74,8 +79,8 @@ class Room:
         self.series("particles", [ug_per_m3] * minutes)
         self.conditions.note_pmsa003i(particles(ug_per_m3), 0)
 
-    def verdicts(self, clock_set: bool = True) -> dict:
-        verdicts = reading_verdicts(self.conditions, self.history, self.now_s, clock_set, self.memory)
+    def verdicts(self, clock_set: bool = True, bands: Bands = DEFAULT_BANDS) -> dict:
+        verdicts = reading_verdicts(self.conditions, self.history, self.now_s, clock_set, self.memory, bands)
         return {verdict.quantity: verdict for verdict in verdicts}
 
 
@@ -290,3 +295,175 @@ def test_the_light_well_has_no_temperature_until_there_is_a_matrix():
     dark = Conditions()
     dark.note_as7343(light_reading(0.1, total=10.0))
     assert light_well(dark).message == "Too dark to read"
+
+
+# Boundaries that differ from the defaults, so that a verdict that used the wrong limits would read another level.
+STRICT_CO2_PPM = (700, 900, 1200, 1800)
+STRICT_PM2_5_UG_PER_M3 = (10, 20, 40, 60)
+
+
+def strict_bands() -> Bands:
+    return bands_from_config(VerdictLimits(co2_ppm=STRICT_CO2_PPM, pm2_5_ug_per_m3=STRICT_PM2_5_UG_PER_M3))
+
+
+STRICT_CO2_PPM_LIMITS = strict_bands().co2
+STRICT_PM2_5_UG_PER_M3_LIMITS = strict_bands().particles
+
+
+def test_the_config_files_levels_are_the_first_four_of_the_verdict_levels():
+    assert LEVELS[:4] == BOUNDARY_LEVELS
+
+
+def test_the_default_bands_are_the_sourced_limits_and_nothing_else():
+    assert DEFAULT_BANDS.co2 == CO2_LIMITS_PPM
+    assert DEFAULT_BANDS.particles == PARTICLES_LIMITS_UG_PER_M3
+    assert DEFAULT_BANDS.gas_kohm is None
+    assert DEFAULT_BANDS.light_kelvin is None
+    assert Bands() == DEFAULT_BANDS
+
+
+def test_a_config_without_limits_gives_the_default_bands():
+    assert bands_from_config(None) == DEFAULT_BANDS
+    assert bands_from_config(VerdictLimits()) == DEFAULT_BANDS
+
+
+def test_bands_from_config_pairs_each_boundary_with_its_level_and_keeps_a_default_where_the_file_is_silent():
+    bands = bands_from_config(VerdictLimits(co2_ppm=STRICT_CO2_PPM))
+    assert bands.co2 == (("fresh", 700), ("fair", 900), ("stale", 1200), ("poor", 1800))
+    assert bands.particles == PARTICLES_LIMITS_UG_PER_M3
+    bands = bands_from_config(VerdictLimits(pm2_5_ug_per_m3=STRICT_PM2_5_UG_PER_M3))
+    assert bands.co2 == CO2_LIMITS_PPM
+    assert bands.particles == (("fresh", 10), ("fair", 20), ("stale", 40), ("poor", 60))
+
+
+def test_the_light_boundaries_are_kept_for_later_and_judge_nothing():
+    bands = bands_from_config(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
+    assert bands.light_kelvin == (("fresh", 2700), ("fair", 3500), ("stale", 4500), ("poor", 5500))
+    assert bands.co2 == CO2_LIMITS_PPM and bands.particles == PARTICLES_LIMITS_UG_PER_M3
+    assert bands != DEFAULT_BANDS
+
+
+def test_bands_compare_by_value():
+    assert strict_bands() == strict_bands()
+    # MicroPython does not derive != from ==, so Bands defines both.
+    assert (strict_bands() != strict_bands()) is False
+    assert strict_bands() != DEFAULT_BANDS and strict_bands() != DEFAULT_BANDS
+    assert (strict_bands() == DEFAULT_BANDS) is False
+    assert bands_from_config(VerdictLimits(co2_ppm=(1, 2, 3, 4))) != bands_from_config(
+        VerdictLimits(co2_ppm=(1, 2, 3, 5))
+    )
+    assert DEFAULT_BANDS != "not bands"
+
+
+def test_co2_takes_its_levels_from_the_bands():
+    room = Room()
+    room.co2(950, minutes=5)
+    assert room.verdicts()["co2"].level == "fair"
+    assert room.verdicts(bands=strict_bands())["co2"].level == "stale"
+    verdict = room.verdicts(bands=strict_bands())["co2"]
+    assert verdict.advice == ADVICE["co2"]["stale"]
+    assert verdict.reading == "950 ppm"
+
+
+def test_the_co2_confirming_window_uses_the_bands_too():
+    room = Room()
+    room.co2(1300, minutes=CO2_PERSIST_MINUTES)
+    assert room.verdicts()["co2"].level == "stale"
+    memory_room = Room()
+    memory_room.co2(1300, minutes=CO2_PERSIST_MINUTES)
+    assert memory_room.verdicts(bands=strict_bands())["co2"].level == "poor"
+    unconfirmed = Room()
+    unconfirmed.co2(1300, minutes=CO2_PERSIST_MINUTES - 1)
+    assert unconfirmed.verdicts(bands=strict_bands())["co2"].level == "stale"
+
+
+def test_the_co2_margin_is_taken_inside_the_bands_limit():
+    room = Room()
+    room.co2(1000, minutes=5)
+    assert room.verdicts(bands=strict_bands())["co2"].level == "stale"
+    room.later(5)
+    room.co2(limit(STRICT_CO2_PPM_LIMITS, "fair") - CO2_MARGIN_PPM + 10, minutes=5)
+    assert room.verdicts(bands=strict_bands())["co2"].level == "stale"
+    room.later(5)
+    room.co2(limit(STRICT_CO2_PPM_LIMITS, "fair") - CO2_MARGIN_PPM, minutes=5)
+    assert room.verdicts(bands=strict_bands())["co2"].level == "fair"
+
+
+def test_particles_take_their_levels_from_the_bands():
+    room = Room()
+    room.pm2_5(30, minutes=15)
+    assert room.verdicts()["particles"].level == "fair"
+    verdict = room.verdicts(bands=strict_bands())["particles"]
+    assert verdict.level == "stale"
+    assert verdict.advice == ADVICE["particles"]["stale"]
+
+
+def test_the_particles_confirming_hour_uses_the_bands_too():
+    room = Room()
+    room.pm2_5(50, minutes=PARTICLES_CONFIRM_MINUTES)
+    assert room.verdicts()["particles"].level == "stale"
+    confirmed = Room()
+    confirmed.pm2_5(50, minutes=PARTICLES_CONFIRM_MINUTES)
+    assert confirmed.verdicts(bands=strict_bands())["particles"].level == "poor"
+    quarter = Room()
+    quarter.series("particles", [5] * (PARTICLES_CONFIRM_MINUTES - 15) + [50] * 15)
+    quarter.conditions.note_pmsa003i(particles(50), 0)
+    assert quarter.verdicts(bands=strict_bands())["particles"].level == "stale"
+
+
+def test_the_particles_margin_is_a_tenth_of_the_bands_limit():
+    room = Room()
+    room.pm2_5(30, minutes=15)
+    assert room.verdicts(bands=strict_bands())["particles"].level == "stale"
+    fair_limit = limit(STRICT_PM2_5_UG_PER_M3_LIMITS, "fair")
+    room.later(15)
+    room.pm2_5(round(fair_limit * 0.9) + 1, minutes=15)
+    assert room.verdicts(bands=strict_bands())["particles"].level == "stale"
+    room.later(15)
+    room.pm2_5(round(fair_limit * 0.9), minutes=15)
+    assert room.verdicts(bands=strict_bands())["particles"].level == "fair"
+
+
+def test_bands_for_one_reading_leave_the_other_alone():
+    room = Room()
+    room.co2(950, minutes=5)
+    room.pm2_5(30, minutes=15)
+    only_co2 = bands_from_config(VerdictLimits(co2_ppm=STRICT_CO2_PPM))
+    verdicts = room.verdicts(bands=only_co2)
+    assert verdicts["co2"].level == "stale"
+    assert verdicts["particles"].level == "fair"
+
+
+def test_the_light_boundaries_do_not_change_the_blue_light_verdict():
+    plain = Room(EVENING_S)
+    plain.conditions.note_as7343(light_reading(0.30))
+    with_kelvin = Room(EVENING_S)
+    with_kelvin.conditions.note_as7343(light_reading(0.30))
+    bands = bands_from_config(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
+    assert with_kelvin.verdicts(bands=bands)["light"] == plain.verdicts()["light"]
+
+
+def test_a_boundary_too_large_for_a_float_judges_without_raising():
+    bands = bands_from_config(VerdictLimits(co2_ppm=(1, 2, 3, 10**400), pm2_5_ug_per_m3=(1, 2, 3, 10**400)))
+    # The history ignores a reading older than its newest minute, so each reading gets a room of its own.
+    co2_room = Room()
+    co2_room.co2(5000, minutes=CO2_PERSIST_MINUTES)
+    assert co2_room.verdicts(bands=bands)["co2"].level == "poor"
+    co2_room.later(CO2_PERSIST_MINUTES)
+    co2_room.co2(0, minutes=5)
+    assert co2_room.verdicts(bands=bands)["co2"].level in LEVELS
+    particles_room = Room()
+    particles_room.pm2_5(500, minutes=PARTICLES_CONFIRM_MINUTES)
+    assert particles_room.verdicts(bands=bands)["particles"].level == "poor"
+    particles_room.later(PARTICLES_CONFIRM_MINUTES)
+    particles_room.pm2_5(0, minutes=15)
+    assert particles_room.verdicts(bands=bands)["particles"].level in LEVELS
+
+
+def test_the_example_config_file_shows_the_default_limits_and_so_changes_nothing():
+    # The tests run from the repository root, as `just test` does.
+    with open("remote/config.example.json") as example_file:
+        config = parse_config(example_file.read())
+    assert config.verdict_limits.co2_ppm is not None and config.verdict_limits.pm2_5_ug_per_m3 is not None
+    assert config.verdict_limits.gas_kohm is None and config.verdict_limits.light_kelvin is None
+    assert bands_from_config(config.verdict_limits) == DEFAULT_BANDS

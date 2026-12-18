@@ -29,6 +29,13 @@ The other settings are optional, and each default is what Miasma did before the 
 `mqtt.logs.enabled`, false, stops the copy of the console that goes to the logs topic. `mqtt.telemetry.interval_s`
 sets the seconds between telemetry messages, from MIN_TELEMETRY_INTERVAL_S to MAX_TELEMETRY_INTERVAL_S, and without it
 the telemetry keeps its own default. A malformed optional key fails the whole file like any other bad setting.
+
+`verdicts`, beside `mqtt`, sets the boundaries between the five levels of the readings that Home's verdict card judges.
+Each reading in it, `co2_ppm`, `pm2_5_ug_per_m3` and `light_kelvin`, is optional, and holds all four of `fresh`, `fair`,
+`stale` and `poor`, the highest value of each level, which must rise strictly from `fresh` to `poor`. A reading that the
+file leaves out keeps the limits that `miasma.verdicts` holds in code. `RemoteConfig.verdict_limits` keeps what the file
+says, and `miasma.verdicts.bands_from_config()` turns it into what the judging uses. `light_kelvin` is read and kept but
+nothing uses it yet, because Miasma does not measure colour temperature.
 """
 
 import json
@@ -55,6 +62,11 @@ MAX_CONFIG_BYTES = const(16_384)
 # Presto, so the floor keeps twice that. The ceiling is an hour, which rejects a value typed in milliseconds.
 MIN_TELEMETRY_INTERVAL_S = const(10)
 MAX_TELEMETRY_INTERVAL_S = const(3_600)
+
+# The levels whose boundaries `verdicts` gives, in order. A reading above its last boundary is foul. Keep them the same
+# as the first four of `miasma.verdicts.LEVELS`, which this module must not import, and which a test checks.
+BOUNDARY_LEVELS = ("fresh", "fair", "stale", "poor")
+INFINITY = float("inf")
 
 # Characters that a topic Miasma publishes to must not hold: MQTT's wildcards, and the NUL that ends a C string.
 TOPIC_FORBIDDEN = ("+", "#", "\x00")
@@ -108,24 +120,61 @@ class MqttSettings:
         return not self == other
 
 
+class VerdictLimits:
+    """The boundaries between the five levels that the config file's `verdicts` gives, for each reading. A reading is
+    None when the file does not give it, and then `miasma.verdicts` keeps its own limits for it. Otherwise it is four
+    numbers, in the order fresh, fair, stale, poor, each the highest value of its level, rising. Every number is in the
+    unit that the key names, which is the unit the screen shows. `gas_kohm` is None until the gas resistance's bands
+    can be read."""
+
+    def __init__(
+        self,
+        co2_ppm: "tuple | None" = None,
+        pm2_5_ug_per_m3: "tuple | None" = None,
+        gas_kohm: "tuple | None" = None,
+        light_kelvin: "tuple | None" = None,
+    ):
+        self.co2_ppm = co2_ppm
+        self.pm2_5_ug_per_m3 = pm2_5_ug_per_m3
+        self.gas_kohm = gas_kohm
+        self.light_kelvin = light_kelvin
+
+    def _fields(self) -> tuple:
+        return (self.co2_ppm, self.pm2_5_ug_per_m3, self.gas_kohm, self.light_kelvin)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, VerdictLimits) and self._fields() == other._fields()
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+
 class RemoteConfig:
     """Every setting in the config file that Miasma uses. `mqtt` says where the broker is and what to publish to.
 
     The other settings are optional, and each default is what Miasma did before the file had the key. `relay_logs` is
     False when `mqtt.logs.enabled` is false, which stops the console's lines going to the logs topic.
     `telemetry_interval_s` is None, which leaves the telemetry on its own default, until `mqtt.telemetry.interval_s`
-    names the seconds between messages. They sit here and not in `MqttSettings` because a change to one must not end
-    the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every setting, because
-    `ConfigPoller.check_steps()` drops a config that equals the one in use, so a setting left out would never apply
-    when it alone changed."""
+    names the seconds between messages. `verdict_limits` is a `VerdictLimits` whose every reading is None, which leaves
+    the verdicts on their limits in code, until `verdicts` gives some. They sit here and not in `MqttSettings` because
+    a change to one must not end the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every
+    setting, because `ConfigPoller.check_steps()` drops a config that equals the one in use, so a setting left out
+    would never apply when it alone changed."""
 
-    def __init__(self, mqtt: MqttSettings, relay_logs: bool = True, telemetry_interval_s: "int | None" = None):
+    def __init__(
+        self,
+        mqtt: MqttSettings,
+        relay_logs: bool = True,
+        telemetry_interval_s: "int | None" = None,
+        verdict_limits: "VerdictLimits | None" = None,
+    ):
         self.mqtt = mqtt
         self.relay_logs = relay_logs
         self.telemetry_interval_s = telemetry_interval_s
+        self.verdict_limits = VerdictLimits() if verdict_limits is None else verdict_limits
 
     def _fields(self) -> tuple:
-        return (self.mqtt, self.relay_logs, self.telemetry_interval_s)
+        return (self.mqtt, self.relay_logs, self.telemetry_interval_s, self.verdict_limits)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, RemoteConfig) and self._fields() == other._fields()
@@ -164,6 +213,9 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
     if "telemetry" in mqtt:
         telemetry = _child_object(mqtt, "telemetry", "mqtt.telemetry")
         telemetry_interval_s = _telemetry_interval(telemetry, "mqtt.telemetry.interval_s")
+    verdict_limits = VerdictLimits()
+    if "verdicts" in document:
+        verdict_limits = _verdict_limits(_child_object(document, "verdicts", "verdicts"))
     topic = _child_object(mqtt, "topic", "mqtt.topic")
     subtopics = _child_object(topic, "subtopics", "mqtt.topic.subtopics")
     outbound = _child_object(subtopics, "out", "mqtt.topic.subtopics.out")
@@ -193,6 +245,7 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
         ),
         relay_logs=relay_logs,
         telemetry_interval_s=telemetry_interval_s,
+        verdict_limits=verdict_limits,
     )
 
 
@@ -237,6 +290,40 @@ def _telemetry_interval(telemetry: dict, path: str) -> int:
             f"{path} must be a whole number from {MIN_TELEMETRY_INTERVAL_S} to {MAX_TELEMETRY_INTERVAL_S}"
         )
     return seconds
+
+
+def _verdict_limits(verdicts: dict) -> VerdictLimits:
+    """The `verdicts` object: each reading in it is optional, and one that is there must hold every boundary. The
+    reading's key must hold an object when it is there, as the firmware's `json` drops a key left without a value."""
+    return VerdictLimits(
+        co2_ppm=_boundaries(verdicts, "co2_ppm", "verdicts.co2_ppm"),
+        pm2_5_ug_per_m3=_boundaries(verdicts, "pm2_5_ug_per_m3", "verdicts.pm2_5_ug_per_m3"),
+        light_kelvin=_boundaries(verdicts, "light_kelvin", "verdicts.light_kelvin"),
+    )
+
+
+def _boundaries(verdicts: dict, key: str, path: str) -> "tuple | None":
+    """One reading's four boundaries in level order, or None when the file leaves the reading out. Each is a number
+    above 0 that is not infinite. JSON's true and false arrive as bool, which Python counts as int, so neither passes,
+    and a number too large for a float, which arrives as inf, does not either. The boundaries must rise strictly from
+    fresh to poor."""
+    if key not in verdicts:
+        return None
+    section = _child_object(verdicts, key, path)
+    boundaries = tuple(_boundary(section, level, path) for level in BOUNDARY_LEVELS)
+    for index in range(len(boundaries) - 1):
+        if not boundaries[index] < boundaries[index + 1]:
+            raise ConfigError(f"{path} must rise from {BOUNDARY_LEVELS[0]} to {BOUNDARY_LEVELS[-1]}")
+    return boundaries
+
+
+def _boundary(section: dict, level: str, path: str) -> "int | float":
+    if level not in section:
+        raise ConfigError(f"{path}.{level} is missing")
+    value = section[level]
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < INFINITY:
+        raise ConfigError(f"{path}.{level} must be a number above 0")
+    return value
 
 
 def _string(parent: dict, key: str, path: str) -> str:

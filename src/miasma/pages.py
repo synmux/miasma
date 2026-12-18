@@ -154,7 +154,9 @@ def page_regions(page: int, navigator: "Navigator", monitor: "Monitor") -> "list
     if page == HOME:
         header = home_header(monitor.clock_set, now_s)
         regions = [Region(HEADER, HEADER_RECT, PageHeaderView(header.title, header.aside, None, HOME))]
-        verdicts = reading_verdicts(conditions, history, now_s, monitor.clock_set, monitor.verdict_memory)
+        verdicts = reading_verdicts(
+            conditions, history, now_s, monitor.clock_set, monitor.verdict_memory, monitor.bands
+        )
         regions.append(Region(CARD_KIND, CARD, card_view(verdicts), targets=((OPENS_PAGE, VERDICTS),)))
         notice = home_notice(conditions, now_s)
         for quantity, column, row in HOME_TILES:
@@ -170,7 +172,9 @@ def page_regions(page: int, navigator: "Navigator", monitor: "Monitor") -> "list
         return regions
     if page == VERDICTS:
         regions = [Region(HEADER, HEADER_RECT, PageHeaderView("Verdicts", "worst decides", None, VERDICTS))]
-        verdicts = reading_verdicts(conditions, history, now_s, monitor.clock_set, monitor.verdict_memory)
+        verdicts = reading_verdicts(
+            conditions, history, now_s, monitor.clock_set, monitor.verdict_memory, monitor.bands
+        )
         regions.append(Region(CARD_KIND, CARD, card_view(verdicts)))
         for index, verdict in enumerate(verdicts):
             quantity = VERDICT_QUANTITIES[index]

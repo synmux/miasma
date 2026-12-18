@@ -6,6 +6,9 @@ the clock, `clock_restored()` switches the history to UTC seconds, empties it, a
 restart, so the charts and the pressure trend survive a power cut. From then on `tick()` saves the history to the
 microSD card each time a quarter hour closes, through a `HistoryStore`, which the application enables only once the card
 has mounted. It never writes to the flash, which would hang the Presto while the display runs.
+
+`bands` holds the boundaries between the verdicts' five levels, which the pages judge with. They are the sourced limits
+in `miasma.verdicts` until the config file gives its own, and `apply_verdict_limits()` takes them from each new config.
 """
 
 import time
@@ -13,19 +16,39 @@ import time
 from miasma.conditions import Conditions
 from miasma.console import log
 from miasma.history import History, HistoryStore
-from miasma.verdicts import VerdictMemory
+from miasma.verdicts import CO2_LIMITS_PPM, DEFAULT_BANDS, PARTICLES_LIMITS_UG_PER_M3, VerdictMemory, bands_from_config
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
 
     from miasma.card_log import CardLog
+    from miasma.remote_config import VerdictLimits
+
+
+def _number_text(value: float) -> str:
+    """A boundary as the config file would write it: `1000` and not `1000.0`, and `7.5` as it is."""
+    return str(int(value)) if value == int(value) else str(value)
+
+
+def _limits_text(limits: "tuple[tuple[str, float], ...]") -> str:
+    return ", ".join(_number_text(upper) for _level, upper in limits)
+
+
+def _limits_line(
+    label: str, limits: "tuple[tuple[str, float], ...]", default: "tuple[tuple[str, float], ...]", unit: str
+):
+    """The log line for a reading whose limits have changed to `limits`, which are the `default` when the file no
+    longer gives its own."""
+    if limits == default:
+        return f"config: {label} limits back to the default, {_limits_text(limits)} {unit}"
+    return f"config: {label} limits {_limits_text(limits)} {unit}, as the config file asks"
 
 
 class Monitor:
     """The conditions and their history. `wall_clock()` returns UTC seconds once the clock is set, and defaults to
-    `time.time()`. `report` gets the history's loads, saves and failures. `card_log`, when given, learns when the clock
-    is set, and `tick()` flushes it to the microSD card when it is due."""
+    `time.time()`. `report` gets the history's loads, saves and failures, and what a config file's verdict limits change.
+    `card_log`, when given, learns when the clock is set, and `tick()` flushes it to the microSD card when it is due."""
 
     def __init__(
         self,
@@ -41,6 +64,7 @@ class Monitor:
         self.history = History()
         self.conditions = Conditions(record=self._record)
         self.verdict_memory = VerdictMemory()
+        self.bands = DEFAULT_BANDS
         self.clock_set = False
         self._uptime_s = 0
         self._uptime_counted_ms = time.ticks_ms()
@@ -91,6 +115,36 @@ class Monitor:
             return False
         self.report(f"history: saved {self.store.path} in {time.ticks_diff(time.ticks_ms(), started_ms)} ms")
         return True
+
+    def apply_verdict_limits(self, verdict_limits: "VerdictLimits | None"):
+        """Judge with the boundaries that the config file's `verdicts` gives, and with the sourced limits for any
+        reading that it leaves out. A reading whose boundaries change forgets its last level, so that the new
+        boundaries decide at once, and one line says what changed. It never raises: the network service calls it
+        outside the operation's error handler, where a fault would count as a network fault and the poller, which
+        already holds this config, would never offer it again. A failure leaves the old bands and logs why."""
+        try:
+            wanted = bands_from_config(verdict_limits)
+            before = self.bands
+            lines = []
+            if wanted.co2 != before.co2:
+                self.verdict_memory.forget("co2")
+                lines.append(_limits_line("CO2", wanted.co2, CO2_LIMITS_PPM, "ppm"))
+            if wanted.particles != before.particles:
+                self.verdict_memory.forget("particles")
+                lines.append(_limits_line("PM2.5", wanted.particles, PARTICLES_LIMITS_UG_PER_M3, "ug/m3"))
+            if wanted.light_kelvin != before.light_kelvin:
+                if wanted.light_kelvin is None:
+                    lines.append("config: light limits removed")
+                else:
+                    lines.append(
+                        f"config: light limits {_limits_text(wanted.light_kelvin)} K kept; they wait for colour "
+                        "temperature, which Miasma does not measure yet"
+                    )
+            self.bands = wanted
+            for line in lines:
+                self.report(line)
+        except Exception as error:  # noqa: BLE001 - nothing may escape into the network service's tick
+            self.report(f"config: could not apply the verdict limits: {type(error).__name__}: {error}")
 
     def _record(self, quantity: str, value: float):
         self.history.add(quantity, value, self.now_s())

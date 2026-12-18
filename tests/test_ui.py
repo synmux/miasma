@@ -16,6 +16,8 @@ from miasma.local_time import epoch_from_civil
 from miasma.log_tail import LogTail
 from miasma.monitor import Monitor
 from miasma.navigation import HISTORY, HOME, IDLE_RETURN_MS, LIGHT, PAGES, VERDICTS
+from miasma.pages import VERDICT_TILE, page_regions
+from miasma.remote_config import VerdictLimits
 from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
 from miasma.theme import LATTE, MOCHA
 from miasma.touch_gestures import CONTACT_SETTLE_MS
@@ -138,6 +140,42 @@ def test_every_page_draws_with_every_sensor_in_both_themes():
             screen.monitor.history.add("pressure", 1010 + minutes_ago / 50, CLOCK_EPOCH_S - minutes_ago * 60)
             screen.monitor.history.add("gas", 40 + minutes_ago / 10, CLOCK_EPOCH_S - minutes_ago * 60)
         draw_every_page(screen)
+
+
+def co2_level_on_the_verdicts_page(screen: Screen) -> "str | None":
+    for region in page_regions(VERDICTS, screen.ui.navigator, screen.monitor):
+        if region.kind == VERDICT_TILE and region.view.quantity == "co2":  # pyright: ignore[reportAttributeAccessIssue] - a ReadingVerdict
+            return region.view.level  # pyright: ignore[reportAttributeAccessIssue] - a ReadingVerdict
+    raise AssertionError("the Verdicts page has no CO2 tile")
+
+
+def home_card_level(screen: Screen) -> "str | None":
+    card = page_regions(HOME, screen.ui.navigator, screen.monitor)[1]
+    return card.view.level  # pyright: ignore[reportAttributeAccessIssue] - a CardView
+
+
+def test_home_judges_with_the_bands_the_config_file_gave_the_monitor():
+    screen = Screen()
+    screen.monitor.conditions.note_scd41(scd41.Scd41Reading(1240, 22.0, 40.0))
+    assert home_card_level(screen) == "stale"
+    screen.monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(1300, 1400, 1500, 1600)))
+    assert home_card_level(screen) == "fresh"
+    screen.monitor.apply_verdict_limits(VerdictLimits())
+    assert home_card_level(screen) == "stale"
+
+
+def test_the_pages_judge_with_the_bands_the_config_file_gave_the_monitor():
+    screen = Screen()
+    feed_everything(screen.monitor.conditions)
+    assert co2_level_on_the_verdicts_page(screen) == "stale"
+    screen.monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(1300, 1400, 1500, 1600)))
+    assert co2_level_on_the_verdicts_page(screen) == "fresh"
+    draw_every_page(screen)
+    screen.monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(1000, 1250, 1500, 2000)))
+    assert co2_level_on_the_verdicts_page(screen) == "fair"
+    draw_every_page(screen)
+    screen.monitor.apply_verdict_limits(VerdictLimits())
+    assert co2_level_on_the_verdicts_page(screen) == "stale"
 
 
 def test_settling_particles_dark_and_saturated_light_and_a_notice_all_draw():

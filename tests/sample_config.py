@@ -141,3 +141,60 @@ WITH_TELEMETRY_EVERY_MINUTE = """{
   }
 }
 """
+
+# A file that is not one syn published: the file of 2026-12-18 with the optional key `verdicts`, which sets the
+# boundaries between the five levels of CO2, PM2.5 and the light, as the tests for it need. The CO2 and PM2.5 numbers
+# differ from Miasma's own defaults, and the light's, in kelvin, wait for Miasma to measure colour temperature.
+# `remote/config.example.json` shows the CO2 and PM2.5 keys at their defaults.
+WITH_VERDICT_LIMITS = """{
+  "mqtt": {
+    "auth": {
+      "enabled": true
+    },
+    "ca": "https://assets.emqx.com/data/emqxsl-ca.crt",
+    "host": "i38ea2a1.aka.eu-central-1.emqxsl.com",
+    "ports": {
+      "tcp": {
+        "plaintext": null,
+        "tls": 8883
+      },
+      "ws": {
+        "plaintext": null,
+        "tls": 8084
+      }
+    },
+    "topic": {
+      "subtopics": {
+        "in": {
+          "commands": "commands"
+        },
+        "out": {
+          "logs": "logs",
+          "telemetry": "telemetry"
+        }
+      },
+      "toplevel": "syn.horse/miasma"
+    }
+  },
+  "verdicts": {
+    "co2_ppm": {
+      "fair": 900,
+      "fresh": 700,
+      "poor": 1800,
+      "stale": 1200
+    },
+    "light_kelvin": {
+      "fair": 3500,
+      "fresh": 2700,
+      "poor": 5500,
+      "stale": 4500
+    },
+    "pm2_5_ug_per_m3": {
+      "fair": 20,
+      "fresh": 10,
+      "poor": 60,
+      "stale": 40
+    }
+  }
+}
+"""

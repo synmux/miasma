@@ -6,7 +6,13 @@ from assertions import expect_error
 from fake_clock import advance
 from fake_http_server import FakeHttpServer
 from fake_http_server import response as fake_response
-from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_LOGS_OFF, WITH_TELEMETRY_EVERY_MINUTE
+from sample_config import (
+    PUBLISHED,
+    PUBLISHED_WITH_AUTH,
+    WITH_LOGS_OFF,
+    WITH_TELEMETRY_EVERY_MINUTE,
+    WITH_VERDICT_LIMITS,
+)
 
 from miasma.connection import NetworkError, run_steps
 from miasma.http_client import HttpError
@@ -22,6 +28,7 @@ from miasma.remote_config import (
     ConfigPoller,
     MqttSettings,
     RemoteConfig,
+    VerdictLimits,
     parse_config,
 )
 
@@ -278,6 +285,179 @@ def test_configs_that_differ_only_in_the_telemetry_interval_are_not_equal():
     assert parse_config(WITH_TELEMETRY_EVERY_MINUTE) != parse_config(PUBLISHED_WITH_AUTH)
 
 
+def test_without_a_verdicts_stanza_every_limit_is_left_to_the_defaults():
+    for text in (PUBLISHED, PUBLISHED_WITH_AUTH, WITH_LOGS_OFF, WITH_TELEMETRY_EVERY_MINUTE):
+        limits = parse_config(text).verdict_limits
+        assert limits == VerdictLimits()
+        assert (limits.co2_ppm, limits.pm2_5_ug_per_m3, limits.gas_kohm, limits.light_kelvin) == (None,) * 4
+    assert RemoteConfig(parse_config(PUBLISHED).mqtt).verdict_limits == VerdictLimits()
+
+
+def test_verdicts_gives_the_boundaries_between_the_levels_in_level_order():
+    config = parse_config(WITH_VERDICT_LIMITS)
+    assert config.verdict_limits.co2_ppm == (700, 900, 1200, 1800)
+    assert config.verdict_limits.pm2_5_ug_per_m3 == (10, 20, 40, 60)
+    assert config.verdict_limits.light_kelvin == (2700, 3500, 4500, 5500)
+    assert config.verdict_limits.gas_kohm is None
+    assert config.relay_logs is True and config.telemetry_interval_s is None
+    assert config.mqtt.auth_required is True
+
+
+def test_each_reading_may_be_left_out_alone():
+    for key, attribute in (
+        ("co2_ppm", "co2_ppm"),
+        ("pm2_5_ug_per_m3", "pm2_5_ug_per_m3"),
+        ("light_kelvin", "light_kelvin"),
+    ):
+        document = json.loads(WITH_VERDICT_LIMITS)
+        del document["verdicts"][key]
+        limits = parse_config(config_text(document)).verdict_limits
+        assert getattr(limits, attribute) is None, key
+        assert len([name for name in ("co2_ppm", "pm2_5_ug_per_m3", "light_kelvin") if getattr(limits, name)]) == 2
+    document = json.loads(WITH_VERDICT_LIMITS)
+    document["verdicts"] = {"co2_ppm": document["verdicts"]["co2_ppm"]}
+    limits = parse_config(config_text(document)).verdict_limits
+    assert limits.co2_ppm == (700, 900, 1200, 1800)
+    assert limits.pm2_5_ug_per_m3 is None and limits.light_kelvin is None
+    document["verdicts"] = {}
+    assert parse_config(config_text(document)).verdict_limits == VerdictLimits()
+
+
+def test_boundaries_may_have_a_fraction_and_unknown_keys_are_ignored():
+    document = published()
+    document["verdicts"] = {
+        "co2_ppm": {"fresh": 799.5, "fair": 1000, "stale": 1500.25, "poor": 2000, "future": "ignored"},
+        "future": {"anything": [1, 2, 3]},
+    }
+    limits = parse_config(config_text(document)).verdict_limits
+    assert limits.co2_ppm == (799.5, 1000, 1500.25, 2000)
+
+
+def test_the_boundaries_are_read_whatever_order_the_file_lists_the_levels_in():
+    document = published()
+    document["verdicts"] = {"co2_ppm": {"poor": 4, "stale": 3, "fair": 2, "fresh": 1}}
+    assert parse_config(config_text(document)).verdict_limits.co2_ppm == (1, 2, 3, 4)
+
+
+def check_verdicts_rejected(change, expected_words: str):
+    document = json.loads(WITH_VERDICT_LIMITS)
+    change(document["verdicts"])
+    error = expect_error(ConfigError, lambda: parse_config(config_text(document)))
+    assert expected_words in str(error), (expected_words, str(error))
+
+
+def test_every_verdicts_setting_is_checked_and_a_bad_one_is_named_by_its_path():
+    for bad_stanza in (True, False, None, 7, "co2_ppm", [1, 2, 3, 4]):
+        document = published()
+        document["verdicts"] = bad_stanza
+        error = expect_error(ConfigError, lambda document=document: parse_config(config_text(document)))
+        assert "verdicts must be a JSON object" in str(error), str(error)
+    for key in ("co2_ppm", "pm2_5_ug_per_m3", "light_kelvin"):
+        path = "verdicts." + key
+        for bad_reading in (True, None, 7, "800", [800, 1000, 1500, 2000]):
+            check_verdicts_rejected(
+                lambda verdicts, key=key, bad_reading=bad_reading: verdicts.update({key: bad_reading}),
+                path + " must be a JSON object",
+            )
+        check_verdicts_rejected(lambda verdicts, key=key: verdicts.update({key: {}}), path + ".fresh is missing")
+        for level in ("fresh", "fair", "stale", "poor"):
+            check_verdicts_rejected(
+                lambda verdicts, key=key, level=level: verdicts[key].pop(level), f"{path}.{level} is missing"
+            )
+            for bad_boundary in (True, False, None, 0, -1, -0.5, "1000", [1000], {"ppm": 1000}):
+                check_verdicts_rejected(
+                    lambda verdicts, key=key, level=level, bad_boundary=bad_boundary: verdicts[key].update(
+                        {level: bad_boundary}
+                    ),
+                    f"{path}.{level} must be a number above 0",
+                )
+
+
+def test_a_boundary_of_the_wrong_name_leaves_the_right_one_missing():
+    check_verdicts_rejected(lambda verdicts: verdicts["co2_ppm"].update(foul=3000, poor=None), "verdicts.co2_ppm.poor")
+    document = json.loads(WITH_VERDICT_LIMITS)
+    document["verdicts"]["co2_ppm"]["Fair"] = document["verdicts"]["co2_ppm"].pop("fair")
+    error = expect_error(ConfigError, lambda: parse_config(config_text(document)))
+    assert "verdicts.co2_ppm.fair is missing" in str(error), str(error)
+
+
+def test_a_boundary_that_is_not_a_finite_number_is_rejected():
+    # json.dumps() writes infinity as `inf`, which is not JSON, so the text carries the literal that a file could.
+    text = config_text(json.loads(WITH_VERDICT_LIMITS))
+    assert '"poor": 1800' in text
+    for literal in ("1e999", "-1e999", "1E999"):
+        error = expect_error(
+            ConfigError, lambda literal=literal: parse_config(text.replace('"poor": 1800', f'"poor": {literal}', 1))
+        )
+        assert "verdicts.co2_ppm.poor must be a number above 0" in str(error), str(error)
+    for literal in ("NaN", "Infinity", "inf"):
+        expect_error(ConfigError, lambda literal=literal: parse_config(text.replace("1800", literal, 1)))
+
+
+def test_the_boundaries_of_a_rising_reading_must_rise_from_fresh_to_poor():
+    for key in ("co2_ppm", "pm2_5_ug_per_m3", "light_kelvin"):
+        for fresh, fair, stale, poor in (
+            (5, 5, 7, 9),
+            (5, 6, 6, 9),
+            (5, 6, 7, 7),
+            (9, 7, 6, 5),
+            (5, 7, 6, 9),
+            (1, 9, 7, 8),
+        ):
+            check_verdicts_rejected(
+                lambda verdicts, key=key, boundaries=(fresh, fair, stale, poor): verdicts.update(
+                    {key: dict(zip(("fresh", "fair", "stale", "poor"), boundaries))}
+                ),
+                f"verdicts.{key} must rise from fresh to poor",
+            )
+    document = published()
+    document["verdicts"] = {"co2_ppm": {"fresh": 1, "fair": 2, "stale": 3, "poor": 3.5}}
+    assert parse_config(config_text(document)).verdict_limits.co2_ppm == (1, 2, 3, 3.5)
+
+
+def test_a_boundary_so_large_that_it_overflows_a_float_still_leaves_the_file_parsing():
+    # MicroPython's integers have no limit, and a float converts to inf. Whatever a file holds, the pages must still
+    # draw, so reading_verdicts() is checked on it in tests/test_verdicts.py. Here the file parses or raises
+    # ConfigError, and nothing else.
+    document = published()
+    huge = "9" * 400
+    text = (
+        config_text(document)[:-1]
+        + ', "verdicts": {"co2_ppm": {"fresh": 1, "fair": 2, "stale": 3, "poor": '
+        + huge
+        + "}}}"
+    )
+    try:
+        config = parse_config(text)
+    except ConfigError:
+        return
+    assert config.verdict_limits.co2_ppm is not None
+
+
+def test_configs_that_differ_only_in_the_verdict_limits_are_not_equal():
+    default = parse_config(PUBLISHED)
+    stricter = RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(co2_ppm=(700, 900, 1200, 1800)))
+    assert default.mqtt == stricter.mqtt
+    assert default != stricter and stricter != default
+    assert (default == stricter) is False
+    assert stricter == RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(co2_ppm=(700, 900, 1200, 1800)))
+    assert stricter != RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(co2_ppm=(700, 900, 1200, 1801)))
+    assert stricter != RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(pm2_5_ug_per_m3=(700, 900, 1200, 1800)))
+    assert stricter != RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(light_kelvin=(700, 900, 1200, 1800)))
+    assert stricter != RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(gas_kohm=(1800, 1200, 900, 700)))
+    assert parse_config(WITH_VERDICT_LIMITS) != parse_config(PUBLISHED_WITH_AUTH)
+    assert parse_config(WITH_VERDICT_LIMITS) == parse_config(WITH_VERDICT_LIMITS)
+    assert (parse_config(WITH_VERDICT_LIMITS) != parse_config(WITH_VERDICT_LIMITS)) is False
+
+
+def test_verdict_limits_compare_by_value():
+    first = VerdictLimits(co2_ppm=(1, 2, 3, 4))
+    assert first == VerdictLimits(co2_ppm=(1, 2, 3, 4))
+    assert (first != VerdictLimits(co2_ppm=(1, 2, 3, 4))) is False
+    assert first != VerdictLimits() and VerdictLimits() != first
+    assert first != "not limits"
+
+
 def response(status: int = 200, etag: "str | None" = '"one"', body: "str | bytes" = PUBLISHED):
     return fake_response(status, etag, body)
 
@@ -366,6 +546,30 @@ def test_a_check_that_changes_only_the_telemetry_interval_returns_the_new_config
     assert config is not None and config.telemetry_interval_s == 120
     assert config.mqtt == first.mqtt and config.relay_logs is True
     assert poller.config is config
+
+
+def test_a_check_that_changes_only_the_verdict_limits_returns_the_new_config():
+    poller = ConfigPoller(report=quiet)
+    first = check(poller, FakeHttpServer(("GET", response())))
+    assert first is not None and first.verdict_limits == VerdictLimits()
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"two"', body=WITH_VERDICT_LIMITS))
+    )
+    config = check(poller, server)
+    assert config is not None and config.verdict_limits.co2_ppm == (700, 900, 1200, 1800)
+    assert poller.config is config
+    # The same limits under a new ETag change nothing, and a change to one boundary applies.
+    document = json.loads(WITH_VERDICT_LIMITS)
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"three"', body=b"")), ("GET", response(etag='"three"', body=config_text(document)))
+    )
+    assert check(poller, server) is None
+    document["verdicts"]["co2_ppm"]["poor"] = 1900
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"four"', body=b"")), ("GET", response(etag='"four"', body=config_text(document)))
+    )
+    changed = check(poller, server)
+    assert changed is not None and changed.verdict_limits.co2_ppm == (700, 900, 1200, 1900)
 
 
 def test_the_etag_kept_is_the_one_on_the_body_that_was_read():

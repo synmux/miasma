@@ -18,6 +18,10 @@ The rules, each from "Verdicts" in README.md, which gives the sources:
   until an hour of history confirms it.
 - A level worsens at once, and improves only once the value is a margin inside the better level's limit, so that a
   reading on a boundary cannot make the card flicker. VerdictMemory keeps each reading's last level for that.
+- The five-level boundaries of CO2 and PM2.5 are the limits above unless the config file's `verdicts` gives its own,
+  which `Bands` holds. syn chose on 2026-12-18 to make them configurable, so the file's numbers are syn's, and the
+  limits above, which rest on sources, are what a reading uses when the file says nothing. The margins, the averaging
+  and confirming windows, the floors and the light's cap stay in code.
 - The gas resistance has no level, because no source maps a raw resistance to one, and reads `settling` for
   GAS_SETTLE_MS after its first reading, while the heated plate settles.
 - The blue share counts only in `miasma.twilight`'s window, in the evening and at night, at 10 lux or more, against
@@ -38,6 +42,7 @@ if TYPE_CHECKING:
 
     from miasma.conditions import Conditions
     from miasma.history import History
+    from miasma.remote_config import VerdictLimits
 
 LEVELS = ("fresh", "fair", "stale", "poor", "foul")
 STALE_RANK = const(2)
@@ -74,6 +79,59 @@ ADVICE = {
 # The light card's own lines at fresh and fair, where the other cards say nothing.
 LIGHT_CARD_ADVICE = {"fresh": "Warm light, little blue", "fair": "Some blue in the light"}
 LABELS = {"co2": "CO2", "particles": "PM2.5", "gas": "Gas", "light": "Light"}
+
+
+class Bands:
+    """The boundaries between the five levels that judging uses. `co2` and `particles` are level-limit tuples, as
+    `level_for()` takes them, holding the highest value of each level, in ppm and ug/m3. `gas_kohm` is None, because
+    the gas resistance has no level, and `light_kelvin` is the config file's colour temperature boundaries, kept for
+    when Miasma measures colour temperature and judged by nothing yet, so it is None unless the file gives it."""
+
+    def __init__(
+        self,
+        co2: "tuple[tuple[str, float], ...]" = CO2_LIMITS_PPM,
+        particles: "tuple[tuple[str, float], ...]" = PARTICLES_LIMITS_UG_PER_M3,
+        gas_kohm: "tuple[tuple[str, float], ...] | None" = None,
+        light_kelvin: "tuple[tuple[str, float], ...] | None" = None,
+    ):
+        self.co2 = co2
+        self.particles = particles
+        self.gas_kohm = gas_kohm
+        self.light_kelvin = light_kelvin
+
+    def _fields(self) -> tuple:
+        return (self.co2, self.particles, self.gas_kohm, self.light_kelvin)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Bands) and self._fields() == other._fields()
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+
+# What judging uses when the config file gives no boundaries.
+DEFAULT_BANDS = Bands()
+
+
+def _limits(boundaries: tuple) -> "tuple[tuple[str, float], ...]":
+    """The level-limit tuple for `boundaries`, four numbers in level order."""
+    return tuple(zip(LEVELS, boundaries))
+
+
+def bands_from_config(verdict_limits: "VerdictLimits | None") -> Bands:
+    """The bands that `verdict_limits`, the config file's `verdicts`, ask for. A reading that it leaves out keeps its
+    default, and None asks for the defaults. Raises AttributeError or TypeError for anything else that is not a
+    `VerdictLimits`."""
+    if verdict_limits is None:
+        return DEFAULT_BANDS
+    co2 = CO2_LIMITS_PPM if verdict_limits.co2_ppm is None else _limits(verdict_limits.co2_ppm)
+    particles = (
+        PARTICLES_LIMITS_UG_PER_M3
+        if verdict_limits.pm2_5_ug_per_m3 is None
+        else _limits(verdict_limits.pm2_5_ug_per_m3)
+    )
+    light_kelvin = None if verdict_limits.light_kelvin is None else _limits(verdict_limits.light_kelvin)
+    return Bands(co2=co2, particles=particles, light_kelvin=light_kelvin)
 
 
 class ReadingVerdict(View):
@@ -195,25 +253,35 @@ def _advice(quantity: str, level: "str | None") -> "str | None":
     return ADVICE.get(quantity, {}).get(level)
 
 
-def _co2_verdict(conditions: "Conditions", history: "History", now_s: int, memory: VerdictMemory) -> ReadingVerdict:
+def _co2_verdict(
+    conditions: "Conditions",
+    history: "History",
+    now_s: int,
+    memory: VerdictMemory,
+    limits: "tuple[tuple[str, float], ...]",
+) -> ReadingVerdict:
     latest = conditions.latest("co2")
     if latest is None:
         memory.forget("co2")
         return ReadingVerdict("co2", "--")
     mean = _mean_of(_minute_means(history, "co2", CO2_AVERAGE_MINUTES, now_s))
     value = round(latest.value if mean is None else mean)
-    level = level_for(value, CO2_LIMITS_PPM)
+    level = level_for(value, limits)
     persisted = [mean for mean in _minute_means(history, "co2", CO2_PERSIST_MINUTES, now_s) if mean is not None]
     # Every minute of the last CO2_PERSIST_MINUTES must be over a limit, so a missing minute confirms nothing.
-    confirming = level_for(min(persisted), CO2_LIMITS_PPM) if len(persisted) == CO2_PERSIST_MINUTES else None
+    confirming = level_for(min(persisted), limits) if len(persisted) == CO2_PERSIST_MINUTES else None
     level = _confirmed(level, confirming)
-    level = memory.settle("co2", level, value, CO2_LIMITS_PPM, lambda upper: CO2_MARGIN_PPM)
+    level = memory.settle("co2", level, value, limits, lambda upper: CO2_MARGIN_PPM)
     text = f"{value} ppm"
     return ReadingVerdict("co2", text, level, _advice("co2", level), f"CO2 {text} over {CO2_AVERAGE_MINUTES} min")
 
 
 def _particles_verdict(
-    conditions: "Conditions", history: "History", now_s: int, memory: VerdictMemory
+    conditions: "Conditions",
+    history: "History",
+    now_s: int,
+    memory: VerdictMemory,
+    limits: "tuple[tuple[str, float], ...]",
 ) -> ReadingVerdict:
     if conditions.particles_settling_seconds() > 0:
         return ReadingVerdict("particles", "settling")
@@ -223,15 +291,13 @@ def _particles_verdict(
         return ReadingVerdict("particles", "--")
     mean = _mean_of(_minute_means(history, "particles", PARTICLES_AVERAGE_MINUTES, now_s))
     value = round(latest.value if mean is None else mean)
-    level = level_for(value, PARTICLES_LIMITS_UG_PER_M3)
+    level = level_for(value, limits)
     hour = [mean for mean in _minute_means(history, "particles", PARTICLES_CONFIRM_MINUTES, now_s) if mean is not None]
     confirming = None
     if len(hour) >= PARTICLES_CONFIRM_MIN_MINUTES:
-        confirming = level_for(round(sum(hour) / len(hour)), PARTICLES_LIMITS_UG_PER_M3)
+        confirming = level_for(round(sum(hour) / len(hour)), limits)
     level = _confirmed(level, confirming)
-    level = memory.settle(
-        "particles", level, value, PARTICLES_LIMITS_UG_PER_M3, lambda upper: upper * PARTICLES_MARGIN_FRACTION
-    )
+    level = memory.settle("particles", level, value, limits, lambda upper: upper * PARTICLES_MARGIN_FRACTION)
     text = f"{value} ug/m3"
     reason = f"PM2.5 {text} over {PARTICLES_AVERAGE_MINUTES} min"
     return ReadingVerdict("particles", text, level, _advice("particles", level), reason)
@@ -285,13 +351,19 @@ def _light_verdict(conditions: "Conditions", now_s: int, clock_set: bool, memory
 
 
 def reading_verdicts(
-    conditions: "Conditions", history: "History", now_s: int, clock_set: bool, memory: VerdictMemory
+    conditions: "Conditions",
+    history: "History",
+    now_s: int,
+    clock_set: bool,
+    memory: VerdictMemory,
+    bands: Bands = DEFAULT_BANDS,
 ) -> "list[ReadingVerdict]":
     """Every reading's verdict, in the order of VERDICT_QUANTITIES. `now_s` is the history's time, which is UTC when
-    `clock_set` is True."""
+    `clock_set` is True. `bands` holds the boundaries between the levels, which the sourced limits are unless the config
+    file says otherwise."""
     verdicts = {
-        "co2": _co2_verdict(conditions, history, now_s, memory),
-        "particles": _particles_verdict(conditions, history, now_s, memory),
+        "co2": _co2_verdict(conditions, history, now_s, memory, bands.co2),
+        "particles": _particles_verdict(conditions, history, now_s, memory, bands.particles),
         "gas": _gas_verdict(conditions),
         "light": _light_verdict(conditions, now_s, clock_set, memory),
     }

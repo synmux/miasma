@@ -90,6 +90,7 @@ def _start_network(
         network_time=NetworkTime(),
         on_network_time=on_network_time,
         trust_bundle=TrustBundle(),
+        on_config=lambda config: monitor.apply_verdict_limits(config.verdict_limits),
     )
     return network, wifi
 

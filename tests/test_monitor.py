@@ -7,7 +7,9 @@ import scratch_files
 from miasma.history import QUARTER_S, History, HistoryStore
 from miasma.local_time import epoch_from_civil
 from miasma.monitor import Monitor
+from miasma.remote_config import VerdictLimits
 from miasma.sensors import scd41
+from miasma.verdicts import CO2_LIMITS_PPM, DEFAULT_BANDS, PARTICLES_LIMITS_UG_PER_M3
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 14, 0, 5)
 
@@ -157,3 +159,136 @@ def test_network_time_stepping_the_clock_back_or_far_forward_leaves_the_history_
     monitor.tick()
     monitor.conditions.note_scd41(scd41.Scd41Reading(800, 21.0, 40.0))
     assert monitor.history.minute_mean("co2", 0, monitor.now_s()) == 800
+
+
+def verdict_monitor(messages: Messages) -> Monitor:
+    return Monitor(
+        store_in(scratch_files.empty_scratch_folder("miasma-monitor-tests"), enabled=False),
+        wall_clock=FakeWallClock(CLOCK_EPOCH_S),
+        report=messages,
+    )
+
+
+def test_the_verdicts_start_on_the_default_bands():
+    assert verdict_monitor(Messages()).bands == DEFAULT_BANDS
+
+
+def test_limits_that_change_nothing_change_and_say_nothing():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits())
+    monitor.apply_verdict_limits(None)
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(800, 1000, 1500, 2000)))
+    assert monitor.bands == DEFAULT_BANDS
+    assert messages.lines == []
+
+
+def test_new_co2_limits_apply_at_once_and_say_so():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(700, 900, 1200, 1800)))
+    assert monitor.bands.co2 == (("fresh", 700), ("fair", 900), ("stale", 1200), ("poor", 1800))
+    assert monitor.bands.particles == PARTICLES_LIMITS_UG_PER_M3
+    assert messages.lines == ["config: CO2 limits 700, 900, 1200, 1800 ppm, as the config file asks"]
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(700, 900, 1200, 1800)))
+    assert len(messages.lines) == 1, "the same limits again say nothing"
+
+
+def test_new_particle_limits_apply_at_once_and_say_so():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(pm2_5_ug_per_m3=(10, 20, 40, 60.5)))
+    assert monitor.bands.particles == (("fresh", 10), ("fair", 20), ("stale", 40), ("poor", 60.5))
+    assert monitor.bands.co2 == CO2_LIMITS_PPM
+    assert messages.lines == ["config: PM2.5 limits 10, 20, 40, 60.5 ug/m3, as the config file asks"]
+
+
+def test_limits_that_go_from_the_file_return_the_defaults_and_say_so():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(700, 900, 1200, 1800), pm2_5_ug_per_m3=(10, 20, 40, 60)))
+    messages.lines.clear()
+    monitor.apply_verdict_limits(VerdictLimits(pm2_5_ug_per_m3=(10, 20, 40, 60)))
+    assert monitor.bands.co2 == CO2_LIMITS_PPM
+    assert messages.lines == ["config: CO2 limits back to the default, 800, 1000, 1500, 2000 ppm"]
+    messages.lines.clear()
+    monitor.apply_verdict_limits(None)
+    assert monitor.bands == DEFAULT_BANDS
+    assert messages.lines == ["config: PM2.5 limits back to the default, 15, 49, 73, 100 ug/m3"]
+
+
+def test_limits_equal_to_the_defaults_in_the_file_count_as_going_back_to_them():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(700, 900, 1200, 1800)))
+    messages.lines.clear()
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(800, 1000, 1500, 2000)))
+    assert monitor.bands == DEFAULT_BANDS
+    assert messages.lines == ["config: CO2 limits back to the default, 800, 1000, 1500, 2000 ppm"]
+
+
+def test_the_light_limits_are_kept_for_later_and_the_log_says_they_wait():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
+    assert monitor.bands.light_kelvin == (("fresh", 2700), ("fair", 3500), ("stale", 4500), ("poor", 5500))
+    assert monitor.bands.co2 == CO2_LIMITS_PPM and monitor.bands.particles == PARTICLES_LIMITS_UG_PER_M3
+    assert messages.lines == [
+        (
+            "config: light limits 2700, 3500, 4500, 5500 K kept; they wait for colour temperature, "
+            "which Miasma does not measure yet"
+        )
+    ]
+    monitor.apply_verdict_limits(VerdictLimits())
+    assert monitor.bands.light_kelvin is None
+    assert messages.lines[-1] == "config: light limits removed"
+    assert len(messages.lines) == 2
+
+
+def test_changed_limits_make_their_reading_improve_at_once_and_leave_the_others_alone():
+    monitor = verdict_monitor(Messages())
+    memory = monitor.verdict_memory
+    # Held at stale, because 990 ppm is not yet 50 inside the 1000 ppm limit of fair.
+    memory.settle("co2", "stale", 1100, CO2_LIMITS_PPM, lambda upper: 50)
+    memory.settle("particles", "stale", 60, PARTICLES_LIMITS_UG_PER_M3, lambda upper: upper * 0.1)
+    assert memory.settle("co2", "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "stale"
+    assert memory.settle("particles", "fair", 48, PARTICLES_LIMITS_UG_PER_M3, lambda upper: upper * 0.1) == "stale"
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(700, 900, 1200, 1800)))
+    assert memory.settle("co2", "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "fair"
+    assert memory.settle("particles", "fair", 48, PARTICLES_LIMITS_UG_PER_M3, lambda upper: upper * 0.1) == "stale"
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(700, 900, 1200, 1800), pm2_5_ug_per_m3=(10, 20, 40, 60)))
+    assert memory.settle("particles", "fair", 48, PARTICLES_LIMITS_UG_PER_M3, lambda upper: upper * 0.1) == "fair"
+
+
+def test_the_light_limits_leave_every_verdict_memory_alone():
+    monitor = verdict_monitor(Messages())
+    memory = monitor.verdict_memory
+    for key in ("co2", "particles", "light", "light page"):
+        memory.settle(key, "stale", 1100, CO2_LIMITS_PPM, lambda upper: 50)
+    monitor.apply_verdict_limits(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
+    for key in ("co2", "particles", "light", "light page"):
+        assert memory.settle(key, "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "stale", key
+
+
+def test_limits_that_cannot_be_applied_are_reported_and_never_raise():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(700, 900, 1200, 1800)))
+    before = monitor.bands
+    messages.lines.clear()
+    not_a_tuple = VerdictLimits(co2_ppm=5)  # pyright: ignore[reportArgumentType] - the point of the test
+    not_numbers = VerdictLimits(pm2_5_ug_per_m3=(1, 2, "x", 4))
+    for broken in ("not limits", 7, object(), not_a_tuple, not_numbers):
+        monitor.apply_verdict_limits(broken)  # pyright: ignore[reportArgumentType] - the point of the test
+    assert monitor.bands == before
+    assert len(messages.lines) == 5, messages.lines
+    for line in messages.lines:
+        assert line.startswith("config: could not apply the verdict limits: "), line
+
+
+def test_a_boundary_too_large_for_a_float_applies_and_says_so():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(1, 2, 3, 10**400)))
+    assert monitor.bands.co2[-1] == ("poor", 10**400)
+    assert len(messages.lines) == 1 and messages.lines[0].startswith("config: CO2 limits 1, 2, 3, 1000")
