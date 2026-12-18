@@ -5,16 +5,18 @@
 
 Note: this file is maintained by **humans only**. AI models should never write to it. They are welcome to read it, if they want an idea of what's coming next.
 
-## VOC data
+## Agents rule
 
-The VOC data should affect the verdict if it strays out of the baseline, up or down. By baseline, I mean that we should have a calibration routine which runs for the first hour or so after boot (allowing for possible spikes in the meantime which should be ignored). This may already have been built.
-
-Unrelated: we should have a rule in the AGENTS file which encourages the AI model to consider the following for any changes which have just been built:
+We should have a rule in the AGENTS file which encourages the AI model to consider the following for any changes which have just been built:
 
 - whether any new keys should go in the configuration file
 - whether any new commands should be made available to be invoked over MQTT by an administrator
 
-Ask Fable and/or the reasoning tools to come up with an answer to those two points, and implement.
+The implementing model should ask Fable and/or the reasoning tools to come up with an answer to those two points, and implement whatever is decided.
+
+## VOC data
+
+The VOC data should affect the verdict if it strays out of the baseline, up or down. By baseline, I mean that we should have a calibration routine which runs for the first hour or so after boot (allowing for possible spikes in the meantime which should be ignored). This may already have been built.
 
 ## OTA
 
