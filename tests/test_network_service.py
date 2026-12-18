@@ -15,6 +15,7 @@ from miasma.network_time import NTP_SERVERS, NetworkTime, NtpError
 from miasma.network_time import RETRY_DELAYS_MS as TIME_RETRY_DELAYS_MS
 from miasma.remote_config import CHECK_INTERVAL_MS, CONFIG_URL, RETRY_DELAYS_MS, ConfigPoller
 from miasma.telemetry import TELEMETRY_INTERVAL_MS
+from miasma.trust_bundle import TRUST_BUNDLE_URL, TrustBundle
 
 
 class StubLink:
@@ -177,7 +178,7 @@ LOGS_TOPIC = "syn.horse/miasma/out/logs"
 def mqtt_service(link: "StubLink | None" = None):
     """A service whose config check, CA fetch and TLS connection all succeed, with a relay and a telemetry source."""
     server = FakeHttpServer(("GET", response(body=PUBLISHED)), ("GET", response(body=CA_PEM)))
-    connection = FakeConnection([ACCEPTED], closes_after=False)
+    connection = FakeConnection([ACCEPTED], closes_after=False, answers_pings=True)
     messages = Messages()
     mqtt = MqttLink(
         "miasma-test",
@@ -464,3 +465,63 @@ def test_the_status_text_never_raises_into_the_heartbeat():
     link.status_text = broken_status
     service, _, _ = service_with(FakeHttpServer(), link)
     assert service.status_text().startswith("network status unavailable: OSError"), service.status_text()
+
+
+BUNDLE = (
+    b"Alpha Root\n==========\n-----BEGIN CERTIFICATE-----\nQWxwaGE=\n-----END CERTIFICATE-----\n\n"
+    b"Beta Root\n=========\n-----BEGIN CERTIFICATE-----\nQmV0YQ==\n-----END CERTIFICATE-----\n"
+)
+
+
+class RecordingContext:
+    def __init__(self, first_load):
+        self.loads = [first_load]
+
+    def load_verify_locations(self, data):
+        self.loads.append(data)
+
+
+def bundle_service(*bundle_answers):
+    """A service whose config check succeeds, then fetches the trust bundle with `bundle_answers`, then the CA."""
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)), *bundle_answers, ("GET", response(body=CA_PEM)))
+    messages = Messages()
+    installed = []
+    bundle = TrustBundle(report=messages, make_context=RecordingContext, install=installed.append)
+    mqtt = MqttLink(
+        "miasma-test",
+        report=messages,
+        request=server,
+        connect=FakeConnector(FakeConnection([ACCEPTED], closes_after=False)),
+        make_tls_context=lambda pem: ("context for", pem),
+        web_context=lambda: "web context",
+    )
+    service = NetworkService(
+        StubLink(),
+        Clock(),
+        poller=ConfigPoller(report=messages),
+        request=server,
+        mqtt=mqtt,
+        report=messages,
+        trust_bundle=bundle,
+    )
+    return service, server, installed, messages
+
+
+def test_the_trust_bundle_loads_after_the_config_and_before_mqtt_connects():
+    service, server, installed, messages = bundle_service(("GET", response(body=BUNDLE)))
+    tick_times(service, 40)
+    urls = [request[1] for request in server.requests]
+    assert urls == [CONFIG_URL, TRUST_BUNDLE_URL, "https://test.mosquitto.org/ssl/mosquitto.org.crt"], urls
+    assert len(installed) == 1
+    assert service.mqtt is not None and service.mqtt.transport == "TLS", messages.lines
+    assert "trust bundle 2 roots" in service.status_text(), service.status_text()
+
+
+def test_a_trust_bundle_that_fails_is_retried_later_and_holds_nothing_up():
+    service, server, installed, messages = bundle_service(("GET", NetworkError("timed out connecting")))
+    tick_times(service, 40)
+    assert [request[1] for request in server.requests][:2] == [CONFIG_URL, TRUST_BUNDLE_URL], server.requests
+    assert installed == []
+    assert service.mqtt is not None and service.mqtt.transport == "TLS", messages.lines
+    assert len(messages.containing("trust: check failed")) == 1, messages.lines
+    assert "trust bundle not loaded" in service.status_text(), service.status_text()

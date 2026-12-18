@@ -3,6 +3,8 @@
 from assertions import expect_error
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
+from fake_http_server import FakeHttpServer
+from fake_http_server import response as scripted_response
 
 from miasma import VERSION
 from miasma.connection import NetworkError, run_steps
@@ -12,6 +14,7 @@ from miasma.http_client import (
     HttpError,
     ResponseReader,
     build_request,
+    get_if_changed,
     http_request,
     parse_url,
 )
@@ -198,3 +201,37 @@ def test_a_failure_while_sending_closes_the_connection():
     steps = http_request("HEAD", "https://syn.horse/miasma/config.json", connect=FakeConnector(connection))
     expect_error(ValueError, lambda: run_steps(steps, limit=10))
     assert connection.closed
+
+
+def run_check(server: FakeHttpServer, etag: "str | None"):
+    return run_steps(get_if_changed("https://example.org/file", etag, 4_096, server), limit=100)
+
+
+def test_get_if_changed_gets_the_file_when_no_etag_is_known():
+    server = FakeHttpServer(("GET", scripted_response(etag='"one"', body=b"text")))
+    result = run_check(server, None)
+    assert result is not None and result.body == b"text"
+    assert server.requests == [("GET", "https://example.org/file", 4_096)]
+
+
+def test_get_if_changed_stops_after_a_head_with_the_same_etag():
+    server = FakeHttpServer(("HEAD", scripted_response(etag='"one"')))
+    assert run_check(server, '"one"') is None
+    assert [request[0] for request in server.requests] == ["HEAD"]
+
+
+def test_get_if_changed_gets_the_file_after_a_head_with_a_new_etag():
+    server = FakeHttpServer(
+        ("HEAD", scripted_response(etag='"two"')), ("GET", scripted_response(etag='"two"', body=b"new"))
+    )
+    result = run_check(server, '"one"')
+    assert result is not None and result.body == b"new"
+    assert [request[0] for request in server.requests] == ["HEAD", "GET"]
+
+
+def test_get_if_changed_raises_http_error_naming_a_status_other_than_200():
+    for script in (("HEAD", scripted_response(status=503)), ("GET", scripted_response(status=404))):
+        server = FakeHttpServer(script)
+        etag = '"one"' if script[0] == "HEAD" else None
+        error = expect_error(HttpError, lambda server=server, etag=etag: run_check(server, etag))
+        assert str(script[1].status) in str(error), str(error)

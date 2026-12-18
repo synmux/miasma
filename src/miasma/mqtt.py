@@ -13,6 +13,14 @@ packet at least every KEEPALIVE_S, so the session sends a PINGREQ once it has se
 session when no answer comes within PING_TIMEOUT_MS. A dead link can also fill the socket, which leaves no room for a
 ping, so the session also ends when queued bytes wait STALL_TIMEOUT_MS with none of them sent.
 
+A session also keeps at most WINDOW_BYTES on their way to the broker unconfirmed. lwIP on the Presto has 8000 bytes of
+packet memory for every connection's unacknowledged data, and one connection may queue 6400. When it runs out,
+MicroPython's `send()` retries every 50 ms for up to 10 s, even on a non-blocking socket, so the loop stops. On
+2026-12-18, at -84 dBm with the log pouring out over MQTT, that held the loop twice for about 5.7 s. So packets wait
+in the session until the window has room. When it is full, the session sends a PINGREQ, and the PINGRESP, which TCP
+delivers after everything sent before the PINGREQ, confirms all of it and opens the window again. Only a PINGRESP
+answers a ping. Packets go into the stream whole, so a ping never lands inside one.
+
 `establish_steps(subscriptions)` subscribes after CONNACK and waits for each SUBACK. `service()` returns the messages
 that arrived on the subscribed topics, each with its retain flag, which the broker sets on a message it kept from
 before the session. A message that arrives before the SUBACK waits for the first `service()`. A broker may still
@@ -35,13 +43,18 @@ if TYPE_CHECKING:
 KEEPALIVE_S = const(60)
 CONNACK_TIMEOUT_MS = const(15_000)
 SUBACK_TIMEOUT_MS = const(15_000)
-PING_TIMEOUT_MS = const(20_000)
+# How long a ping may wait for its answer. Pings go out at every WINDOW_BYTES, so on a weak link this limit, not the
+# keepalive, decides when the session counts as dead. On 2026-12-18, at -88 dBm, a 20 s limit ended a session that TCP
+# would likely have carried on, so it matches STALL_TIMEOUT_MS below.
+PING_TIMEOUT_MS = const(60_000)
 # How long queued bytes may wait with none of them sent before the session counts as dead. On 2026-12-17, at about
 # -85 dBm, a session to test.mosquitto.org sent nothing for over 30 s and then would likely have recovered: TCP waits
 # about 2, 6, 14, 30 and 62 s after a loss before it sends again, so 60 s lets the 30 s retry land. The broker gives up
 # after 90 s, one and a half times KEEPALIVE_S, so 60 s still notices a dead link first.
 STALL_TIMEOUT_MS = const(60_000)
 OUTGOING_LIMIT_BYTES = const(16_384)
+# The most bytes on their way to the broker before a PINGRESP confirms them, as the module's docstring explains.
+WINDOW_BYTES = const(2_048)
 MAX_PACKET_BYTES = const(16_384)
 # The most bytes that one write offers the socket, at most one TLS record of the firmware's 4096.
 WRITE_CHUNK_BYTES = const(1_024)
@@ -233,7 +246,15 @@ class MqttSession:
         # Packets that arrived while the session waited for a SUBACK, for the first `service()`.
         self._early_packets = []
         self._reader = PacketReader()
+        # Whole packets that wait for room in the window, and the bytes in the stream that the socket has yet to take.
+        self._pending_packets: "list[bytes]" = []
+        self._pending_length = 0
         self._outgoing = bytearray()
+        # Bytes put into the stream since the session began, how many of them the broker has confirmed, and how many a
+        # ping that is out will confirm when its answer comes.
+        self._streamed_bytes = 0
+        self._confirmed_bytes = 0
+        self._ping_covers_bytes = 0
         self._last_sent_ms = time.ticks_ms()
         # When the bytes now queued began to wait, or when some of them were last sent: the stall's clock.
         self._waiting_since_ms = self._last_sent_ms
@@ -247,7 +268,8 @@ class MqttSession:
 
     @property
     def pending_bytes(self) -> int:
-        return len(self._outgoing)
+        """Bytes queued and not yet taken by the socket, whether they wait for the window or for the socket."""
+        return len(self._outgoing) + self._pending_length
 
     def establish_steps(self, subscriptions: "list[str] | tuple[str, ...]" = ()) -> "Generator[None, None, None]":
         """Send CONNECT, and wait up to CONNACK_TIMEOUT_MS for the broker to accept it, then subscribe to each topic in
@@ -299,7 +321,7 @@ class MqttSession:
     def publish(self, topic: str, payload: bytes, retain: bool = False) -> bool:
         """Queue a message at QoS 0, and return True, or False when the outgoing buffer has no room for it."""
         packet = publish_packet(topic, payload, retain)
-        if len(self._outgoing) + len(packet) > OUTGOING_LIMIT_BYTES:
+        if self.pending_bytes + len(packet) > OUTGOING_LIMIT_BYTES:
             return False
         self._queue(packet)
         self.published += 1
@@ -318,9 +340,12 @@ class MqttSession:
             packet = self._read_packet()
             if packet is None:
                 break
-            self._ping_sent_ms = None
             packets.append(packet)
         for first_byte, body in packets:
+            if first_byte == PINGRESP:
+                self._confirmed_bytes = self._ping_covers_bytes
+                self._ping_sent_ms = None
+                continue
             if first_byte & 0xF0 != PUBLISH:
                 continue
             message = parse_publish(first_byte, body)
@@ -330,16 +355,15 @@ class MqttSession:
                 self._queue(puback_packet(message.packet_id))
             self.received += 1
             messages.append(message)
-        if messages:
-            self._flush(now_ms)
+        self._admit(now_ms)
+        self._flush(now_ms)
         if self._outgoing and time.ticks_diff(now_ms, self._waiting_since_ms) >= STALL_TIMEOUT_MS:
             raise MqttError(f"nothing could be sent for {STALL_TIMEOUT_MS // 1000} s")
         if self._ping_sent_ms is not None:
             if time.ticks_diff(now_ms, self._ping_sent_ms) >= PING_TIMEOUT_MS:
                 raise MqttError(f"no answer to a ping within {PING_TIMEOUT_MS // 1000} s")
-        elif not self._outgoing and time.ticks_diff(now_ms, self._last_sent_ms) >= self.keepalive_s * 500:
-            self._queue(pingreq_packet())
-            self._ping_sent_ms = now_ms
+        elif not self.pending_bytes and time.ticks_diff(now_ms, self._last_sent_ms) >= self.keepalive_s * 500:
+            self._stream_ping(now_ms)
             self._flush(now_ms)
         return messages
 
@@ -354,9 +378,36 @@ class MqttSession:
         self.connection.close()
 
     def _queue(self, packet: bytes):
+        self._pending_packets.append(packet)
+        self._pending_length += len(packet)
+        self._admit(time.ticks_ms())
+
+    def _admit(self, now_ms):
+        """Move whole packets into the stream while the window has room. A packet that would overfill it waits, unless
+        nothing is unconfirmed, so that one larger than the window still goes. When packets wait, ask the broker to
+        confirm what has gone with a ping, unless one is already out."""
+        while self._pending_packets:
+            unconfirmed = self._streamed_bytes - self._confirmed_bytes
+            packet = self._pending_packets[0]
+            if unconfirmed and unconfirmed + len(packet) > WINDOW_BYTES:
+                break
+            self._pending_packets.pop(0)
+            self._pending_length -= len(packet)
+            self._stream(packet, now_ms)
+        if self._pending_packets and self._ping_sent_ms is None:
+            self._stream_ping(now_ms)
+
+    def _stream(self, packet: bytes, now_ms):
         if not self._outgoing:
-            self._waiting_since_ms = time.ticks_ms()
+            self._waiting_since_ms = now_ms
         self._outgoing.extend(packet)
+        self._streamed_bytes += len(packet)
+
+    def _stream_ping(self, now_ms):
+        """Put a PINGREQ into the stream, outside the window. Its answer confirms every byte before it."""
+        self._stream(pingreq_packet(), now_ms)
+        self._ping_sent_ms = now_ms
+        self._ping_covers_bytes = self._streamed_bytes
 
     def _flush(self, now_ms):
         while self._outgoing:

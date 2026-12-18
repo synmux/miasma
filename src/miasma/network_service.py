@@ -10,8 +10,9 @@ lookup of about 100 ms, or one step of a TLS handshake's arithmetic, up to 650 m
 One operation runs at a time. Network time, which `miasma.network_time` describes, comes first whenever it is due,
 because it needs no clock and the rest do: every other operation needs verified HTTPS or TLS, or settings that came
 over it, and mbedtls checks every certificate's dates. So nothing else starts until network time or the DS3231 has
-set the clock. Then the config check, which `miasma.remote_config` describes, comes first whenever it is due.
-Otherwise the MQTT link, which `miasma.mqtt_link` describes, hands out its next step towards a session: fetching the
+set the clock. Then the config check, which `miasma.remote_config` describes, comes first whenever it is due, then the
+trust bundle, which `miasma.trust_bundle` describes, so that a broker or a CA file that the new config names can be
+verified against every root that a browser trusts. Otherwise the MQTT link, which `miasma.mqtt_link` describes, hands out its next step towards a session: fetching the
 broker's CA, or connecting. An operation is
 abandoned, and counts as a failure, when the Wi-Fi link drops or when it runs past OPERATION_TIMEOUT_MS. Abandoning it
 closes its generator, which closes its connection.
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
     from miasma.mqtt_link import MqttLink
     from miasma.network_time import NetworkTime
     from miasma.remote_config import RemoteConfig
+    from miasma.trust_bundle import TrustBundle
 
     class Link(Protocol):
         """What the service needs of the Wi-Fi link: WifiLink, or a stub in the tests. For the type checker only."""
@@ -69,6 +71,7 @@ RESTART_FLUSH_MS = const(500)
 
 CONFIG_CHECK = "config check"
 NETWORK_TIME = "network time"
+TRUST_BUNDLE = "trust bundle"
 
 
 class _Operation:
@@ -118,6 +121,7 @@ class NetworkService:
         on_message: "Callable[[InboundMessage], object] | None" = None,
         network_time: "NetworkTime | None" = None,
         on_network_time: "Callable[[int], object] | None" = None,
+        trust_bundle: "TrustBundle | None" = None,
     ):
         self.wifi = wifi
         self.clock_ready = clock_ready
@@ -131,6 +135,7 @@ class NetworkService:
         self.on_message = on_message
         self.network_time = network_time
         self.on_network_time = on_network_time
+        self.trust_bundle = trust_bundle
         self.telemetry_sent = 0
         self.telemetry_skipped = 0
         self.log_lines_sent = 0
@@ -140,12 +145,20 @@ class NetworkService:
         self._paused_until_ms = None
         self._operation: "_Operation | None" = None
         self._told_about_clock = False
-        self._config_checked_ms = None
-        self._config_problem = ""
+        # When the last config check succeeded, as a `time.ticks_ms()` value, and why the last one failed, or "".
+        self.config_checked_ms = None
+        self.config_problem = ""
+        # The server that last set the clock, or None.
+        self.time_server: "str | None" = None
 
     @property
     def operation_name(self) -> "str | None":
         return None if self._operation is None else self._operation.name
+
+    @property
+    def paused(self) -> bool:
+        """Whether the network rests after a fault."""
+        return self._paused_until_ms is not None
 
     def tick(self):
         """Poll the Wi-Fi link, take one step of the operation in progress or start the next that is due, and keep the
@@ -214,13 +227,17 @@ class NetworkService:
             else:
                 minutes = time.ticks_diff(time.ticks_ms(), network_time.synced_ms) // 60_000
                 parts.append(f"time synced {minutes} min ago")
-        if self._config_checked_ms is None:
+        if self.config_checked_ms is None:
             parts.append("config not loaded yet" if self.poller.config is None else "config loaded")
         else:
-            minutes = time.ticks_diff(time.ticks_ms(), self._config_checked_ms) // 60_000
+            minutes = time.ticks_diff(time.ticks_ms(), self.config_checked_ms) // 60_000
             parts.append(f"config checked {minutes} min ago")
-        if self._config_problem:
-            parts.append(f"last config check failed: {self._config_problem}")
+        if self.config_problem:
+            parts.append(f"last config check failed: {self.config_problem}")
+        bundle = self.trust_bundle
+        if bundle is not None:
+            loaded = bundle.certificate_count
+            parts.append(f"trust bundle {loaded} roots" if loaded else "trust bundle not loaded")
         if self.mqtt is not None:
             parts.append(self.mqtt.status_text())
             parts.append(f"telemetry {self.telemetry_sent} sent, {self.telemetry_skipped} skipped")
@@ -251,6 +268,11 @@ class NetworkService:
         if self.poller.due():
             steps = self.poller.check_steps(self.request)
             self._start(_Operation(CONFIG_CHECK, steps, self._config_checked, self._config_failed))
+            return
+        bundle = self.trust_bundle
+        if bundle is not None and bundle.due():
+            steps = bundle.refresh_steps(self.request)
+            self._start(_Operation(TRUST_BUNDLE, steps, self._bundle_checked, self._bundle_failed))
             return
         if self.mqtt is None:
             return
@@ -344,6 +366,7 @@ class NetworkService:
         previous_s = int(time.time())
         if self.network_time is not None:
             self.network_time.succeeded()
+        self.time_server = host
         if self.on_network_time is not None:
             self.on_network_time(epoch_s)
         self.report(
@@ -358,8 +381,8 @@ class NetworkService:
 
     def _config_checked(self, config: object):
         self.poller.check_succeeded()
-        self._config_checked_ms = time.ticks_ms()
-        self._config_problem = ""
+        self.config_checked_ms = time.ticks_ms()
+        self.config_problem = ""
         if config is None:
             return
         if self.mqtt is not None:
@@ -369,5 +392,17 @@ class NetworkService:
 
     def _config_failed(self, problem: str):
         delay_ms = self.poller.check_failed()
-        self._config_problem = problem
+        self.config_problem = problem
         self.report(f"config: check failed: {problem}; next try in {delay_ms // 1000} s")
+
+    def _bundle_checked(self, _loaded: object):
+        if self.trust_bundle is not None:
+            self.trust_bundle.check_succeeded()
+
+    def _bundle_failed(self, problem: str):
+        if self.trust_bundle is None:
+            return
+        delay_ms = self.trust_bundle.check_failed(problem)
+        self.report(
+            f"trust: check failed: {problem}; next try in {delay_ms // 1000} s, with the built-in roots meanwhile"
+        )

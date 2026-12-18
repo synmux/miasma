@@ -5,22 +5,37 @@ out as `open_connection()` would.
 nothing has arrived yet. Once the list runs out, `read_some()` returns None, or b"" when `closes_after` is True.
 `write_capacity` limits how many bytes each `write_some()` takes, and 0 makes the socket full.
 
+`answers_pings=True` makes it answer every PINGREQ written to it with a PINGRESP, as an MQTT broker does. It reads
+the written bytes as whole packets, so a ping split across writes, or the same two bytes inside a payload, counts only
+as what it is.
+
 `tls=True` adds mbedtls's rule for a write that would block: the record is already built, so the next write must
 pass exactly the same bytes, and mbedtls then reports as written the length it was given, whatever it sent. Another
 buffer would corrupt the stream, so the fake raises AssertionError instead.
 """
 
 from miasma.connection import NetworkError
+from miasma.mqtt import PacketReader
+
+PINGREQ_FIRST_BYTE = 0xC0
+PINGRESP = b"\xd0\x00"
 
 
 class FakeConnection:
     def __init__(
-        self, arrivals=None, closes_after: bool = True, write_capacity: "int | None" = None, tls: bool = False
+        self,
+        arrivals=None,
+        closes_after: bool = True,
+        write_capacity: "int | None" = None,
+        tls: bool = False,
+        answers_pings: bool = False,
     ):
         self.arrivals = list(arrivals or [])
         self.closes_after = closes_after
         self.write_capacity = write_capacity
         self.tls = tls
+        self.answers_pings = answers_pings
+        self._written_packets = PacketReader()
         self._blocked_write: "bytes | None" = None
         self.sent = bytearray()
         self.closed = False
@@ -47,7 +62,18 @@ class FakeConnection:
         if self.write_capacity is not None and not self.tls:
             data = data[: self.write_capacity]
         self.sent.extend(data)
+        if self.answers_pings:
+            self._answer_pings(data)
         return len(data)
+
+    def _answer_pings(self, data: bytes):
+        self._written_packets.feed(data)
+        while True:
+            packet = self._written_packets.next_packet()
+            if packet is None:
+                return
+            if packet[0] == PINGREQ_FIRST_BYTE:
+                self.arrivals.append(PINGRESP)
 
     def read_some(self, size: int = 1024) -> "bytes | None":
         if self.closed:

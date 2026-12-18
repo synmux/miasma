@@ -13,6 +13,7 @@ from miasma.mqtt import (
     PING_TIMEOUT_MS,
     STALL_TIMEOUT_MS,
     SUBACK_TIMEOUT_MS,
+    WINDOW_BYTES,
     InboundMessage,
     MqttError,
     MqttSession,
@@ -336,3 +337,101 @@ def test_service_returns_incoming_messages_and_acknowledges_qos_1():
     assert [message.payload for message in messages] == [b'{"action":"restart"}', b"{}"]
     assert all(isinstance(message, InboundMessage) for message in messages)
     assert bytes(connection.sent).endswith(b"\x40\x02\x00\x09"), bytes(connection.sent)
+
+
+def packets_in(data: bytes) -> "list[tuple[int, bytes]]":
+    """Split a stream into whole packets, failing if it ends inside one."""
+    reader = PacketReader()
+    reader.feed(data)
+    packets = []
+    while True:
+        packet = reader.next_packet()
+        if packet is None:
+            break
+        packets.append(packet)
+    assert sum(1 + len(encode_remaining_length(len(body))) + len(body) for _, body in packets) == len(data)
+    return packets
+
+
+def test_a_session_writes_no_more_than_its_window_before_a_ping_confirms_it():
+    # On a weak link the broker's acknowledgements lag, and unacknowledged bytes fill lwIP's 8000 bytes of packet
+    # memory, after which MicroPython waits up to 10 s inside a write even on a non-blocking socket. So the session
+    # keeps at most WINDOW_BYTES unconfirmed, and a PINGRESP confirms everything sent before its PINGREQ.
+    session, connection = established()
+    payload = b"x" * 300
+    for _ in range(20):
+        assert session.publish("a/b", payload)
+    session.service()
+    sent = bytes(connection.sent)
+    packets = packets_in(sent)
+    assert packets[-1] == (0xC0, b""), "the window ends with a ping"
+    publishes = len(packets) - 1
+    assert (
+        publishes * len(publish_packet("a/b", payload))
+        <= WINDOW_BYTES
+        < (publishes + 1) * len(publish_packet("a/b", payload))
+    ), publishes
+    for _ in range(5):
+        session.service()
+    assert bytes(connection.sent) == sent, "nothing more goes before the broker answers the ping"
+    connection.arrive(PINGRESP)
+    session.service()
+    assert len(bytes(connection.sent)) > len(sent), "the answer opens the window again"
+    later = packets_in(bytes(connection.sent))
+    assert later[-1] == (0xC0, b"")
+    assert all(first_byte in (0x30, 0xC0) for first_byte, _ in later), later
+
+
+def test_pending_bytes_counts_what_waits_for_the_window_too():
+    session, _ = established()
+    packet_length = len(publish_packet("a/b", b"x" * 500))
+    for _ in range(10):
+        session.publish("a/b", b"x" * 500)
+    # The ping that asks the broker to confirm the window waits in the stream too.
+    assert session.pending_bytes == 10 * packet_length + len(pingreq_packet())
+    session.service()
+    assert 0 < session.pending_bytes < 10 * packet_length
+
+
+def test_a_packet_larger_than_the_window_goes_alone_once_the_window_is_clear():
+    session, connection = established()
+    payload = b"y" * (WINDOW_BYTES + 500)
+    session.publish("a/b", b"x")
+    session.publish("a/b", payload)
+    session.service()
+    packets = packets_in(bytes(connection.sent))
+    assert [first_byte for first_byte, _ in packets] == [0x30, 0xC0], packets
+    connection.arrive(PINGRESP)
+    session.service()
+    packets = packets_in(bytes(connection.sent))
+    assert [first_byte for first_byte, _ in packets[:3]] == [0x30, 0xC0, 0x30], packets
+    assert packets[2][1].endswith(payload)
+
+
+def test_only_a_pingresp_answers_a_ping():
+    session, connection = established()
+    for _ in range(20):
+        session.publish("a/b", b"x" * 300)
+    session.service()
+    connection.arrive(publish_packet("syn.horse/miasma/in/commands", b"{}"))
+    session.service()
+    advance(PING_TIMEOUT_MS)
+    error = expect_error(MqttError, session.service)
+    assert "ping" in str(error), str(error)
+
+
+def test_the_window_keeps_the_tls_rule_for_a_blocked_write():
+    connection = FakeConnection([ACCEPTED], closes_after=False, tls=True)
+    session = session_over(connection)
+    run_steps(session.establish_steps(), limit=10)
+    connection.write_capacity = 0
+    for _ in range(20):
+        session.publish("a/b", b"x" * 300)
+    session.service()
+    session.service()
+    connection.write_capacity = None
+    session.service()
+    connection.arrive(PINGRESP)
+    for _ in range(5):
+        session.service()
+    assert packets_in(bytes(connection.sent)[len(connect_packet("miasma-test", KEEPALIVE_S)) :])

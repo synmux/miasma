@@ -31,7 +31,7 @@ import time
 from micropython import const
 
 from miasma.console import log
-from miasma.http_client import http_request, parse_url
+from miasma.http_client import get_if_changed, http_request, parse_url
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -269,18 +269,13 @@ class ConfigPoller:
         self, request: "Callable[..., Generator[None, None, HttpResponse]]" = http_request
     ) -> "Generator[None, None, RemoteConfig | None]":
         """Check the file, and return its settings when they differ from those in use, or None when they do not.
-        Raises ConfigError for a status other than 200 or a file that does not parse, and OSError or ValueError, as
-        `miasma.http_client.http_request()` does, when the request fails. A failure leaves the settings and the ETag
-        as they were."""
-        if self.config is not None and self.etag is not None:
-            head = yield from request("HEAD", self.url)
-            if head.status != 200:
-                raise ConfigError(f"HEAD {self.url} answered {head.status}")
-            if head.header("etag") == self.etag:
-                return None
-        response = yield from request("GET", self.url, max_body_bytes=MAX_CONFIG_BYTES)
-        if response.status != 200:
-            raise ConfigError(f"GET {self.url} answered {response.status}")
+        Raises ConfigError for a file that does not parse, and HttpError for a status other than 200, or OSError or
+        ValueError, as `miasma.http_client.http_request()` does, when the request fails. A failure leaves the settings
+        and the ETag as they were."""
+        known_etag = self.etag if self.config is not None else None
+        response = yield from get_if_changed(self.url, known_etag, MAX_CONFIG_BYTES, request)
+        if response is None:
+            return None
         config = parse_config(response.body)
         etag = response.header("etag")
         previous_etag = self.etag

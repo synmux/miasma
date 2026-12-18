@@ -9,6 +9,7 @@ from fake_http_server import response as fake_response
 from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH
 
 from miasma.connection import NetworkError, run_steps
+from miasma.http_client import HttpError
 from miasma.remote_config import (
     CHECK_INTERVAL_MS,
     CONFIG_URL,
@@ -296,7 +297,7 @@ def test_a_failed_check_keeps_the_settings_in_use():
 
 def test_a_not_found_status_names_the_status():
     poller = ConfigPoller(report=quiet)
-    error = expect_error(ConfigError, lambda: check(poller, FakeHttpServer(("GET", response(status=404, body="{}")))))
+    error = expect_error(HttpError, lambda: check(poller, FakeHttpServer(("GET", response(status=404, body="{}")))))
     assert "404" in str(error), str(error)
 
 

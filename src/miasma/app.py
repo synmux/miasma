@@ -41,6 +41,7 @@ from miasma.sensor_check import sensor_checks
 from miasma.sensor_check_screen import show_sensor_check
 from miasma.storage import forbid_flash_writes, mount_sd_card
 from miasma.telemetry import telemetry_payload
+from miasma.trust_bundle import TrustBundle
 from miasma.ui import Ui
 from miasma.wifi import WifiLink, open_station
 
@@ -82,6 +83,7 @@ def _start_network(
         log_relay=log_relay,
         network_time=NetworkTime(),
         on_network_time=on_network_time,
+        trust_bundle=TrustBundle(),
     )
 
 

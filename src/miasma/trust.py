@@ -32,6 +32,11 @@ the roots still verify it, at the slower speed. WE1 expires on 2029-02-20.
 | USERTrust RSA Certification Authority | Sectigo, RSA | Jan 18 23:59:59 2038 GMT | crt.sh by SHA-256 |
 | DigiCert Global Root G2 | DigiCert, RSA, which assets.emqx.com chains to | Jan 15 12:00:00 2038 GMT | https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem |
 
+These are only the anchors that Miasma starts with. Once the clock is set, `miasma.trust_bundle` fetches the root
+certificates that a browser trusts and adds them to a new context beside these, which `use_web_context()` then puts in
+use, so that a config file can name a broker or a CA file on any site that a browser would accept. These anchors stay
+first in that context, so syn.horse never depends on the bundle.
+
 mbedtls checks every certificate's dates against the Presto's clock, which reads 2021-01-01 until the DS3231 sets it,
 so a verified connection must wait for the clock. A context costs about 27 KB of heap and 60 to 80 ms to build, so
 `web_tls_context()` builds one and keeps it.
@@ -363,8 +368,16 @@ def tls_context(certificates_pem: "str | bytes") -> "SSLContext":
 
 
 def web_tls_context() -> "SSLContext":
-    """The context for HTTPS to the web, built from WEB_TRUST_ANCHORS_PEM on the first call and kept."""
+    """The context for HTTPS to the web: the one that `use_web_context()` gave, or else one built from
+    WEB_TRUST_ANCHORS_PEM on the first call and kept."""
     global _web_context
     if _web_context is None:
         _web_context = tls_context(WEB_TRUST_ANCHORS_PEM)
     return _web_context
+
+
+def use_web_context(context: "SSLContext"):
+    """Use `context` for HTTPS to the web from now on. `miasma.trust_bundle` gives one that holds the built-in anchors
+    and every root certificate that a browser trusts. A connection already open keeps the context it opened with."""
+    global _web_context
+    _web_context = context

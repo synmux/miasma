@@ -284,3 +284,25 @@ def http_request(
         return reader.response()
     finally:
         connection.close()
+
+
+def get_if_changed(
+    url: str,
+    etag: "str | None",
+    max_body_bytes: int = MAX_BODY_BYTES,
+    request: "Callable[..., Generator[None, None, HttpResponse]]" = http_request,
+) -> "Generator[None, None, HttpResponse | None]":
+    """GET `url` and return the response, unless `etag` is not None and a HEAD finds the same ETag, when it returns
+    None. The config file and the trust bundle both check this way: a HEAD costs a few hundred bytes, and only a new
+    ETag brings the whole file. Raises HttpError, naming the status, for one other than 200, and whatever `request`
+    raises."""
+    if etag is not None:
+        head = yield from request("HEAD", url)
+        if head.status != 200:
+            raise HttpError(f"HEAD {url} answered {head.status}")
+        if head.header("etag") == etag:
+            return None
+    response = yield from request("GET", url, max_body_bytes=max_body_bytes)
+    if response.status != 200:
+        raise HttpError(f"GET {url} answered {response.status}")
+    return response
