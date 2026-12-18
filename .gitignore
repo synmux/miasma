@@ -10,7 +10,7 @@ __pycache__/
 /typings/
 
 # Wi-Fi and other credentials. Copy src/secrets.example.py to src/secrets.py.
-src/secrets.py
+/src/secrets.py
 
 # Compiled MicroPython bytecode produced by mpy-cross
 *.mpy
@@ -21,6 +21,7 @@ src/secrets.py
 
 # Serial console logs from `just logger`, and card logs pulled from the Presto.
 /logs/
+!/logs/.keep
 
 # Anything unencrypted in the backups
 /backups/*
