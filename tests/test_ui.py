@@ -22,6 +22,7 @@ from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
 from miasma.theme import LATTE, MOCHA
 from miasma.touch_gestures import CONTACT_SETTLE_MS
 from miasma.ui import Ui
+from miasma.verdicts import GAS_SETTLE_MS
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 21, 5, 0)
 
@@ -142,11 +143,11 @@ def test_every_page_draws_with_every_sensor_in_both_themes():
         draw_every_page(screen)
 
 
-def co2_level_on_the_verdicts_page(screen: Screen) -> "str | None":
+def level_on_the_verdicts_page(screen: Screen, quantity: str) -> "str | None":
     for region in page_regions(VERDICTS, screen.ui.navigator, screen.monitor):
-        if region.kind == VERDICT_TILE and region.view.quantity == "co2":  # pyright: ignore[reportAttributeAccessIssue] - a ReadingVerdict
+        if region.kind == VERDICT_TILE and region.view.quantity == quantity:  # pyright: ignore[reportAttributeAccessIssue] - a ReadingVerdict
             return region.view.level  # pyright: ignore[reportAttributeAccessIssue] - a ReadingVerdict
-    raise AssertionError("the Verdicts page has no CO2 tile")
+    raise AssertionError(f"the Verdicts page has no {quantity} tile")
 
 
 def home_card_level(screen: Screen) -> "str | None":
@@ -167,15 +168,32 @@ def test_home_judges_with_the_bands_the_config_file_gave_the_monitor():
 def test_the_pages_judge_with_the_bands_the_config_file_gave_the_monitor():
     screen = Screen()
     feed_everything(screen.monitor.conditions)
-    assert co2_level_on_the_verdicts_page(screen) == "stale"
+    assert level_on_the_verdicts_page(screen, "co2") == "stale"
     screen.monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(1300, 1400, 1500, 1600)))
-    assert co2_level_on_the_verdicts_page(screen) == "fresh"
+    assert level_on_the_verdicts_page(screen, "co2") == "fresh"
     draw_every_page(screen)
     screen.monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(1000, 1250, 1500, 2000)))
-    assert co2_level_on_the_verdicts_page(screen) == "fair"
+    assert level_on_the_verdicts_page(screen, "co2") == "fair"
     draw_every_page(screen)
     screen.monitor.apply_verdict_limits(VerdictLimits())
-    assert co2_level_on_the_verdicts_page(screen) == "stale"
+    assert level_on_the_verdicts_page(screen, "co2") == "stale"
+
+
+def test_the_verdicts_page_judges_the_gas_only_with_the_bands_the_config_file_gave():
+    screen = Screen()
+    feed_everything(screen.monitor.conditions)
+    # The gas plate settles for half an hour, after which everything is noted again, because readings go stale.
+    fake_clock.advance(GAS_SETTLE_MS)
+    feed_everything(screen.monitor.conditions)
+    assert level_on_the_verdicts_page(screen, "gas") is None, "52.3 kohm has no level without boundaries"
+    screen.monitor.apply_verdict_limits(VerdictLimits(gas_kohm=(80, 60, 55, 50)))
+    assert level_on_the_verdicts_page(screen, "gas") == "poor"
+    draw_every_page(screen)
+    screen.monitor.apply_verdict_limits(VerdictLimits(gas_kohm=(50, 30, 15, 8)))
+    assert level_on_the_verdicts_page(screen, "gas") == "fresh"
+    draw_every_page(screen)
+    screen.monitor.apply_verdict_limits(VerdictLimits())
+    assert level_on_the_verdicts_page(screen, "gas") is None
 
 
 def test_settling_particles_dark_and_saturated_light_and_a_notice_all_draw():

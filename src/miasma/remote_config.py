@@ -31,11 +31,14 @@ sets the seconds between telemetry messages, from MIN_TELEMETRY_INTERVAL_S to MA
 the telemetry keeps its own default. A malformed optional key fails the whole file like any other bad setting.
 
 `verdicts`, beside `mqtt`, sets the boundaries between the five levels of the readings that Home's verdict card judges.
-Each reading in it, `co2_ppm`, `pm2_5_ug_per_m3` and `light_kelvin`, is optional, and holds all four of `fresh`, `fair`,
-`stale` and `poor`, the highest value of each level, which must rise strictly from `fresh` to `poor`. A reading that the
-file leaves out keeps the limits that `miasma.verdicts` holds in code. `RemoteConfig.verdict_limits` keeps what the file
-says, and `miasma.verdicts.bands_from_config()` turns it into what the judging uses. `light_kelvin` is read and kept but
-nothing uses it yet, because Miasma does not measure colour temperature.
+Each reading in it, `co2_ppm`, `pm2_5_ug_per_m3`, `gas_kohm` and `light_kelvin`, is optional, and holds all four of
+`fresh`, `fair`, `stale` and `poor`. `co2_ppm`, `pm2_5_ug_per_m3` and `light_kelvin` give the highest value of each
+level, and must rise strictly from `fresh` to `poor`. `gas_kohm` gives the lowest value of each level, in kohm, because
+a lower gas resistance means more VOCs, and must fall strictly. A reading that the file leaves out keeps the limits that
+`miasma.verdicts` holds in code, and the gas resistance has none, so without `gas_kohm` it has no level.
+`RemoteConfig.verdict_limits` keeps what the file says, and `miasma.verdicts.bands_from_config()` turns it into what the
+judging uses. `light_kelvin` is read and kept but nothing uses it yet, because Miasma does not measure colour
+temperature.
 """
 
 import json
@@ -123,9 +126,10 @@ class MqttSettings:
 class VerdictLimits:
     """The boundaries between the five levels that the config file's `verdicts` gives, for each reading. A reading is
     None when the file does not give it, and then `miasma.verdicts` keeps its own limits for it. Otherwise it is four
-    numbers, in the order fresh, fair, stale, poor, each the highest value of its level, rising. Every number is in the
-    unit that the key names, which is the unit the screen shows. `gas_kohm` is None until the gas resistance's bands
-    can be read."""
+    numbers, in the order fresh, fair, stale, poor. `co2_ppm`, `pm2_5_ug_per_m3` and `light_kelvin` hold the highest
+    value of each level, and rise. `gas_kohm` holds the lowest value of each level, and falls, because a lower gas
+    resistance means more VOCs. Every number is in the unit that the key names, which is the unit the screen shows, so
+    the gas resistance is in kohm, as `miasma.conditions` and `miasma.history` keep it."""
 
     def __init__(
         self,
@@ -296,24 +300,27 @@ def _verdict_limits(verdicts: dict) -> VerdictLimits:
     """The `verdicts` object: each reading in it is optional, and one that is there must hold every boundary. The
     reading's key must hold an object when it is there, as the firmware's `json` drops a key left without a value."""
     return VerdictLimits(
-        co2_ppm=_boundaries(verdicts, "co2_ppm", "verdicts.co2_ppm"),
-        pm2_5_ug_per_m3=_boundaries(verdicts, "pm2_5_ug_per_m3", "verdicts.pm2_5_ug_per_m3"),
-        light_kelvin=_boundaries(verdicts, "light_kelvin", "verdicts.light_kelvin"),
+        co2_ppm=_boundaries(verdicts, "co2_ppm", "verdicts.co2_ppm", rising=True),
+        pm2_5_ug_per_m3=_boundaries(verdicts, "pm2_5_ug_per_m3", "verdicts.pm2_5_ug_per_m3", rising=True),
+        gas_kohm=_boundaries(verdicts, "gas_kohm", "verdicts.gas_kohm", rising=False),
+        light_kelvin=_boundaries(verdicts, "light_kelvin", "verdicts.light_kelvin", rising=True),
     )
 
 
-def _boundaries(verdicts: dict, key: str, path: str) -> "tuple | None":
+def _boundaries(verdicts: dict, key: str, path: str, rising: bool) -> "tuple | None":
     """One reading's four boundaries in level order, or None when the file leaves the reading out. Each is a number
     above 0 that is not infinite. JSON's true and false arrive as bool, which Python counts as int, so neither passes,
     and a number too large for a float, which arrives as inf, does not either. The boundaries must rise strictly from
-    fresh to poor."""
+    fresh to poor, or fall strictly when `rising` is False."""
     if key not in verdicts:
         return None
     section = _child_object(verdicts, key, path)
     boundaries = tuple(_boundary(section, level, path) for level in BOUNDARY_LEVELS)
     for index in range(len(boundaries) - 1):
-        if not boundaries[index] < boundaries[index + 1]:
-            raise ConfigError(f"{path} must rise from {BOUNDARY_LEVELS[0]} to {BOUNDARY_LEVELS[-1]}")
+        lower, upper = boundaries[index], boundaries[index + 1]
+        if not (lower < upper if rising else lower > upper):
+            direction = "rise" if rising else "fall"
+            raise ConfigError(f"{path} must {direction} from {BOUNDARY_LEVELS[0]} to {BOUNDARY_LEVELS[-1]}")
     return boundaries
 
 

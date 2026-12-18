@@ -298,27 +298,26 @@ def test_verdicts_gives_the_boundaries_between_the_levels_in_level_order():
     assert config.verdict_limits.co2_ppm == (700, 900, 1200, 1800)
     assert config.verdict_limits.pm2_5_ug_per_m3 == (10, 20, 40, 60)
     assert config.verdict_limits.light_kelvin == (2700, 3500, 4500, 5500)
-    assert config.verdict_limits.gas_kohm is None
+    assert config.verdict_limits.gas_kohm == (50, 30, 15, 8)
     assert config.relay_logs is True and config.telemetry_interval_s is None
     assert config.mqtt.auth_required is True
 
 
 def test_each_reading_may_be_left_out_alone():
-    for key, attribute in (
-        ("co2_ppm", "co2_ppm"),
-        ("pm2_5_ug_per_m3", "pm2_5_ug_per_m3"),
-        ("light_kelvin", "light_kelvin"),
-    ):
+    readings = ("co2_ppm", "pm2_5_ug_per_m3", "gas_kohm", "light_kelvin")
+    for left_out in readings:
         document = json.loads(WITH_VERDICT_LIMITS)
-        del document["verdicts"][key]
+        del document["verdicts"][left_out]
         limits = parse_config(config_text(document)).verdict_limits
-        assert getattr(limits, attribute) is None, key
-        assert len([name for name in ("co2_ppm", "pm2_5_ug_per_m3", "light_kelvin") if getattr(limits, name)]) == 2
+        assert getattr(limits, left_out) is None, left_out
+        for kept in readings:
+            if kept != left_out:
+                assert getattr(limits, kept) is not None, (left_out, kept)
     document = json.loads(WITH_VERDICT_LIMITS)
-    document["verdicts"] = {"co2_ppm": document["verdicts"]["co2_ppm"]}
+    document["verdicts"] = {"gas_kohm": document["verdicts"]["gas_kohm"]}
     limits = parse_config(config_text(document)).verdict_limits
-    assert limits.co2_ppm == (700, 900, 1200, 1800)
-    assert limits.pm2_5_ug_per_m3 is None and limits.light_kelvin is None
+    assert limits.gas_kohm == (50, 30, 15, 8)
+    assert limits.co2_ppm is None and limits.pm2_5_ug_per_m3 is None and limits.light_kelvin is None
     document["verdicts"] = {}
     assert parse_config(config_text(document)).verdict_limits == VerdictLimits()
 
@@ -331,6 +330,8 @@ def test_boundaries_may_have_a_fraction_and_unknown_keys_are_ignored():
     }
     limits = parse_config(config_text(document)).verdict_limits
     assert limits.co2_ppm == (799.5, 1000, 1500.25, 2000)
+    document["verdicts"] = {"gas_kohm": {"fresh": 50.5, "fair": 30, "stale": 15, "poor": 7.5}}
+    assert parse_config(config_text(document)).verdict_limits.gas_kohm == (50.5, 30, 15, 7.5)
 
 
 def test_the_boundaries_are_read_whatever_order_the_file_lists_the_levels_in():
@@ -352,7 +353,7 @@ def test_every_verdicts_setting_is_checked_and_a_bad_one_is_named_by_its_path():
         document["verdicts"] = bad_stanza
         error = expect_error(ConfigError, lambda document=document: parse_config(config_text(document)))
         assert "verdicts must be a JSON object" in str(error), str(error)
-    for key in ("co2_ppm", "pm2_5_ug_per_m3", "light_kelvin"):
+    for key in ("co2_ppm", "pm2_5_ug_per_m3", "gas_kohm", "light_kelvin"):
         path = "verdicts." + key
         for bad_reading in (True, None, 7, "800", [800, 1000, 1500, 2000]):
             check_verdicts_rejected(
@@ -415,6 +416,29 @@ def test_the_boundaries_of_a_rising_reading_must_rise_from_fresh_to_poor():
     assert parse_config(config_text(document)).verdict_limits.co2_ppm == (1, 2, 3, 3.5)
 
 
+def test_the_boundaries_of_the_gas_resistance_must_fall_from_fresh_to_poor():
+    for boundaries in (
+        (50, 50, 15, 8),
+        (50, 30, 30, 8),
+        (50, 30, 15, 15),
+        (8, 15, 30, 50),
+        (50, 15, 30, 8),
+        (1, 9, 7, 8),
+    ):
+        check_verdicts_rejected(
+            lambda verdicts, boundaries=boundaries: verdicts.update(
+                {"gas_kohm": dict(zip(("fresh", "fair", "stale", "poor"), boundaries))}
+            ),
+            "verdicts.gas_kohm must fall from fresh to poor",
+        )
+    document = published()
+    document["verdicts"] = {"gas_kohm": {"fresh": 50, "fair": 30, "stale": 15, "poor": 7.5}}
+    assert parse_config(config_text(document)).verdict_limits.gas_kohm == (50, 30, 15, 7.5)
+    document["verdicts"] = {"gas_kohm": {"fresh": 1, "fair": 2, "stale": 3, "poor": 4}}
+    error = expect_error(ConfigError, lambda: parse_config(config_text(document)))
+    assert "verdicts.gas_kohm must fall from fresh to poor" in str(error), str(error)
+
+
 def test_a_boundary_so_large_that_it_overflows_a_float_still_leaves_the_file_parsing():
     # MicroPython's integers have no limit, and a float converts to inf. Whatever a file holds, the pages must still
     # draw, so reading_verdicts() is checked on it in tests/test_verdicts.py. Here the file parses or raises
@@ -445,6 +469,9 @@ def test_configs_that_differ_only_in_the_verdict_limits_are_not_equal():
     assert stricter != RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(pm2_5_ug_per_m3=(700, 900, 1200, 1800)))
     assert stricter != RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(light_kelvin=(700, 900, 1200, 1800)))
     assert stricter != RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(gas_kohm=(1800, 1200, 900, 700)))
+    gassy = RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(gas_kohm=(50, 30, 15, 8)))
+    assert default != gassy and gassy != default and (default == gassy) is False
+    assert gassy != RemoteConfig(default.mqtt, verdict_limits=VerdictLimits(gas_kohm=(50, 30, 15, 7.5)))
     assert parse_config(WITH_VERDICT_LIMITS) != parse_config(PUBLISHED_WITH_AUTH)
     assert parse_config(WITH_VERDICT_LIMITS) == parse_config(WITH_VERDICT_LIMITS)
     assert (parse_config(WITH_VERDICT_LIMITS) != parse_config(WITH_VERDICT_LIMITS)) is False
@@ -570,6 +597,13 @@ def test_a_check_that_changes_only_the_verdict_limits_returns_the_new_config():
     )
     changed = check(poller, server)
     assert changed is not None and changed.verdict_limits.co2_ppm == (700, 900, 1200, 1900)
+    # A change to the gas boundaries alone applies too.
+    document["verdicts"]["gas_kohm"]["poor"] = 7.5
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"five"', body=b"")), ("GET", response(etag='"five"', body=config_text(document)))
+    )
+    gassier = check(poller, server)
+    assert gassier is not None and gassier.verdict_limits.gas_kohm == (50, 30, 15, 7.5)
 
 
 def test_the_etag_kept_is_the_one_on_the_body_that_was_read():

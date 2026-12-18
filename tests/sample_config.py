@@ -143,9 +143,10 @@ WITH_TELEMETRY_EVERY_MINUTE = """{
 """
 
 # A file that is not one syn published: the file of 2026-12-18 with the optional key `verdicts`, which sets the
-# boundaries between the five levels of CO2, PM2.5 and the light, as the tests for it need. The CO2 and PM2.5 numbers
-# differ from Miasma's own defaults, and the light's, in kelvin, wait for Miasma to measure colour temperature.
-# `remote/config.example.json` shows the CO2 and PM2.5 keys at their defaults.
+# boundaries between the five levels of CO2, PM2.5, the gas resistance and the light, as the tests for it need. The
+# CO2 and PM2.5 numbers differ from Miasma's own defaults, the gas resistance's, in kohm, fall from fresh to poor
+# because a lower resistance means more VOCs, and the light's, in kelvin, wait for Miasma to measure colour
+# temperature. `remote/config.example.json` shows the CO2 and PM2.5 keys at their defaults.
 WITH_VERDICT_LIMITS = """{
   "mqtt": {
     "auth": {
@@ -182,6 +183,12 @@ WITH_VERDICT_LIMITS = """{
       "fresh": 700,
       "poor": 1800,
       "stale": 1200
+    },
+    "gas_kohm": {
+      "fair": 30,
+      "fresh": 50,
+      "poor": 8,
+      "stale": 15
     },
     "light_kelvin": {
       "fair": 3500,

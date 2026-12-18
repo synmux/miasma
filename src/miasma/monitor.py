@@ -132,6 +132,12 @@ class Monitor:
             if wanted.particles != before.particles:
                 self.verdict_memory.forget("particles")
                 lines.append(_limits_line("PM2.5", wanted.particles, PARTICLES_LIMITS_UG_PER_M3, "ug/m3"))
+            if wanted.gas_kohm != before.gas_kohm:
+                self.verdict_memory.forget("gas")
+                if wanted.gas_kohm is None:
+                    lines.append("config: gas limits removed; gas has no level again")
+                else:
+                    lines.append(f"config: gas limits {_limits_text(wanted.gas_kohm)} kohm, as the config file asks")
             if wanted.light_kelvin != before.light_kelvin:
                 if wanted.light_kelvin is None:
                     lines.append("config: light limits removed")

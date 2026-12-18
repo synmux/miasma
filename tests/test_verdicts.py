@@ -13,6 +13,8 @@ from miasma.verdicts import (
     CO2_MARGIN_PPM,
     CO2_PERSIST_MINUTES,
     DEFAULT_BANDS,
+    GAS_AVERAGE_MINUTES,
+    GAS_MARGIN_FRACTION,
     GAS_SETTLE_MS,
     LEVELS,
     LIGHT_FLOOR_MW_PER_M2,
@@ -20,6 +22,7 @@ from miasma.verdicts import (
     PARTICLES_CONFIRM_MINUTES,
     PARTICLES_LIMITS_UG_PER_M3,
     Bands,
+    ReadingVerdict,
     VerdictMemory,
     bands_from_config,
     card_view,
@@ -60,7 +63,7 @@ class Room:
         self.history = History()
         self.memory = VerdictMemory()
 
-    def series(self, quantity: str, values_oldest_first: "list[int]"):
+    def series(self, quantity: str, values_oldest_first: "list[int] | list[float]"):
         """One reading a minute, the last in the running minute. The history ignores a reading older than its newest
         minute, so readings go in oldest first."""
         for index, value in enumerate(values_oldest_first):
@@ -78,6 +81,18 @@ class Room:
     def pm2_5(self, ug_per_m3: int, minutes: int = 1):
         self.series("particles", [ug_per_m3] * minutes)
         self.conditions.note_pmsa003i(particles(ug_per_m3), 0)
+
+    def gas(self, kohm: float, minutes: int = 1, settled: bool = True):
+        """A gas resistance of `kohm` for the last `minutes`, noted through the BME690's reading as the sensor reports
+        it. The first call lets the gas plate settle, unless `settled` is False, which advances the fake clock by
+        GAS_SETTLE_MS."""
+        self.series("gas", [kohm] * minutes)
+        reading = bme690.Bme690Reading(21.0, 101_300.0, 45.0, kohm * 1000, True, True)
+        self.conditions.note_bme690(reading)
+        first_age_ms = self.conditions.first_reading_age_ms("gas")
+        if settled and first_age_ms is not None and first_age_ms < GAS_SETTLE_MS:
+            fake_clock.advance(GAS_SETTLE_MS)
+            self.conditions.note_bme690(reading)
 
     def verdicts(self, clock_set: bool = True, bands: Bands = DEFAULT_BANDS) -> dict:
         verdicts = reading_verdicts(self.conditions, self.history, self.now_s, clock_set, self.memory, bands)
@@ -317,7 +332,7 @@ def test_the_config_files_levels_are_the_first_four_of_the_verdict_levels():
 def test_the_default_bands_are_the_sourced_limits_and_nothing_else():
     assert DEFAULT_BANDS.co2 == CO2_LIMITS_PPM
     assert DEFAULT_BANDS.particles == PARTICLES_LIMITS_UG_PER_M3
-    assert DEFAULT_BANDS.gas_kohm is None
+    assert DEFAULT_BANDS.gas_kohm is None  # the gas resistance has no limits of its own
     assert DEFAULT_BANDS.light_kelvin is None
     assert Bands() == DEFAULT_BANDS
 
@@ -467,3 +482,215 @@ def test_the_example_config_file_shows_the_default_limits_and_so_changes_nothing
     assert config.verdict_limits.co2_ppm is not None and config.verdict_limits.pm2_5_ug_per_m3 is not None
     assert config.verdict_limits.gas_kohm is None and config.verdict_limits.light_kelvin is None
     assert bands_from_config(config.verdict_limits) == DEFAULT_BANDS
+
+
+GAS_KOHM = (50, 30, 15, 8)
+
+
+def gas_bands(boundaries: tuple = GAS_KOHM) -> Bands:
+    return bands_from_config(VerdictLimits(gas_kohm=boundaries))
+
+
+def gas_verdict(room: Room, bands: Bands) -> ReadingVerdict:
+    return room.verdicts(bands=bands)["gas"]
+
+
+def test_gas_advice_names_the_smell_and_the_fresh_air():
+    assert ADVICE["gas"] == {
+        "stale": "Open a window",
+        "poor": "Find the smell, air out",
+        "foul": "Air the whole room now",
+    }
+
+
+def test_the_gas_boundaries_are_kohm_as_given_the_lowest_value_of_each_level():
+    assert gas_bands().gas_kohm == (("fresh", 50), ("fair", 30), ("stale", 15), ("poor", 8))
+    assert gas_bands((50, 30, 15, 7.5)).gas_kohm == (("fresh", 50), ("fair", 30), ("stale", 15), ("poor", 7.5))
+    assert gas_bands().co2 == CO2_LIMITS_PPM and gas_bands().particles == PARTICLES_LIMITS_UG_PER_M3
+    assert gas_bands() != DEFAULT_BANDS and gas_bands() == gas_bands() and gas_bands() != gas_bands((50, 30, 15, 7))
+
+
+def test_a_lower_gas_resistance_is_a_worse_level():
+    expected = (
+        (60, "fresh"),
+        (50, "fresh"),
+        (49.9, "fair"),
+        (30, "fair"),
+        (29.9, "stale"),
+        (15, "stale"),
+        (14.9, "poor"),
+        (8, "poor"),
+        (7.9, "foul"),
+        (1, "foul"),
+    )
+    for kohm, level in expected:
+        room = Room()
+        room.gas(kohm, minutes=GAS_AVERAGE_MINUTES)
+        assert gas_verdict(room, gas_bands()).level == level, (kohm, level)
+
+
+def test_a_boundary_in_kohm_compares_directly_with_a_reading_in_kohm():
+    bands = gas_bands((50, 20, 15, 8))
+    at_boundary = Room()
+    at_boundary.gas(20.0, minutes=GAS_AVERAGE_MINUTES)
+    # Conditions keeps the gas resistance in kohm, so a boundary of 20 sits on a reading of 20.0 kohm.
+    assert at_boundary.conditions.latest_value("gas") == 20.0
+    assert gas_verdict(at_boundary, bands).level == "fair"
+    below = Room()
+    below.gas(19.9, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(below, bands).level == "stale"
+    thousand_times_too_big = Room()
+    thousand_times_too_big.gas(20_000.0, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(thousand_times_too_big, bands).level == "fresh"
+
+
+def test_a_mean_that_the_history_keeps_just_under_a_boundary_still_counts_as_on_it():
+    # The history keeps single-precision floats, so five minutes of 20.3 average 20.2999994.
+    for boundary in (20.3, 33.7, 50.1, 19.9):
+        bands = gas_bands((boundary + 20, boundary, boundary - 5, boundary - 10))
+        room = Room()
+        room.gas(boundary, minutes=GAS_AVERAGE_MINUTES)
+        assert gas_verdict(room, bands).level == "fair", boundary
+
+
+def test_gas_is_judged_on_its_five_minute_mean_and_names_it_in_kohm():
+    room = Room()
+    room.series("gas", [60, 60, 60, 60, 5])
+    room.conditions.note_bme690(bme690.Bme690Reading(21.0, 101_300.0, 45.0, 5000.0, True, True))
+    fake_clock.advance(GAS_SETTLE_MS)
+    room.conditions.note_bme690(bme690.Bme690Reading(21.0, 101_300.0, 45.0, 5000.0, True, True))
+    verdict = gas_verdict(room, gas_bands())
+    assert verdict.reading == "49.0 kohm"
+    assert verdict.level == "fair"
+    assert verdict.reason == "Gas 49.0 kohm over 5 min"
+    assert verdict.advice is None
+
+
+def test_gas_advice_comes_with_stale_or_worse():
+    for kohm, level, advice in (
+        (20, "stale", ADVICE["gas"]["stale"]),
+        (10, "poor", ADVICE["gas"]["poor"]),
+        (5, "foul", ADVICE["gas"]["foul"]),
+        (40, "fair", None),
+        (80, "fresh", None),
+    ):
+        room = Room()
+        room.gas(kohm, minutes=GAS_AVERAGE_MINUTES)
+        verdict = gas_verdict(room, gas_bands())
+        assert (verdict.level, verdict.advice) == (level, advice), kohm
+
+
+def test_without_gas_boundaries_the_gas_has_no_level_however_much_history_there_is():
+    room = Room()
+    room.gas(5, minutes=GAS_AVERAGE_MINUTES)
+    verdict = room.verdicts()["gas"]
+    assert verdict.level is None and verdict.advice is None
+    assert verdict.reading == "5.0 kohm"
+    assert room.verdicts(bands=bands_from_config(VerdictLimits(co2_ppm=STRICT_CO2_PPM)))["gas"].level is None
+
+
+def test_gas_settles_for_thirty_minutes_even_with_boundaries():
+    room = Room()
+    room.gas(5, minutes=GAS_AVERAGE_MINUTES, settled=False)
+    verdict = gas_verdict(room, gas_bands())
+    assert verdict.reading == "settling" and verdict.level is None
+    # The first note has gone by then, so each check notes the reading again, which leaves the first age alone.
+    fake_clock.advance(GAS_SETTLE_MS - 1)
+    room.gas(5, minutes=GAS_AVERAGE_MINUTES, settled=False)
+    verdict = gas_verdict(room, gas_bands())
+    assert verdict.reading == "settling" and verdict.level is None
+    fake_clock.advance(1)
+    room.gas(5, minutes=GAS_AVERAGE_MINUTES, settled=False)
+    assert gas_verdict(room, gas_bands()).level == "foul"
+
+
+def test_gas_with_no_minute_mean_yet_shows_the_reading_and_no_level():
+    room = Room()
+    room.conditions.note_bme690(bme690.Bme690Reading(21.0, 101_300.0, 45.0, 52_340.0, True, True))
+    fake_clock.advance(GAS_SETTLE_MS)
+    room.conditions.note_bme690(bme690.Bme690Reading(21.0, 101_300.0, 45.0, 52_340.0, True, True))
+    verdict = gas_verdict(room, gas_bands())
+    assert verdict.reading == "52.3 kohm"
+    assert verdict.level is None
+
+
+def test_gas_worsens_at_once():
+    room = Room()
+    room.gas(60, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(room, gas_bands()).level == "fresh"
+    room.later(GAS_AVERAGE_MINUTES)
+    room.gas(14, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(room, gas_bands()).level == "poor"
+
+
+def test_gas_improves_only_once_ten_per_cent_past_the_better_levels_boundary():
+    fair_boundary = GAS_KOHM[1]
+    room = Room()
+    room.gas(20, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(room, gas_bands()).level == "stale"
+    # Just over the boundary of fair is not enough, and neither is a hair under a tenth past it.
+    for kohm in (fair_boundary + 0.5, fair_boundary * (1 + GAS_MARGIN_FRACTION) - 0.5):
+        room.later(GAS_AVERAGE_MINUTES)
+        room.gas(kohm, minutes=GAS_AVERAGE_MINUTES)
+        assert gas_verdict(room, gas_bands()).level == "stale", kohm
+    room.later(GAS_AVERAGE_MINUTES)
+    room.gas(fair_boundary * (1 + GAS_MARGIN_FRACTION) + 0.5, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(room, gas_bands()).level == "fair"
+
+
+def test_a_gas_level_improves_one_step_to_the_best_level_that_the_margin_allows():
+    room = Room()
+    room.gas(5, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(room, gas_bands()).level == "foul"
+    room.later(GAS_AVERAGE_MINUTES)
+    room.gas(70, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(room, gas_bands()).level == "fresh"
+
+
+def test_the_gas_memory_is_dropped_when_the_reading_goes():
+    negated = (("fresh", -50), ("fair", -30), ("stale", -15), ("poor", -8))
+    room = Room()
+    room.memory.settle("gas", "stale", -20, negated, lambda boundary: 3)
+    assert room.memory.settle("gas", "fair", -29, negated, lambda boundary: 3) == "stale", "held by the margin"
+    gas_verdict(room, gas_bands())  # no gas reading at all
+    assert room.memory.settle("gas", "fair", -29, negated, lambda boundary: 3) == "fair"
+
+
+def test_the_gas_memory_is_dropped_when_there_is_no_mean_to_judge():
+    negated = (("fresh", -50), ("fair", -30), ("stale", -15), ("poor", -8))
+    room = Room()
+    room.memory.settle("gas", "stale", -20, negated, lambda boundary: 3)
+    reading = bme690.Bme690Reading(21.0, 101_300.0, 45.0, 52_340.0, True, True)
+    room.conditions.note_bme690(reading)
+    fake_clock.advance(GAS_SETTLE_MS)
+    room.conditions.note_bme690(reading)
+    assert gas_verdict(room, gas_bands()).level is None, "a reading with no minute means has no level"
+    assert room.memory.settle("gas", "fair", -29, negated, lambda boundary: 3) == "fair"
+
+
+def test_the_worst_gas_decides_home_and_names_itself_on_the_card():
+    room = Room()
+    room.gas(5, minutes=GAS_AVERAGE_MINUTES)
+    room.co2(450, minutes=1)
+    room.pm2_5(3, minutes=1)
+    verdicts = reading_verdicts(room.conditions, room.history, room.now_s, True, room.memory, gas_bands())
+    chosen = worst(verdicts)
+    assert chosen is not None and chosen.quantity == "gas"
+    card = card_view(verdicts)
+    assert (card.level, card.reason, card.advice) == ("foul", "Gas 5.0 kohm over 5 min", ADVICE["gas"]["foul"])
+
+
+def test_a_tie_with_gas_goes_to_the_reading_first_in_tile_order():
+    room = Room()
+    room.gas(20, minutes=GAS_AVERAGE_MINUTES)
+    room.co2(1200, minutes=1)
+    verdicts = reading_verdicts(room.conditions, room.history, room.now_s, True, room.memory, gas_bands())
+    chosen = worst(verdicts)
+    assert chosen is not None and chosen.level == "stale" and chosen.quantity == "co2"
+
+
+def test_gas_boundaries_too_large_for_a_float_judge_without_raising():
+    bands = gas_bands((10**400, 30, 15, 8))
+    room = Room()
+    room.gas(20, minutes=GAS_AVERAGE_MINUTES)
+    assert gas_verdict(room, bands).level in LEVELS

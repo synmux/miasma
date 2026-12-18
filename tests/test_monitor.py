@@ -263,11 +263,67 @@ def test_changed_limits_make_their_reading_improve_at_once_and_leave_the_others_
 def test_the_light_limits_leave_every_verdict_memory_alone():
     monitor = verdict_monitor(Messages())
     memory = monitor.verdict_memory
-    for key in ("co2", "particles", "light", "light page"):
+    for key in ("co2", "particles", "gas", "light", "light page"):
         memory.settle(key, "stale", 1100, CO2_LIMITS_PPM, lambda upper: 50)
     monitor.apply_verdict_limits(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
-    for key in ("co2", "particles", "light", "light page"):
+    for key in ("co2", "particles", "gas", "light", "light page"):
         assert memory.settle(key, "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "stale", key
+
+
+def test_new_gas_limits_apply_at_once_and_say_so_in_kohm():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(gas_kohm=(50, 30, 15, 7.5)))
+    assert monitor.bands.gas_kohm == (("fresh", 50), ("fair", 30), ("stale", 15), ("poor", 7.5))
+    assert monitor.bands.co2 == CO2_LIMITS_PPM and monitor.bands.particles == PARTICLES_LIMITS_UG_PER_M3
+    assert messages.lines == ["config: gas limits 50, 30, 15, 7.5 kohm, as the config file asks"]
+    monitor.apply_verdict_limits(VerdictLimits(gas_kohm=(50, 30, 15, 7.5)))
+    assert len(messages.lines) == 1, "the same limits again say nothing"
+    monitor.apply_verdict_limits(VerdictLimits(gas_kohm=(50, 30, 15, 8)))
+    assert messages.lines[-1] == "config: gas limits 50, 30, 15, 8 kohm, as the config file asks"
+
+
+def test_gas_limits_that_go_from_the_file_leave_the_gas_without_a_level_and_say_so():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(gas_kohm=(50, 30, 15, 8)))
+    messages.lines.clear()
+    monitor.apply_verdict_limits(VerdictLimits())
+    assert monitor.bands == DEFAULT_BANDS
+    assert messages.lines == ["config: gas limits removed; gas has no level again"]
+    monitor.apply_verdict_limits(None)
+    assert len(messages.lines) == 1
+
+
+def test_changed_gas_limits_make_the_gas_improve_at_once_and_leave_the_others_alone():
+    monitor = verdict_monitor(Messages())
+    memory = monitor.verdict_memory
+    negated = (("fresh", -50), ("fair", -30), ("stale", -15), ("poor", -8))
+    memory.settle("gas", "stale", -20, negated, lambda boundary: 3)
+    memory.settle("co2", "stale", 1100, CO2_LIMITS_PPM, lambda upper: 50)
+    assert memory.settle("gas", "fair", -29, negated, lambda boundary: 3) == "stale", "held by the margin"
+    monitor.apply_verdict_limits(VerdictLimits(gas_kohm=(50, 30, 15, 8)))
+    assert memory.settle("gas", "fair", -29, negated, lambda boundary: 3) == "fair"
+    assert memory.settle("co2", "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "stale", "CO2 keeps its level"
+
+
+def test_every_limit_that_changes_at_once_says_so_in_tile_order():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(
+        VerdictLimits(
+            co2_ppm=(700, 900, 1200, 1800),
+            pm2_5_ug_per_m3=(10, 20, 40, 60),
+            gas_kohm=(50, 30, 15, 8),
+            light_kelvin=(2700, 3500, 4500, 5500),
+        )
+    )
+    assert [line.split(" limits")[0] for line in messages.lines] == [
+        "config: CO2",
+        "config: PM2.5",
+        "config: gas",
+        "config: light",
+    ]
 
 
 def test_limits_that_cannot_be_applied_are_reported_and_never_raise():

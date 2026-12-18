@@ -3,9 +3,9 @@
 Four readings feed the verdict, in the order of the Verdicts page's tiles: CO2 from the SCD-41, PM2.5 from the
 PMSA003I, the BME690's gas resistance and the light's blue share from the AS7343. Each takes one of five levels, fresh,
 fair, stale, poor or foul, and a reading at stale or worse brings a line of advice. A reading that cannot be judged has
-no level: a missing sensor, the PMSA003I while it settles, the gas resistance, which has no level yet, light under
-10 lux, and the blue share outside the evening and the night. The worst level decides, and when two readings share it
-the first in tile order names it.
+no level: a missing sensor, the PMSA003I while it settles, the gas resistance unless the config file gives it
+boundaries, light under 10 lux, and the blue share outside the evening and the night. The worst level decides, and
+when two readings share it the first in tile order names it.
 
 The rules, each from "Verdicts" in README.md, which gives the sources:
 
@@ -22,8 +22,12 @@ The rules, each from "Verdicts" in README.md, which gives the sources:
   which `Bands` holds. syn chose on 2026-12-18 to make them configurable, so the file's numbers are syn's, and the
   limits above, which rest on sources, are what a reading uses when the file says nothing. The margins, the averaging
   and confirming windows, the floors and the light's cap stay in code.
-- The gas resistance has no level, because no source maps a raw resistance to one, and reads `settling` for
-  GAS_SETTLE_MS after its first reading, while the heated plate settles.
+- The gas resistance has a level only when the config file's `gas_kohm` gives its boundaries, because no source maps a
+  raw resistance to a level and each sensor reads differently. It reads `settling` for GAS_SETTLE_MS after its first
+  reading, while the heated plate settles. Then it is judged on the mean of the last GAS_AVERAGE_MINUTES one-minute
+  means, with no confirming window. A lower resistance is worse, so the boundaries are the lowest value of each level,
+  and a level improves only once the value is GAS_MARGIN_FRACTION past the better level's boundary. These rules are
+  Miasma's own choices, as "Verdicts" in README.md says.
 - The blue share counts only in `miasma.twilight`'s window, in the evening and at night, at 10 lux or more, against
   `miasma.light`'s limits. On Home and the Verdicts page it counts as LIGHT_LEVEL_CAP at worst, because no source sets
   a harm threshold for a blue share. The Light page keeps all five levels.
@@ -34,7 +38,7 @@ from micropython import const
 from miasma.layout import VERDICT_QUANTITIES
 from miasma.light import BLUE_SHARE_LIMITS, blue_share, is_dark, visible_irradiance
 from miasma.twilight import blue_light_window, in_blue_light_window
-from miasma.views import NoticeView, View, format_value
+from miasma.views import DECIMALS, NoticeView, View, format_value
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -61,6 +65,8 @@ PARTICLES_CONFIRM_MIN_MINUTES = const(45)
 PARTICLES_MARGIN_FRACTION = 0.1
 
 GAS_SETTLE_MS = const(30 * 60_000)
+GAS_AVERAGE_MINUTES = const(5)
+GAS_MARGIN_FRACTION = 0.1
 
 # 10 lux of daylight-like light, at about 7 mW/m2 over the visible bands per lux. Below it there is no light verdict.
 LIGHT_FLOOR_MW_PER_M2 = 70.0
@@ -74,6 +80,7 @@ ADVICE = {
         "poor": "Find and stop the source",
         "foul": "Stop the source, air out",
     },
+    "gas": {"stale": "Open a window", "poor": "Find the smell, air out", "foul": "Air the whole room now"},
     "light": {"stale": "Use a warmer lamp", "poor": "Switch to a warm lamp", "foul": "Dim or warm the lights"},
 }
 # The light card's own lines at fresh and fair, where the other cards say nothing.
@@ -83,9 +90,11 @@ LABELS = {"co2": "CO2", "particles": "PM2.5", "gas": "Gas", "light": "Light"}
 
 class Bands:
     """The boundaries between the five levels that judging uses. `co2` and `particles` are level-limit tuples, as
-    `level_for()` takes them, holding the highest value of each level, in ppm and ug/m3. `gas_kohm` is None, because
-    the gas resistance has no level, and `light_kelvin` is the config file's colour temperature boundaries, kept for
-    when Miasma measures colour temperature and judged by nothing yet, so it is None unless the file gives it."""
+    `level_for()` takes them, holding the highest value of each level, in ppm and ug/m3. `gas_kohm` is None unless the
+    config file gives it, and then the gas resistance has a level. Its tuple holds the lowest value of each level in
+    kohm, the unit of `Conditions` and `History`, because a lower resistance means more VOCs. `light_kelvin` is the
+    config file's colour temperature boundaries, kept for when Miasma measures colour temperature and judged by nothing
+    yet, so it is None unless the file gives it."""
 
     def __init__(
         self,
@@ -130,8 +139,9 @@ def bands_from_config(verdict_limits: "VerdictLimits | None") -> Bands:
         if verdict_limits.pm2_5_ug_per_m3 is None
         else _limits(verdict_limits.pm2_5_ug_per_m3)
     )
+    gas_kohm = None if verdict_limits.gas_kohm is None else _limits(verdict_limits.gas_kohm)
     light_kelvin = None if verdict_limits.light_kelvin is None else _limits(verdict_limits.light_kelvin)
-    return Bands(co2=co2, particles=particles, light_kelvin=light_kelvin)
+    return Bands(co2=co2, particles=particles, gas_kohm=gas_kohm, light_kelvin=light_kelvin)
 
 
 class ReadingVerdict(View):
@@ -303,15 +313,43 @@ def _particles_verdict(
     return ReadingVerdict("particles", text, level, _advice("particles", level), reason)
 
 
-def _gas_verdict(conditions: "Conditions") -> ReadingVerdict:
-    """The gas resistance, with no level: it has no fixed meaning without a baseline, as README.md explains."""
+def _gas_verdict(
+    conditions: "Conditions",
+    history: "History",
+    now_s: int,
+    memory: VerdictMemory,
+    limits_kohm: "tuple[tuple[str, float], ...] | None",
+) -> ReadingVerdict:
+    """The gas resistance in kohm. It has a level only when the config file gave `limits_kohm`, which hold the lowest
+    value of each level, because a lower resistance means more VOCs. Without them it shows the latest reading and no
+    level, as README.md explains. With them, the level follows CO2's rules without a confirming window: the mean of
+    the last GAS_AVERAGE_MINUTES one-minute means, which worsens at once and improves only once it is
+    GAS_MARGIN_FRACTION past the better level's boundary. The mean is rounded to the tile's decimals first, because
+    the history keeps single-precision floats, and a mean of readings that equal a boundary would otherwise fall just
+    under it."""
     value = conditions.latest_value("gas")
     if value is None:
+        memory.forget("gas")
         return ReadingVerdict("gas", "--")
     first_age_ms = conditions.first_reading_age_ms("gas")
     if first_age_ms is not None and first_age_ms < GAS_SETTLE_MS:
         return ReadingVerdict("gas", "settling")
-    return ReadingVerdict("gas", f"{format_value('gas', value)} kohm")
+    latest_text = f"{format_value('gas', value)} kohm"
+    if limits_kohm is None:
+        return ReadingVerdict("gas", latest_text)
+    mean = _mean_of(_minute_means(history, "gas", GAS_AVERAGE_MINUTES, now_s))
+    if mean is None:
+        memory.forget("gas")
+        return ReadingVerdict("gas", latest_text)
+    mean = round(mean, DECIMALS["gas"])
+    # The helpers that judge a value take limits that rise, so judge the resistance's negative against the negative
+    # boundaries. A lower resistance is then a higher value, the margin is a fraction of the boundary's size, and
+    # `settle()` improves a level only once the resistance is that fraction above the better level's boundary.
+    negated = tuple((level, -lowest) for level, lowest in limits_kohm)
+    level = level_for(-mean, negated)
+    level = memory.settle("gas", level, -mean, negated, lambda limit: abs(limit) * GAS_MARGIN_FRACTION)
+    text = f"{format_value('gas', mean)} kohm"
+    return ReadingVerdict("gas", text, level, _advice("gas", level), f"Gas {text} over {GAS_AVERAGE_MINUTES} min")
 
 
 def _share_text(share: float) -> str:
@@ -364,7 +402,7 @@ def reading_verdicts(
     verdicts = {
         "co2": _co2_verdict(conditions, history, now_s, memory, bands.co2),
         "particles": _particles_verdict(conditions, history, now_s, memory, bands.particles),
-        "gas": _gas_verdict(conditions),
+        "gas": _gas_verdict(conditions, history, now_s, memory, bands.gas_kohm),
         "light": _light_verdict(conditions, now_s, clock_set, memory),
     }
     return [verdicts[quantity] for quantity in VERDICT_QUANTITIES]
