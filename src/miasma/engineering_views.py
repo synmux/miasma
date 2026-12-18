@@ -282,8 +282,9 @@ def mqtt_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
     lines.append(("Traffic", "", HEADING))
     lines.append(("telemetry", f"{network.telemetry_sent} sent, {network.telemetry_skipped} skipped", NORMAL))
     relay = network.log_relay
-    waiting = 0 if relay is None else relay.waiting
-    lines.append(("logs", f"{network.log_lines_sent} sent, {waiting} waiting", NORMAL))
+    # While the config file has the relay off, the lines kept only pile up to the relay's limit, so "off" says more.
+    waiting = "off" if not network.relay_logs else f"{0 if relay is None else relay.waiting} waiting"
+    lines.append(("logs", f"{network.log_lines_sent} sent, {waiting}", NORMAL))
     commands = sources.commands
     if commands is not None:
         lines.append(("commands", f"{commands.handled} run, {commands.ignored} ignored", NORMAL))

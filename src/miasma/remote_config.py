@@ -21,8 +21,11 @@ Until a config file loads, the MQTT link uses DEFAULT_MQTT_SETTINGS: test.mosqui
 or plaintext, with the topics of the file that syn published on 2026-12-17. It keeps those settings while every check
 fails, so the telemetry and the log reach a broker even when syn.horse cannot be reached.
 
-Every setting so far applies without a restart: new MQTT settings make the network service drop its MQTT session and
-connect again with them, as `miasma.network_service` describes.
+Every setting so far applies without a restart. New MQTT settings make the network service drop its MQTT session and
+connect again with them, as `miasma.network_service` describes. The other settings, which `RemoteConfig` holds beside
+`mqtt`, apply without touching the session. All of them are optional, and each default is what Miasma did before the
+file had the key. `mqtt.logs.enabled`, false, stops the copy of the console that goes to the logs topic. A malformed
+optional key fails the whole file like any other bad setting.
 """
 
 import json
@@ -98,13 +101,22 @@ class MqttSettings:
 
 
 class RemoteConfig:
-    """Every setting in the config file that Miasma uses."""
+    """Every setting in the config file that Miasma uses. `mqtt` says where the broker is and what to publish to. The
+    other settings are optional, and each default is what Miasma did before the file had the key: `relay_logs` is
+    False when `mqtt.logs.enabled` is false, which stops the console's lines going to the logs topic. They sit here
+    and not in `MqttSettings` because a change to one must not end the MQTT session, which any change to
+    `MqttSettings` does. `__eq__` compares every setting, because `ConfigPoller.check_steps()` drops a config that
+    equals the one in use, so a setting left out would never apply when it alone changed."""
 
-    def __init__(self, mqtt: MqttSettings):
+    def __init__(self, mqtt: MqttSettings, relay_logs: bool = True):
         self.mqtt = mqtt
+        self.relay_logs = relay_logs
+
+    def _fields(self) -> tuple:
+        return (self.mqtt, self.relay_logs)
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, RemoteConfig) and self.mqtt == other.mqtt
+        return isinstance(other, RemoteConfig) and self._fields() == other._fields()
 
     def __ne__(self, other: object) -> bool:
         return not self == other
@@ -128,16 +140,14 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
         raise ConfigError("mqtt.ports.tcp needs a plaintext port, a tls port, or both")
     auth_required = False
     if "auth" in mqtt:
-        auth = _child_object(mqtt, "auth", "mqtt.auth")
-        if "enabled" not in auth:
-            raise ConfigError("mqtt.auth.enabled is missing")
-        auth_required = auth["enabled"]
-        if not isinstance(auth_required, bool):
-            raise ConfigError("mqtt.auth.enabled must be true or false")
+        auth_required = _enabled(_child_object(mqtt, "auth", "mqtt.auth"), "mqtt.auth")
         if auth_required and tls_port is None:
             raise ConfigError(
                 "mqtt.auth.enabled needs mqtt.ports.tcp.tls, because Miasma sends credentials only over TLS"
             )
+    relay_logs = True
+    if "logs" in mqtt:
+        relay_logs = _enabled(_child_object(mqtt, "logs", "mqtt.logs"), "mqtt.logs")
     topic = _child_object(mqtt, "topic", "mqtt.topic")
     subtopics = _child_object(topic, "subtopics", "mqtt.topic.subtopics")
     outbound = _child_object(subtopics, "out", "mqtt.topic.subtopics.out")
@@ -164,7 +174,8 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
             logs_topic=f"{root}/out/{_topic_part(outbound, 'logs', 'mqtt.topic.subtopics.out.logs')}",
             commands_topic=f"{root}/in/{_topic_part(inbound, 'commands', 'mqtt.topic.subtopics.in.commands')}",
             auth_required=auth_required,
-        )
+        ),
+        relay_logs=relay_logs,
     )
 
 
@@ -179,6 +190,17 @@ def _child_object(parent: dict, key: str, path: str) -> dict:
     child = parent[key]
     _require_object(child, path)
     return child
+
+
+def _enabled(section: dict, path: str) -> bool:
+    """A section's `enabled` flag. The key must be there, because the firmware's `json` drops a key left without a
+    value, and it must be true or false. JSON's true and false arrive as bool."""
+    if "enabled" not in section:
+        raise ConfigError(f"{path}.enabled is missing")
+    enabled = section["enabled"]
+    if not isinstance(enabled, bool):
+        raise ConfigError(f"{path}.enabled must be true or false")
+    return enabled
 
 
 def _string(parent: dict, key: str, path: str) -> str:

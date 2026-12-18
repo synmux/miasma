@@ -19,8 +19,15 @@ closes its generator, which closes its connection.
 
 While an MQTT session is up, every tick also publishes the telemetry when TELEMETRY_INTERVAL_MS has passed, and up to
 LOG_LINES_PER_TICK of the console's lines from the log relay, while the session has less than LOG_HIGH_WATER_BYTES
-waiting to go. Then it services the session, which sends, reads and keeps it alive without waiting, and hands each
-message from the commands topic to `on_message`. A lost Wi-Fi link ends the session.
+waiting to go, unless the config file has switched the relay off, as `_apply_config()` below describes. Then it
+services the session, which sends, reads and keeps it alive without waiting, and hands each message from the commands
+topic to `on_message`. A lost Wi-Fi link ends the session.
+
+New settings from the config file apply without a restart. `_config_checked()` gives the MQTT settings to the MqttLink,
+which ends the session when they differ, and then calls `_apply_config()` for the settings that the service uses
+itself, which leave the session alone. `_apply_config()` never raises, because it runs outside the operation's error
+handler, so a fault in it would count as a network fault, and the poller, which already holds the new config, would
+never offer it again. Whatever else a config check brings goes to `on_config`.
 
 Nothing in the network may stop the monitor. An Exception that escapes anything a tick calls, whether a fault in the
 Wi-Fi interface, the telemetry, a command's action or a bug, is logged with its type and message. The tick then
@@ -104,8 +111,8 @@ def describe_error(error: BaseException) -> str:
 class NetworkService:
     """Runs the network's work from the loop. `clock_ready()` says whether the clock holds the real time, as
     `Monitor.clock_set` does. `on_config(config)` gets each new set of settings from the config file, after `mqtt`,
-    the MqttLink, has them. `telemetry()` returns the telemetry message's bytes, and `log_relay` holds the console's
-    lines for MQTT."""
+    the MqttLink, and the service itself have taken what they use. `telemetry()` returns the telemetry message's bytes,
+    and `log_relay` holds the console's lines for MQTT."""
 
     def __init__(
         self,
@@ -139,6 +146,9 @@ class NetworkService:
         self.telemetry_sent = 0
         self.telemetry_skipped = 0
         self.log_lines_sent = 0
+        # Whether the console's lines go to the logs topic: the config file's `mqtt.logs.enabled`, true until it says
+        # otherwise. The relay keeps its newest lines while this is False.
+        self.relay_logs = True
         self._next_telemetry_ms = None
         # The session that the last telemetry went to, so that each new session gets the telemetry at once.
         self._telemetry_session = None
@@ -248,6 +258,8 @@ class NetworkService:
             parts.append(self.mqtt.status_text())
             parts.append(f"telemetry {self.telemetry_sent} sent, {self.telemetry_skipped} skipped")
             parts.append(f"{self.log_lines_sent} log lines sent")
+        if not self.relay_logs:
+            parts.append("log relay off")
         if self._operation is not None:
             parts.append(f"{self._operation.name} running")
         if self.faults:
@@ -314,7 +326,7 @@ class NetworkService:
     def _publish_logs(self, count: int):
         link = self.mqtt
         relay = self.log_relay
-        if link is None or relay is None or link.settings is None:
+        if not self.relay_logs or link is None or relay is None or link.settings is None:
             return
         lines = relay.take(count)
         for index, line in enumerate(lines):
@@ -396,8 +408,32 @@ class NetworkService:
             return
         if self.mqtt is not None:
             self.mqtt.apply_settings(config.mqtt)  # pyright: ignore[reportAttributeAccessIssue] - a RemoteConfig
+        self._apply_config(config)  # pyright: ignore[reportArgumentType] - check_steps() returns RemoteConfig or None
         if self.on_config is not None:
             self.on_config(config)  # pyright: ignore[reportArgumentType] - check_steps() returns RemoteConfig or None
+
+    def _apply_config(self, config: "RemoteConfig"):
+        """Apply the settings that the service itself uses. It never raises: a fault here would reach `tick()`'s
+        handler, which counts it as a network fault, and the poller already holds this config, so it would never be
+        applied again."""
+        wanted_relay_logs = config.relay_logs
+        self._without_raising("applying the log relay setting", lambda: self._apply_relay_logs(wanted_relay_logs))
+
+    def _apply_relay_logs(self, wanted: bool):
+        if wanted == self.relay_logs:
+            return
+        if wanted:
+            self.relay_logs = True
+            self.report("config: MQTT log relay on, as the config file asks")
+            return
+        # The last chance to send what waits, the line that says why the log stops included, so that the broker's log
+        # explains its own end. A fault in that still ends in the switch, because the file is not read again.
+        try:
+            self.report("config: MQTT log relay off, as the config file asks")
+            relay = self.log_relay
+            self._publish_logs(0 if relay is None else relay.waiting + 1)
+        finally:
+            self.relay_logs = False
 
     def _config_failed(self, problem: str):
         delay_ms = self.poller.check_failed()

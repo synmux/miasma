@@ -17,6 +17,7 @@ from miasma.engineering_views import (
     FAINT,
     GOOD,
     HEADING,
+    NORMAL,
     WARN,
     EngineeringSources,
     bytes_text,
@@ -197,6 +198,17 @@ def test_the_mqtt_tab_follows_a_session_and_the_commands():
     assert shown["sent"][0].startswith("1 message, "), shown["sent"]
     assert shown["commands"][0] == "1 run, 0 ignored"
     assert shown["last"][0] == "restart 2 min ago"
+
+
+def test_the_mqtt_tab_shows_off_instead_of_the_waiting_lines_while_the_log_relay_is_off():
+    sources = sources_with()
+    assert sources.network is not None and sources.network.log_relay is not None
+    sources.network.log_relay.add("a line that waits")
+    assert values(tab_lines(MQTT_TAB, sources, time.ticks_ms()))["logs"] == ("0 sent, 1 waiting", NORMAL)
+    sources.network.relay_logs = False
+    assert values(tab_lines(MQTT_TAB, sources, time.ticks_ms()))["logs"] == ("0 sent, off", NORMAL)
+    sources.network.relay_logs = True
+    assert values(tab_lines(MQTT_TAB, sources, time.ticks_ms()))["logs"] == ("0 sent, 1 waiting", NORMAL)
 
 
 def test_the_system_tab_shows_the_version_the_rows_and_storage():

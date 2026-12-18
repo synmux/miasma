@@ -5,6 +5,9 @@
     },
     "ca": "https://assets.emqx.com/data/emqxsl-ca.crt",
     "host": "i38ea2a1.aka.eu-central-1.emqxsl.com",
+    "logs": {
+      "enabled": true
+    },
     "ports": {
       "tcp": {
         "plaintext": null,

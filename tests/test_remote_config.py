@@ -6,7 +6,7 @@ from assertions import expect_error
 from fake_clock import advance
 from fake_http_server import FakeHttpServer
 from fake_http_server import response as fake_response
-from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH
+from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_LOGS_OFF
 
 from miasma.connection import NetworkError, run_steps
 from miasma.http_client import HttpError
@@ -19,6 +19,7 @@ from miasma.remote_config import (
     ConfigError,
     ConfigPoller,
     MqttSettings,
+    RemoteConfig,
     parse_config,
 )
 
@@ -57,6 +58,22 @@ def test_without_an_auth_stanza_or_with_it_disabled_the_broker_needs_no_credenti
     document = published()
     document["mqtt"]["auth"] = {"enabled": False}
     assert parse_config(config_text(document)).mqtt.auth_required is False
+
+
+def test_without_a_logs_stanza_the_log_relay_stays_on():
+    assert parse_config(PUBLISHED).relay_logs is True
+    assert parse_config(PUBLISHED_WITH_AUTH).relay_logs is True
+    assert RemoteConfig(parse_config(PUBLISHED).mqtt).relay_logs is True
+
+
+def test_mqtt_logs_enabled_switches_the_log_relay_on_or_off():
+    assert parse_config(WITH_LOGS_OFF).relay_logs is False
+    assert parse_config(WITH_LOGS_OFF).mqtt.auth_required is True
+    document = published()
+    document["mqtt"]["logs"] = {"enabled": True}
+    assert parse_config(config_text(document)).relay_logs is True
+    document["mqtt"]["logs"] = {"enabled": False, "future": "ignored"}
+    assert parse_config(config_text(document)).relay_logs is False
 
 
 def test_either_port_may_be_null_but_not_both():
@@ -132,6 +149,22 @@ def test_every_setting_is_checked_and_a_bad_one_is_named_by_its_path():
     check_rejected(lambda document: document[mqtt].update(auth={"enabled": 1}), "mqtt.auth.enabled")
     check_rejected(lambda document: document[mqtt].update(auth={"enabled": "true"}), "mqtt.auth.enabled")
     check_rejected(lambda document: document[mqtt].update(auth={"enabled": None}), "mqtt.auth.enabled")
+    check_rejected(lambda document: document[mqtt].update(logs=True), "mqtt.logs must be a JSON object")
+    check_rejected(lambda document: document[mqtt].update(logs=None), "mqtt.logs must be a JSON object")
+    check_rejected(lambda document: document[mqtt].update(logs=["enabled"]), "mqtt.logs must be a JSON object")
+    check_rejected(lambda document: document[mqtt].update(logs={}), "mqtt.logs.enabled is missing")
+    check_rejected(
+        lambda document: document[mqtt].update(logs={"enabled": 1}), "mqtt.logs.enabled must be true or false"
+    )
+    check_rejected(
+        lambda document: document[mqtt].update(logs={"enabled": 0}), "mqtt.logs.enabled must be true or false"
+    )
+    check_rejected(
+        lambda document: document[mqtt].update(logs={"enabled": "false"}), "mqtt.logs.enabled must be true or false"
+    )
+    check_rejected(
+        lambda document: document[mqtt].update(logs={"enabled": None}), "mqtt.logs.enabled must be true or false"
+    )
     check_rejected(lambda document: document[mqtt].update(ca="http://example.org/ca.crt"), "mqtt.ca")
     check_rejected(lambda document: document[mqtt].update(ca=7), "mqtt.ca")
     check_rejected(lambda document: document[mqtt]["topic"].update(toplevel="syn.horse/#"), "mqtt.topic.toplevel")
@@ -182,6 +215,20 @@ def test_settings_compare_by_value():
     assert parse_config(config_text(document)).mqtt != first
     assert first != "not settings"
     assert isinstance(first, MqttSettings)
+
+
+def test_configs_that_differ_only_in_the_relay_setting_are_not_equal():
+    # ConfigPoller.check_steps() drops a config that equals the one in use, so a setting left out of __eq__ would
+    # never apply when it alone changed.
+    on = parse_config(PUBLISHED)
+    off = RemoteConfig(on.mqtt, relay_logs=False)
+    assert on.mqtt == off.mqtt
+    assert on != off and off != on
+    assert (on == off) is False
+    assert on == parse_config(PUBLISHED)
+    assert (on != parse_config(PUBLISHED)) is False
+    assert parse_config(WITH_LOGS_OFF) != parse_config(PUBLISHED_WITH_AUTH)
+    assert on != "not a config"
 
 
 def response(status: int = 200, etag: "str | None" = '"one"', body: "str | bytes" = PUBLISHED):
@@ -242,6 +289,21 @@ def test_a_new_etag_with_the_same_settings_changes_nothing_but_the_etag():
     assert check(poller, server) is None
     assert poller.config is first
     assert poller.etag == '"two"'
+
+
+def test_a_check_that_changes_only_the_relay_setting_returns_the_new_config():
+    poller = ConfigPoller(report=quiet)
+    first = check(poller, FakeHttpServer(("GET", response())))
+    assert first is not None and first.relay_logs is True
+    document = published()
+    document["mqtt"]["logs"] = {"enabled": False}
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"two"', body=config_text(document)))
+    )
+    config = check(poller, server)
+    assert config is not None and config.relay_logs is False
+    assert config.mqtt == first.mqtt
+    assert poller.config is config
 
 
 def test_the_etag_kept_is_the_one_on_the_body_that_was_read():

@@ -1,5 +1,7 @@
 """Tests for miasma.network_service: Wi-Fi, the config file and MQTT, run in small steps from the loop."""
 
+import json
+
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
@@ -31,11 +33,17 @@ class StubLink:
 
 
 class Messages:
+    """Collects the lines that the service reports. With a `relay`, it also hands each one to it, as `miasma.console`
+    does for every line, so that a test can see which reports reach the broker."""
+
     def __init__(self):
         self.lines = []
+        self.relay: "LogRelay | None" = None
 
     def __call__(self, line: str):
         self.lines.append(line)
+        if self.relay is not None:
+            self.relay.add(line)
 
     def containing(self, text: str) -> "list[str]":
         return [line for line in self.lines if text in line]
@@ -177,6 +185,13 @@ LOGS_TOPIC = "syn.horse/miasma/out/logs"
 
 def mqtt_service(link: "StubLink | None" = None):
     """A service whose config check, CA fetch and TLS connection all succeed, with a relay and a telemetry source."""
+    service, connection, relay, messages, _ = mqtt_service_with_server(link)
+    return service, connection, relay, messages
+
+
+def mqtt_service_with_server(link: "StubLink | None" = None, reports_reach_relay: bool = False):
+    """`mqtt_service()`, and the server that answers the config check, so that a test can script later checks. With
+    `reports_reach_relay`, every line that the service, the poller and the link report goes to the relay as well."""
     server = FakeHttpServer(("GET", response(body=PUBLISHED)), ("GET", response(body=CA_PEM)))
     connection = FakeConnection([ACCEPTED], closes_after=False, answers_pings=True)
     messages = Messages()
@@ -205,7 +220,9 @@ def mqtt_service(link: "StubLink | None" = None):
         log_relay=relay,
         report=messages,
     )
-    return service, connection, relay, messages
+    if reports_reach_relay:
+        messages.relay = relay
+    return service, connection, relay, messages, server
 
 
 def sent_publishes(connection: FakeConnection, topic: str) -> int:
@@ -553,3 +570,179 @@ def test_each_new_session_sends_the_telemetry_at_once():
     tick_times(service, 30)
     assert link.session is not None and link.session.connection is replacement
     assert sent_publishes(replacement, TELEMETRY_TOPIC) == 1, "the new session does not wait out the old interval"
+
+
+def config_text_with(change) -> str:
+    """The published file as JSON text, after `change(mqtt_object)` has altered its `mqtt` object."""
+    document = json.loads(PUBLISHED)
+    change(document["mqtt"])
+    return json.dumps(document)
+
+
+_etag_number = [1]
+
+
+def script_config_change(server: FakeHttpServer, text: str):
+    """Queue the answers to the next config check: a HEAD with a new ETag, then a GET of `text` with it."""
+    _etag_number[0] += 1
+    etag = f'"change-{_etag_number[0]}"'
+    server.answer(("HEAD", response(etag=etag)), ("GET", response(etag=etag, body=text)))
+
+
+def tick_until(service: NetworkService, condition, step_ms: int = 5_000, limit: int = 400):
+    """Tick until `condition()` holds, or fail, so that a test can stop at a chosen step of a config check."""
+    for _ in range(limit):
+        if condition():
+            return
+        service.tick()
+        advance(step_ms)
+    raise AssertionError("the condition never held")
+
+
+def apply_config_text(service: NetworkService, server: FakeHttpServer, text: str):
+    """Wait out the check interval, then let the next config check fetch `text`, and tick until it has finished."""
+    script_config_change(server, text)
+    requests_before = len(server.requests)
+    tick_until(service, lambda: len(server.requests) == requests_before + 2)
+    tick_until(service, lambda: service.operation_name is None, step_ms=20)
+
+
+def relay_off_text() -> str:
+    return config_text_with(lambda mqtt: mqtt.update(logs={"enabled": False}))
+
+
+def test_without_the_logs_key_the_relay_is_on_and_a_first_config_logs_nothing_about_it():
+    service, connection, relay, messages = mqtt_service()
+    tick_times(service, 30)
+    assert service.relay_logs is True
+    assert not messages.containing("log relay"), messages.lines
+    relay.add("a line for the broker")
+    tick_times(service, 2)
+    assert b"a line for the broker" in bytes(connection.sent)
+
+
+def test_a_config_that_switches_the_relay_off_flushes_what_waits_and_says_so_first():
+    service, connection, relay, messages, server = mqtt_service_with_server(reports_reach_relay=True)
+    tick_times(service, 30)
+    script_config_change(server, relay_off_text())
+    requests_before = len(server.requests)
+    tick_until(service, lambda: len(server.requests) == requests_before + 2)
+    # The GET's last step is next. A line that waits now would reach the broker through the next tick's ordinary
+    # publishing, unless the switch itself flushed it, because the switch leaves nothing to publish.
+    relay.add("a line that waits for the switch")
+    assert service.relay_logs is True
+    service.tick()
+    assert service.relay_logs is False
+    sent = bytes(connection.sent)
+    waiting = sent.index(b"a line that waits for the switch")
+    off_line = sent.index(b"config: MQTT log relay off, as the config file asks")
+    assert waiting < off_line, "the lines that waited go first, then the line that says the relay is off"
+    assert len(messages.containing("config: MQTT log relay off, as the config file asks")) == 1, messages.lines
+    assert relay.waiting == 0
+
+
+def test_no_log_line_goes_out_while_the_relay_is_off_and_the_relay_keeps_them():
+    service, connection, relay, _, server = mqtt_service_with_server(reports_reach_relay=True)
+    tick_times(service, 30)
+    apply_config_text(service, server, relay_off_text())
+    assert service.relay_logs is False
+    sent_before = sent_publishes(connection, LOGS_TOPIC)
+    for index in range(30):
+        relay.add(f"held line {index:02d}")
+    tick_times(service, 10)
+    assert sent_publishes(connection, LOGS_TOPIC) == sent_before
+    assert b"held line" not in bytes(connection.sent)
+    assert relay.waiting == 30
+
+
+def test_switching_the_relay_off_leaves_the_mqtt_session_up_and_the_telemetry_going():
+    service, connection, _, _, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    link = service.mqtt
+    assert link is not None
+    session = link.session
+    connects, drops = link.connects, link.drops
+    assert session is not None
+    apply_config_text(service, server, relay_off_text())
+    assert service.relay_logs is False
+    assert link.session is session and not connection.closed
+    assert (link.connects, link.drops) == (connects, drops)
+    telemetry_before = sent_publishes(connection, TELEMETRY_TOPIC)
+    tick_times(service, TELEMETRY_INTERVAL_MS // 1_000 + 2, step_ms=1_000)
+    assert sent_publishes(connection, TELEMETRY_TOPIC) == telemetry_before + 1
+
+
+def test_switching_the_relay_back_on_sends_what_it_kept_and_the_count_it_dropped():
+    service, connection, relay, messages, server = mqtt_service_with_server(reports_reach_relay=True)
+    tick_times(service, 30)
+    apply_config_text(service, server, relay_off_text())
+    for index in range(250):
+        relay.add(f"kept line {index:03d}")
+    tick_times(service, 5)
+    assert b"kept line" not in bytes(connection.sent)
+    # Dropping the key brings back the default, which is on.
+    apply_config_text(service, server, config_text_with(lambda mqtt: None))
+    assert service.relay_logs is True
+    assert len(messages.containing("config: MQTT log relay on, as the config file asks")) == 1, messages.lines
+    tick_times(service, 40)
+    sent = bytes(connection.sent)
+    assert b"kept line 249" in sent, "the newest lines survive"
+    assert b"kept line 000" not in sent, "the oldest were dropped past the relay's buffer"
+    assert b"log relay: dropped" in sent, "the first batch counts the dropped lines"
+    assert b"config: MQTT log relay on, as the config file asks" in sent
+    assert relay.waiting == 0
+
+
+def test_a_config_that_says_enabled_true_switches_the_relay_on_again():
+    service, connection, relay, _, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    apply_config_text(service, server, relay_off_text())
+    apply_config_text(service, server, config_text_with(lambda mqtt: mqtt.update(logs={"enabled": True})))
+    assert service.relay_logs is True
+    relay.add("a line after the relay came back")
+    tick_times(service, 3)
+    assert b"a line after the relay came back" in bytes(connection.sent)
+
+
+def test_a_restart_publishes_no_log_lines_while_the_relay_is_off_and_still_says_goodbye():
+    service, connection, relay, _, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    apply_config_text(service, server, relay_off_text())
+    relay.add("commands: restart")
+    service.prepare_for_restart()
+    sent = bytes(connection.sent)
+    assert b"commands: restart" not in sent
+    assert sent.endswith(disconnect_packet())
+    assert connection.closed
+    assert relay.waiting == 1
+
+
+def test_the_status_text_says_when_the_log_relay_is_off():
+    service, _, _, _, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    assert "log relay off" not in service.status_text(), service.status_text()
+    apply_config_text(service, server, relay_off_text())
+    assert "log relay off" in service.status_text(), service.status_text()
+    apply_config_text(service, server, config_text_with(lambda mqtt: mqtt.update(logs={"enabled": True})))
+    assert "log relay off" not in service.status_text(), service.status_text()
+
+
+def test_a_failure_while_applying_the_relay_setting_is_logged_and_never_becomes_a_network_fault():
+    service, _, relay, messages, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    script_config_change(server, relay_off_text())
+    requests_before = len(server.requests)
+    tick_until(service, lambda: len(server.requests) == requests_before + 2)
+
+    def broken_take(count: int):
+        raise MemoryError("no room to take the lines")
+
+    relay.take = broken_take
+    service.tick()
+    assert service.faults == 0
+    assert not service.paused
+    assert service.relay_logs is False, "the setting applies although the flush failed, as the file is not read again"
+    assert len(messages.containing("MemoryError: no room to take the lines while applying")) == 1, messages.lines
+    assert service.poller.config is not None and service.poller.config.relay_logs is False
+    tick_times(service, 5)
+    assert service.faults == 0, "nothing takes lines from the relay while it is off"

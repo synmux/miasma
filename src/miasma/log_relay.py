@@ -3,7 +3,8 @@
 `miasma.console.log()` passes every stamped line to `LogRelay.add()`, as it does to the card log, with the UTC time
 in front once the clock is set, because a line can wait minutes before it leaves. The serial console and the card log
 get every line as before, and MQTT is an extra copy. The network service takes lines with `take()` while an MQTT
-session is up, and gives back any that the session had no room for.
+session is up, and gives back any that the session had no room for. While the config file's `mqtt.logs.enabled` is
+false it takes none, and the relay carries on keeping its newest lines.
 
 The relay holds BUFFER_LINES and drops the oldest past that, which covers start-up and a short outage. The next
 batch it hands out starts with a line that counts the dropped ones. A sink must never call `log()`, which would call
