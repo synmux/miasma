@@ -454,6 +454,10 @@ Answered on 2026-12-16:
 - syn approved the licence notes in `AGENTS.md` and `README.md`, which describe the approach as planned, and moved numpy and colour-science into the `dev` group.
 - syn chose a GPL folder of its own under `src/`, with its own `LICENSE`, over REUSE's root `LICENSES/` directory and over a second licence file at the root. Both of those would have made GitHub report more than MIT. Putting it under `src/` lets `just deploy` carry the data and its licence to the Presto unchanged.
 
+## Finally
+
+Count blue only after dusk, by the DS3231's clock. Consensus advice on light and the body clock (Brown et al., PLOS Biology, 2022) wants bright, blue-rich light by day and dim, warm light in the evening. We should only care about blue light in the evening, warnings about excessive blue due to sunlight are erroneous.
+
 ## Later
 
 - **Sensor model version 2: digitise the datasheet's spectral responsivity figure.**
@@ -461,7 +465,6 @@ Answered on 2026-12-16:
   - Refit WP3 on the digitised curves and rerun WP4. That makes the comparison with ESPHome fairer, though still not a measurement.
 - **Ask ESPHome's authors to release the AS7343 table under MIT.** That would make the GPL file unnecessary. The table's comment says the factors come from the manufacturer's golden-device calibration, so ams OSRAM may also supply a matrix directly.
 - **Melanopic measures from the same bands.** CIE S 026's melanopic daylight efficacy ratio, fitted the same way, would put the blue-light verdict on a standard footing.
-- **Judge blue light by time of day.** Count blue only after dusk, by the DS3231's clock. Consensus advice on light and the body clock (Brown et al., PLOS Biology, 2022) wants bright, blue-rich light by day and dim, warm light in the evening.
 
 ## References
 
