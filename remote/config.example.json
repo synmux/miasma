@@ -12,16 +12,16 @@
         }
       }
     },
-    "host": "test.mosquitto.org",
-    "ca": "https://test.mosquitto.org/ssl/mosquitto.org.crt",
+    "host": "i38ea2a1.aka.eu-central-1.emqxsl.com",
+    "ca": "https://assets.emqx.com/data/emqxsl-ca.crt",
     "ports": {
       "tcp": {
-        "plaintext": 1883,
+        "plaintext": null,
         "tls": 8883
       },
       "ws": {
-        "plaintext": 8080,
-        "tls": 8081
+        "plaintext": null,
+        "tls": 8084
       }
     }
   }
