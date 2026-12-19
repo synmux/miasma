@@ -86,7 +86,8 @@ def forbidden_reason(path: str) -> "str | None":
         return "only encrypted backups, *.tar.zst.age, may be committed"
     if parts[:1] == ("screenshots",):
         return "a screenshot can show the network's name"
-    if name == ".env" or name.startswith(".env."):
+    # .gitignore ignores .env and .env.* but keeps .env.example, a template with no values in it.
+    if (name == ".env" or name.startswith(".env.")) and name != ".env.example":
         return "it holds environment settings, which can include secrets"
     return None
 

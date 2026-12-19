@@ -191,6 +191,19 @@ class CommitTest(Repositories):
         self.assertEqual(self.commit_count(self.checkout), main_commits)
         self.assertEqual(git(self.checkout, "diff", "--cached", "--name-only"), "")
 
+    def test_refuses_an_env_file_that_git_does_not_ignore(self):
+        (self.checkout / ".env.local").write_text("TOKEN=x\n")
+
+        with self.assertRaisesRegex(SyncError, r"\.env\.local"):
+            self.commit()
+
+    def test_commits_the_env_example_that_the_repository_tracks(self):
+        (self.checkout / ".env.example").write_text("# Environment example\n")
+
+        self.commit("🔧 chore(env): add .env.example")
+
+        self.assertIn(".env.example", git(self.checkout, "show", "--name-only", "--format=", "HEAD").split())
+
     def test_leaves_ignored_files_alone(self):
         (self.checkout / "ignored").mkdir()
         (self.checkout / "ignored" / "notes.txt").write_text("private\n")
