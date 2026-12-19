@@ -115,29 +115,30 @@ The sensors, the four pages, the engineering screen, touch on the glass, the his
 - A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
 - Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
 
-syn's roadmap is [`_human/TODO.md`](_human/TODO.md).
+[Deferred work](https://github.com/synmux/miasma/wiki/Deferred-work) gathers all the open work into one list, with a source and a status for each item. syn's roadmap is [`_human/TODO.md`](_human/TODO.md).
 
 ## Documentation
 
 The detail lives in the [wiki](https://github.com/synmux/miasma/wiki), which this repository also holds as the `docs/` submodule. To read it offline, clone with `git clone --recurse-submodules`, or run `git submodule update --init` in a checkout that you already have.
 
-| Page                                                                                   | Covers                                                                             |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [Hardware](https://github.com/synmux/miasma/wiki/Hardware)                             | The bill of materials, block diagram, power, I2C addresses, microphone and speaker |
-| [The Presto](https://github.com/synmux/miasma/wiki/The-Presto)                         | The firmware, the sensor drivers, and how to update the firmware                   |
-| [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus)                       | The bus, a stuck bus and its guard, and the multiplexer                            |
-| [Sensor modules](https://github.com/synmux/miasma/wiki/Sensor-modules)                 | The sensor wrappers and their errors, with one page per sensor                     |
-| [The application](https://github.com/synmux/miasma/wiki/The-application)               | Start-up, the serial console, the sensor check, and the live readout               |
-| [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation) | The four pages, gestures, the engineering screen, and screenshots                  |
-| [Conditions and history](https://github.com/synmux/miasma/wiki/Conditions-and-history) | How readings become the values and charts that the pages show                      |
-| [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts)                             | The five levels, their limits, and their sources                                   |
-| [Storage](https://github.com/synmux/miasma/wiki/Storage)                               | The flash hang, the microSD card, the card log, and the boot count                 |
-| [Network](https://github.com/synmux/miasma/wiki/Network)                               | Wi-Fi, network time, HTTPS, the config file, MQTT, telemetry, and commands         |
-| [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates)     | The design for updating a Presto that nobody can reach                             |
-| [Development](https://github.com/synmux/miasma/wiki/Development)                       | Package managers, the device workflow, checks, and editor setup                    |
-| [Project layout](https://github.com/synmux/miasma/wiki/Project-layout)                 | Every folder and module in the repository                                          |
-| [Troubleshooting](https://github.com/synmux/miasma/wiki/Troubleshooting)               | Symptoms and fixes                                                                 |
-| [Editing the wiki](https://github.com/synmux/miasma/wiki/Editing-the-wiki)             | Changing these pages, and what GitHub's wiki supports                              |
+| Page                                                                                   | Covers                                                                                      |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Hardware](https://github.com/synmux/miasma/wiki/Hardware)                             | The bill of materials, block diagram, power, I2C addresses, microphone and speaker          |
+| [The Presto](https://github.com/synmux/miasma/wiki/The-Presto)                         | The firmware, the sensor drivers, and how to update the firmware                            |
+| [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus)                       | The bus, a stuck bus and its guard, and the multiplexer                                     |
+| [Sensor modules](https://github.com/synmux/miasma/wiki/Sensor-modules)                 | The sensor wrappers and their errors, with one page per sensor                              |
+| [The application](https://github.com/synmux/miasma/wiki/The-application)               | Start-up, the serial console, the sensor check, and the live readout                        |
+| [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation) | The four pages, gestures, the engineering screen, and screenshots                           |
+| [Conditions and history](https://github.com/synmux/miasma/wiki/Conditions-and-history) | How readings become the values and charts that the pages show                               |
+| [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts)                             | The five levels, their limits, and their sources                                            |
+| [Storage](https://github.com/synmux/miasma/wiki/Storage)                               | The flash hang, the microSD card, the card log, and the boot count                          |
+| [Network](https://github.com/synmux/miasma/wiki/Network)                               | Wi-Fi, network time, HTTPS, the config file, MQTT, telemetry, and commands                  |
+| [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates)     | The design for updating a Presto that nobody can reach                                      |
+| [Development](https://github.com/synmux/miasma/wiki/Development)                       | Package managers, the device workflow, checks, and editor setup                             |
+| [Project layout](https://github.com/synmux/miasma/wiki/Project-layout)                 | Every folder and module in the repository                                                   |
+| [Troubleshooting](https://github.com/synmux/miasma/wiki/Troubleshooting)               | Symptoms and fixes                                                                          |
+| [Editing the wiki](https://github.com/synmux/miasma/wiki/Editing-the-wiki)             | Changing these pages, and what GitHub's wiki supports                                       |
+| [Deferred work](https://github.com/synmux/miasma/wiki/Deferred-work)                   | Tech debt, open decisions, untested items and planned work, each with its source and status |
 
 [`AGENTS.md`](AGENTS.md) holds the rules for AI coding agents, in a terse form written for them. Each change to it also lands, as prose, here or on the wiki page that covers the topic.
 
