@@ -35,3 +35,6 @@ __pycache__/
 .env.*
 !.env.example
 
+# Ravenry state
+/BRIEF.md
+
