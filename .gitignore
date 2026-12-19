@@ -29,3 +29,9 @@ __pycache__/
 
 # Screenshots from `just screenshot`. One can show the Wi-Fi network's name, and the repository is public.
 /screenshots/
+
+# Any env files
+.env
+.env.*
+!.env.example
+
