@@ -31,11 +31,14 @@ line, the heartbeat, so a log shows that Miasma was running and what each row wa
 went wrong:
 
     heartbeat: ICP-10125 live 60/0, BME690 live 20/0, ...; PMSA003I: PM2.5 0 ug/m3, ...;
-    bus SDA high, SCL high, freed 0, stuck 0; slowest run 143 ms by BME690; 512345 bytes free
+    bus SDA high, SCL high, freed 0, stuck 0; gc: 1 scheduled collection since the last heartbeat, ...;
+    slowest run 143 ms by BME690; 4503456 bytes free after the last collection
 
 Each row gives its state, or the outcome of its failure, then its counts of readings and failures since start-up.
 A probe that keeps details of its own, as the PMSA003I's does, adds a part after the rows, named for its row. The bus
-part comes from the BusGuard, and the slowest run is the longest single `run()` since the last heartbeat.
+part comes from the BusGuard, and the `gc:` part and the free memory from the CollectionSchedule, which reads the
+free memory soon after each collection, because the walk of the heap takes about 145 ms. The slowest run is the
+longest single `run()` since the last heartbeat.
 
 Every VALUES_INTERVAL_MS each row also logs what it shows, one line per row, so that a log holds the readings and not
 only the counts:
@@ -44,7 +47,6 @@ only the counts:
     AS7343 failed: not found
 """
 
-import gc
 import time
 
 from micropython import const
@@ -277,13 +279,17 @@ class LiveReadout:
         guard: "BusGuard | None" = None,
         collection: "CollectionSchedule | None" = None,
     ):
-        # The free heap at the last heartbeat, or None before the first.
-        self.free_bytes: "int | None" = None
         self.rows = rows
         self.guard = guard
         self.collection = collection
         self._slowest_run_ms = 0
         self._slowest_row_name: "str | None" = None
+
+    @property
+    def free_bytes(self) -> "int | None":
+        """The free memory that the collection schedule read soon after its last collection, or None before then or
+        without a schedule. The engineering screen shows it."""
+        return None if self.collection is None else self.collection.free_bytes
 
     def note_run(self, row: ReadoutRow, duration_ms: int):
         """Record how long a run of `row` took, for the heartbeat. `run_live_readout` calls this after every run."""
@@ -296,8 +302,9 @@ class LiveReadout:
             self._slowest_row_name = name
 
     def take_heartbeat(self) -> str:
-        """Return one line that sums up every row, any row's own details, the bus, the slowest run since the last
-        heartbeat, and the free memory, then start looking for the slowest run afresh."""
+        """Return one line that sums up every row, any row's own details, the bus, the collections, the slowest run
+        since the last heartbeat, and the free memory after the last collection, then start looking for the slowest run
+        afresh. It never reads the free memory itself, which walks the whole heap."""
         parts = ["heartbeat: " + ", ".join([row.summary() for row in self.rows])]
         for row in self.rows:
             detail = row.take_heartbeat_detail()
@@ -311,9 +318,8 @@ class LiveReadout:
             parts.append("no run")
         else:
             parts.append(f"slowest run {self._slowest_run_ms} ms by {self._slowest_row_name}")
-        # gc.mem_free() walks the whole heap, about 130 ms on the Presto, so the engineering screen shows this reading.
-        self.free_bytes = gc.mem_free()
-        parts.append(f"{self.free_bytes} bytes free")
+        if self.collection is not None:
+            parts.append(self.collection.memory_text())
         self._slowest_run_ms = 0
         self._slowest_row_name = None
         return "; ".join(parts)
@@ -441,9 +447,11 @@ def run_live_readout(
             if readout.next_due_row() is not None:
                 continue
         collection = readout.collection
-        if collection is not None and collection.should_collect(readout.ms_until_next_due()):
-            readout.note_activity(COLLECTION_NAME, collection.collect())
-            continue
+        if collection is not None:
+            step_ms = collection.run_due_step(readout.ms_until_next_due())
+            if step_ms is not None:
+                readout.note_activity(COLLECTION_NAME, step_ms)
+                continue
         idle_ms = readout.ms_until_next_due()
         if idle is not None or background is not None:
             idle_ms = min(idle_ms, IDLE_HOOK_INTERVAL_MS)

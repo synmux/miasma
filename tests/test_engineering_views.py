@@ -27,6 +27,7 @@ from miasma.engineering_views import (
     tab_lines,
     wrap_text,
 )
+from miasma.heap import CollectionSchedule
 from miasma.history import HistoryStore
 from miasma.live_readout import LiveReadout, ReadoutRow
 from miasma.local_time import epoch_from_civil
@@ -216,28 +217,40 @@ def test_the_system_tab_shows_the_version_the_rows_and_storage():
     rows = [ReadoutRow("ICP-10125", 1), ReadoutRow("AS3935", 1)]
     rows[0].status = "live"
     rows[1].status = "failed"
-    sources.readout = LiveReadout(rows)
-    sources.readout.free_bytes = 3_400_000
+    sources.readout = LiveReadout(rows, collection=measured_schedule(3_400_000))
     sources.boot_count = 3
     sources.reset_cause = 3
     shown = values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))
     assert shown["version"][0] == VERSION
     assert shown["rows"] == ("1 live, 1 failed, 0 starting", BAD), shown["rows"]
     assert shown["boots"][0] == "3"
-    assert shown["memory"][0] == "3.2 MB free"
+    assert shown["memory"][0] == "3.2 MB free after gc"
     assert shown["card"] == ("not mounted", WARN)
     assert shown["history"][0] == "RAM only"
     assert shown["running"][0] == "nothing"
 
 
-def test_the_free_memory_is_the_last_heartbeats_reading():
+def measured_schedule(free_bytes: int) -> CollectionSchedule:
+    """Return a collection schedule that has collected and then found `free_bytes` free."""
+    schedule = CollectionSchedule(collect=lambda: None, mem_free=lambda: free_bytes)
+    schedule.collect()
+    schedule.measure()
+    return schedule
+
+
+def test_the_free_memory_is_the_reading_after_the_last_collection():
     sources = sources_with()
     sources.readout = LiveReadout([ReadoutRow("ICP-10125", 1)])
-    assert values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))["memory"][0] == "--"
     sources.readout.take_heartbeat()
-    free_bytes = sources.readout.free_bytes
-    assert free_bytes is not None and free_bytes > 0
-    assert values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))["memory"][0] == f"{bytes_text(free_bytes)} free"
+    assert values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))["memory"][0] == "--"
+    schedule = CollectionSchedule(collect=lambda: None, mem_free=lambda: 4_503_456)
+    sources.readout = LiveReadout([ReadoutRow("ICP-10125", 1)], collection=schedule)
+    assert values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))["memory"][0] == "--"
+    schedule.collect()
+    schedule.measure()
+    assert values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))["memory"][0] == (
+        f"{bytes_text(4_503_456)} free after gc"
+    )
 
 
 def test_a_long_etag_shows_its_start_alone():
