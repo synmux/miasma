@@ -305,10 +305,10 @@ def system_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
         lines.append(("reset", f"cause {sources.reset_cause}", NORMAL))
     if sources.boot_count is not None:
         lines.append(("boots", str(sources.boot_count), NORMAL))
-    # The heartbeat's reading: gc.mem_free() walks the whole heap, about 130 ms on the Presto on 2026-12-18, too long to
-    # call once a second.
+    # The collection schedule's reading soon after its last collection: gc.mem_free() walks the whole heap, about 145 ms
+    # on the Presto on 2026-12-19, too long to call once a second.
     free_bytes = None if sources.readout is None else sources.readout.free_bytes
-    lines.append(("memory", "--" if free_bytes is None else f"{bytes_text(free_bytes)} free", NORMAL))
+    lines.append(("memory", "--" if free_bytes is None else f"{bytes_text(free_bytes)} free after gc", NORMAL))
 
     lines.append(("Sensors", "", HEADING))
     readout = sources.readout

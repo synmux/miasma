@@ -607,7 +607,7 @@ def test_a_failed_build_is_announced_again_only_when_its_reason_changes():
     assert announcements == [f"BME690: not found: {no_answer}", None, f"BME690: not found: {timed_out}", None]
 
 
-def test_the_heartbeat_sums_up_every_row_the_bus_and_the_memory():
+def test_the_heartbeat_sums_up_every_row_and_the_bus():
     readout = ReadoutOnFakeBus(make_boards(), BusLines())
     readout.run_for(HEARTBEAT_INTERVAL_MS - 1)
     assert readout.heartbeats == []
@@ -634,8 +634,8 @@ def test_the_heartbeat_sums_up_every_row_the_bus_and_the_memory():
     slowest_text, slowest_name = parts[4].split(" ms by ")
     assert slowest_name == "AS7343", heartbeat
     assert 100 < int(slowest_text[len("slowest run ") :]) < 250, heartbeat
-    assert parts[5].endswith(" bytes free"), heartbeat
-    assert int(parts[5].split(" ")[0]) > 0
+    # Only a collection schedule measures the free memory, and this readout has none.
+    assert len(parts) == 5, heartbeat
 
 
 def test_the_heartbeat_repeats_every_interval_and_leaves_the_bus_out_without_a_guard():
@@ -652,15 +652,16 @@ def test_the_heartbeat_repeats_every_interval_and_leaves_the_bus_out_without_a_g
 
 
 def test_each_heartbeat_starts_its_slowest_run_afresh():
+    # Without a collection schedule, the slowest run ends the heartbeat.
     readout = ReadoutOnFakeBus(make_boards()).readout
-    assert "; no run; " in readout.take_heartbeat()
+    assert readout.take_heartbeat().endswith("; no run")
     readout.note_run(readout.rows[0], 12)
     readout.note_run(readout.rows[1], 143)
     readout.note_run(readout.rows[2], 7)
-    assert "; slowest run 143 ms by BME690; " in readout.take_heartbeat()
+    assert readout.take_heartbeat().endswith("; slowest run 143 ms by BME690")
     readout.note_run(readout.rows[2], 7)
-    assert "; slowest run 7 ms by SCD-41; " in readout.take_heartbeat()
-    assert "; no run; " in readout.take_heartbeat()
+    assert readout.take_heartbeat().endswith("; slowest run 7 ms by SCD-41")
+    assert readout.take_heartbeat().endswith("; no run")
 
 
 def test_the_heartbeat_names_a_failed_row_by_its_outcome():
@@ -829,37 +830,43 @@ def test_a_slow_background_hook_counts_under_its_own_name():
     assert f"slowest run 620 ms by {BACKGROUND_HOOK_NAME}" in readout.take_heartbeat()
 
 
-class RecordingCollector:
-    """A stand-in for `gc.collect()` that takes `duration_ms` of fake time, and records when it ran and how long the
-    loop had before the next row fell due."""
+class RecordingStep:
+    """A stand-in for `gc.collect()` or `gc.mem_free()` that takes `duration_ms` of fake time, returns `result`, and
+    records when it ran and how long the loop had before the next row fell due."""
 
-    def __init__(self, readout_holder: "list[LiveReadout]", duration_ms: int = 150):
+    def __init__(self, readout_holder: "list[LiveReadout]", duration_ms: int, result: int = 0):
         self.readout_holder = readout_holder
         self.duration_ms = duration_ms
+        self.result = result
         self.started_ms = []
+        self.finished_ms = []
         self.quiet_ms = []
         self.due_rows = []
 
-    def __call__(self):
+    def __call__(self) -> int:
         readout = self.readout_holder[0]
         self.started_ms.append(time.ticks_ms())
         self.quiet_ms.append(readout.ms_until_next_due())
         self.due_rows.append(readout.next_due_row())
         time.sleep_ms(self.duration_ms)
+        self.finished_ms.append(time.ticks_ms())
+        return self.result
 
 
 def readout_with_collection(
-    rows: "list[ReadoutRow]", duration_ms: int = 150
-) -> "tuple[LiveReadout, RecordingCollector]":
-    """Return a readout of `rows` with a collection schedule, whose interval starts now, and its recording collector."""
+    rows: "list[ReadoutRow]", duration_ms: int = 150, free_bytes: int = 4_503_456
+) -> "tuple[LiveReadout, RecordingStep, RecordingStep]":
+    """Return a readout of `rows` with a collection schedule, whose interval starts now, and the schedule's recording
+    collector and free-memory reader, which take `duration_ms` and 140 ms and find `free_bytes` free."""
     holder = []
-    collector = RecordingCollector(holder, duration_ms)
-    readout = LiveReadout(rows, collection=CollectionSchedule(collect=collector))
+    collector = RecordingStep(holder, duration_ms)
+    measurer = RecordingStep(holder, 140, free_bytes)
+    readout = LiveReadout(rows, collection=CollectionSchedule(collect=collector, mem_free=measurer))
     holder.append(readout)
-    return readout, collector
+    return readout, collector, measurer
 
 
-def test_the_loop_collects_once_an_interval_in_a_quiet_stretch_and_delays_no_row():
+def test_the_loop_collects_and_measures_once_an_interval_in_quiet_stretches_and_delays_no_row():
     poll = RepeatingRow("poll", 250, 10)
     poll_starts_ms = []
     original_run = poll.run
@@ -870,12 +877,19 @@ def test_the_loop_collects_once_an_interval_in_a_quiet_stretch_and_delays_no_row
 
     poll.run = recorded_run
     started_ms = time.ticks_ms()
-    readout, collector = readout_with_collection([poll])
+    readout, collector, measurer = readout_with_collection([poll])
     run_live_readout(readout, lambda row: None, 3 * COLLECTION_INTERVAL_MS + 30_000)
     assert len(collector.started_ms) == 3, collector.started_ms
     for start_ms, quiet_ms, due_row in zip(collector.started_ms, collector.quiet_ms, collector.due_rows):
         assert time.ticks_diff(start_ms, started_ms) >= COLLECTION_INTERVAL_MS
         assert quiet_ms >= COLLECTION_WINDOW_MS, collector.quiet_ms
+        assert due_row is None
+    assert len(measurer.started_ms) == 3, measurer.started_ms
+    for collected_ms, measured_ms, quiet_ms, due_row in zip(
+        collector.finished_ms, measurer.started_ms, measurer.quiet_ms, measurer.due_rows
+    ):
+        assert time.ticks_diff(measured_ms, collected_ms) > 0
+        assert quiet_ms >= COLLECTION_WINDOW_MS, measurer.quiet_ms
         assert due_row is None
     gaps_ms = [time.ticks_diff(later, earlier) for earlier, later in zip(poll_starts_ms, poll_starts_ms[1:])]
     assert max(gaps_ms) == 250, max(gaps_ms)
@@ -883,7 +897,7 @@ def test_the_loop_collects_once_an_interval_in_a_quiet_stretch_and_delays_no_row
 
 def test_a_collection_that_finds_no_quiet_stretch_runs_after_its_grace_while_no_row_is_due():
     started_ms = time.ticks_ms()
-    readout, collector = readout_with_collection([RepeatingRow("busy", 100, 10)])
+    readout, collector, _ = readout_with_collection([RepeatingRow("busy", 100, 10)])
     run_live_readout(readout, lambda row: None, COLLECTION_INTERVAL_MS + COLLECTION_GRACE_MS + 1_000)
     assert len(collector.started_ms) == 1, collector.started_ms
     assert time.ticks_diff(collector.started_ms[0], started_ms) >= COLLECTION_INTERVAL_MS + COLLECTION_GRACE_MS
@@ -892,7 +906,7 @@ def test_a_collection_that_finds_no_quiet_stretch_runs_after_its_grace_while_no_
 
 
 def test_the_heartbeat_counts_the_scheduled_collections_and_can_name_one_the_slowest_run():
-    readout, _ = readout_with_collection([RepeatingRow("poll", 250, 10)], duration_ms=160)
+    readout, _, _ = readout_with_collection([RepeatingRow("poll", 250, 10)], duration_ms=160)
     run_live_readout(readout, lambda row: None, COLLECTION_INTERVAL_MS + 1_000)
     heartbeat = readout.take_heartbeat()
     assert (
@@ -902,10 +916,24 @@ def test_the_heartbeat_counts_the_scheduled_collections_and_can_name_one_the_slo
     assert f"; slowest run 160 ms by {COLLECTION_NAME}; " in heartbeat
 
 
-def test_without_a_collection_schedule_the_heartbeat_has_no_collection_part():
+def test_the_heartbeat_gives_the_free_memory_measured_after_the_last_collection():
+    readout, _, _ = readout_with_collection([RepeatingRow("poll", 250, 10)], free_bytes=4_503_456)
+    assert readout.free_bytes is None
+    assert readout.take_heartbeat().endswith("; free memory not measured yet")
+    run_live_readout(readout, lambda row: None, COLLECTION_INTERVAL_MS + 1_000)
+    assert readout.free_bytes == 4_503_456
+    last_part = readout.take_heartbeat().split("; ")[-1]
+    assert last_part.startswith("4503456 bytes free "), last_part
+    assert last_part.endswith(" ms after the last collection"), last_part
+
+
+def test_without_a_collection_schedule_the_heartbeat_has_no_collection_or_memory_part():
     readout = LiveReadout([RepeatingRow("poll", 250, 10)])
     run_live_readout(readout, lambda row: None, COLLECTION_INTERVAL_MS + 1_000)
-    assert f"; {COLLECTION_NAME}: " not in readout.take_heartbeat()
+    heartbeat = readout.take_heartbeat()
+    assert f"; {COLLECTION_NAME}: " not in heartbeat
+    assert "free" not in heartbeat, heartbeat
+    assert readout.free_bytes is None
 
 
 def ds3231_time_registers(clock_board: FakeDs3231) -> bytes:
