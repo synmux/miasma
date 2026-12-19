@@ -30,6 +30,7 @@ from miasma.console import add_line_sink, drain, log, running_ms
 from miasma.credentials import mqtt_credentials, wifi_credentials
 from miasma.dns import name_server
 from miasma.engineering_views import EngineeringSources
+from miasma.heap import CollectionSchedule
 from miasma.history import HistoryStore
 from miasma.live_readout import LiveReadout, run_live_readout
 from miasma.log_relay import LogRelay
@@ -154,7 +155,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     rows = live_readout_rows(
         i2c, multiplexer, conditions=monitor.conditions, on_clock_set=clock_restored, clock_save=clock_save
     )
-    readout = LiveReadout(rows, guard)
+    readout = LiveReadout(rows, guard, collection=CollectionSchedule())
     sources = EngineeringSources(
         readout=readout,
         log_tail=log_tail,
