@@ -9,6 +9,7 @@ from fake_http_server import response as fake_response
 from sample_config import (
     PUBLISHED,
     PUBLISHED_WITH_AUTH,
+    WITH_COMMANDS_ALLOWED,
     WITH_LOGS_OFF,
     WITH_TELEMETRY_EVERY_MINUTE,
     WITH_VERDICT_LIMITS,
@@ -83,6 +84,42 @@ def test_mqtt_logs_enabled_switches_the_log_relay_on_or_off():
     assert parse_config(config_text(document)).relay_logs is True
     document["mqtt"]["logs"] = {"enabled": False, "future": "ignored"}
     assert parse_config(config_text(document)).relay_logs is False
+
+
+def test_without_an_allow_commands_key_commands_are_not_allowed():
+    assert parse_config(PUBLISHED).allow_commands is False
+    assert parse_config(PUBLISHED_WITH_AUTH).allow_commands is False
+    assert RemoteConfig(parse_config(PUBLISHED).mqtt).allow_commands is False
+
+
+def test_allow_commands_says_whether_commands_may_reach_miasma_on_any_broker():
+    assert parse_config(WITH_COMMANDS_ALLOWED).allow_commands is True
+    assert parse_config(WITH_COMMANDS_ALLOWED).mqtt == parse_config(PUBLISHED).mqtt
+    document = published()
+    document["allow_commands"] = False
+    assert parse_config(config_text(document)).allow_commands is False
+
+
+def test_allow_commands_must_be_true_or_false_or_the_file_fails():
+    for bad_value in ("true", 1, 0, None, {}, [True], "yes"):
+        document = published()
+        document["allow_commands"] = bad_value
+        error = expect_error(ConfigError, lambda document=document: parse_config(config_text(document)))
+        assert str(error) == "allow_commands must be true or false", str(error)
+
+
+def test_the_example_config_file_shows_allow_commands_at_its_default():
+    # The tests run from the repository root, as `just test` does.
+    with open("remote/config.example.json") as example_file:
+        example_text = example_file.read()
+    assert json.loads(example_text)["allow_commands"] is False
+    assert parse_config(example_text).allow_commands is False
+
+
+def test_allow_commands_inside_mqtt_is_an_unknown_key_and_allows_nothing():
+    document = published()
+    document["mqtt"]["allow_commands"] = True
+    assert parse_config(config_text(document)).allow_commands is False
 
 
 def test_without_a_telemetry_stanza_the_interval_is_left_to_the_default():
@@ -271,6 +308,15 @@ def test_configs_that_differ_only_in_the_relay_setting_are_not_equal():
     assert (on != parse_config(PUBLISHED)) is False
     assert parse_config(WITH_LOGS_OFF) != parse_config(PUBLISHED_WITH_AUTH)
     assert on != "not a config"
+
+
+def test_configs_that_differ_only_in_allow_commands_are_not_equal():
+    refused = parse_config(PUBLISHED)
+    allowed = parse_config(WITH_COMMANDS_ALLOWED)
+    assert refused.mqtt == allowed.mqtt
+    assert refused != allowed and allowed != refused
+    assert (refused == allowed) is False
+    assert allowed == RemoteConfig(refused.mqtt, allow_commands=True)
 
 
 def test_configs_that_differ_only_in_the_telemetry_interval_are_not_equal():
@@ -556,6 +602,20 @@ def test_a_check_that_changes_only_the_relay_setting_returns_the_new_config():
     )
     config = check(poller, server)
     assert config is not None and config.relay_logs is False
+    assert config.mqtt == first.mqtt
+    assert poller.config is config
+
+
+def test_a_check_that_changes_only_allow_commands_returns_the_new_config():
+    poller = ConfigPoller(report=quiet)
+    first = check(poller, FakeHttpServer(("GET", response())))
+    assert first is not None and first.allow_commands is False
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"two"', body=b"")),
+        ("GET", response(etag='"two"', body=WITH_COMMANDS_ALLOWED)),
+    )
+    config = check(poller, server)
+    assert config is not None and config.allow_commands is True
     assert config.mqtt == first.mqtt
     assert poller.config is config
 

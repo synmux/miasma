@@ -205,3 +205,9 @@ WITH_VERDICT_LIMITS = """{
   }
 }
 """
+
+# A file that is not one syn published: the file of 2026-12-17, for test.mosquitto.org, which takes anyone and so no
+# credentials, with the optional top-level key `allow_commands` set to true, which lets commands reach Miasma there, as
+# the tests for it need. `remote/config.example.json` shows the key at its default, false.
+WITH_COMMANDS_ALLOWED = PUBLISHED.replace('{\n  "mqtt": {', '{\n  "allow_commands": true,\n  "mqtt": {', 1)
+assert WITH_COMMANDS_ALLOWED != PUBLISHED

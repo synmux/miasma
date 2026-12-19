@@ -287,7 +287,8 @@ def mqtt_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
     lines.append(("logs", f"{network.log_lines_sent} sent, {waiting}", NORMAL))
     commands = sources.commands
     if commands is not None:
-        lines.append(("commands", f"{commands.handled} run, {commands.ignored} ignored", NORMAL))
+        refused = network.commands_refused
+        lines.append(("commands", f"{commands.handled} run, {commands.ignored} ignored, {refused} refused", NORMAL))
         if commands.last_action is not None and commands.last_action_ms is not None:
             lines.append(("last", f"{commands.last_action} {ago_text(commands.last_action_ms, now_ms)}", NORMAL))
 

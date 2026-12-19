@@ -5,7 +5,7 @@ import json
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
-from sample_config import PUBLISHED
+from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_COMMANDS_ALLOWED
 
 from miasma.commands import CHECK_CONFIG, CommandHandler
 from miasma.connection import NetworkError
@@ -190,14 +190,21 @@ def mqtt_service(link: "StubLink | None" = None):
     return service, connection, relay, messages
 
 
-def mqtt_service_with_server(link: "StubLink | None" = None, reports_reach_relay: bool = False):
+def mqtt_service_with_server(
+    link: "StubLink | None" = None,
+    reports_reach_relay: bool = False,
+    config: str = PUBLISHED,
+    credentials: "tuple[str, str] | None" = None,
+):
     """`mqtt_service()`, and the server that answers the config check, so that a test can script later checks. With
-    `reports_reach_relay`, every line that the service, the poller and the link report goes to the relay as well."""
-    server = FakeHttpServer(("GET", response(body=PUBLISHED)), ("GET", response(body=CA_PEM)))
+    `reports_reach_relay`, every line that the service, the poller and the link report goes to the relay as well. The
+    first check loads `config`, and the link holds `credentials` as if from secrets.py."""
+    server = FakeHttpServer(("GET", response(body=config)), ("GET", response(body=CA_PEM)))
     connection = FakeConnection([ACCEPTED], closes_after=False, answers_pings=True)
     messages = Messages()
     mqtt = MqttLink(
         "miasma-test",
+        credentials=credentials,
         report=messages,
         request=server,
         connect=FakeConnector(connection),
@@ -316,8 +323,8 @@ def test_the_status_text_names_the_slowest_tick_since_the_last_one():
 COMMANDS_TOPIC = "syn.horse/miasma/in/commands"
 
 
-def test_messages_on_the_commands_topic_go_to_the_handler():
-    service, connection, _, _ = mqtt_service()
+def test_with_allow_commands_messages_on_the_commands_topic_go_to_the_handler_on_any_broker():
+    service, connection, _, _, _ = mqtt_service_with_server(config=WITH_COMMANDS_ALLOWED)
     received = []
     service.on_message = received.append
     tick_times(service, 30)
@@ -326,6 +333,98 @@ def test_messages_on_the_commands_topic_go_to_the_handler():
     assert [(message.topic, message.payload, message.retained) for message in received] == [
         (COMMANDS_TOPIC, b'{"action": "restart"}', False)
     ]
+
+
+REFUSAL_LINE = "commands: refused a message on " + COMMANDS_TOPIC
+
+
+def test_commands_are_refused_on_a_broker_that_took_no_credentials_while_the_file_does_not_allow_them():
+    service, connection, _, messages = mqtt_service()
+    received = []
+    service.on_message = received.append
+    tick_times(service, 30)
+    assert service.mqtt is not None and service.mqtt.authenticated is False
+    for _ in range(3):
+        connection.arrive(publish_packet(COMMANDS_TOPIC, b'{"action": "restart"}'))
+        tick_times(service, 2)
+    assert received == []
+    assert service.commands_refused == 3
+    refusals = messages.containing(REFUSAL_LINE)
+    assert len(refusals) == 1, messages.lines
+    assert "allow_commands" in refusals[0] and "credentials" in refusals[0], refusals[0]
+    assert "3 commands refused" in service.status_text(), service.status_text()
+
+
+def test_each_new_session_logs_its_first_refusal_again():
+    service, connection, _, messages = mqtt_service()
+    tick_times(service, 30)
+    connection.arrive(publish_packet(COMMANDS_TOPIC, b'{"action": "restart"}'))
+    tick_times(service, 2)
+    link = service.mqtt
+    assert link is not None
+    connector = link.connect
+    assert isinstance(connector, FakeConnector)
+    second_connection = FakeConnection([ACCEPTED], closes_after=False, answers_pings=True)
+    connector.connections.append(second_connection)
+    link.drop("the test ends the session", reconnect_delay_ms=0)
+    tick_times(service, 30)
+    assert link.session is not None, messages.lines
+    second_connection.arrive(publish_packet(COMMANDS_TOPIC, b'{"action": "restart"}'))
+    tick_times(service, 2)
+    assert len(messages.containing(REFUSAL_LINE)) == 2, messages.lines
+    assert service.commands_refused == 2
+
+
+def test_a_broker_that_took_credentials_gets_every_command_without_allow_commands():
+    service, connection, _, messages, _ = mqtt_service_with_server(
+        config=PUBLISHED_WITH_AUTH, credentials=("mog", "tuna and biscuits")
+    )
+    received = []
+    service.on_message = received.append
+    tick_times(service, 30)
+    assert service.mqtt is not None and service.mqtt.authenticated is True, messages.lines
+    assert service.allow_commands is False
+    connection.arrive(publish_packet(COMMANDS_TOPIC, b'{"action": "restart"}'))
+    tick_times(service, 2)
+    assert [message.payload for message in received] == [b'{"action": "restart"}']
+    assert service.commands_refused == 0
+    assert not messages.containing(REFUSAL_LINE), messages.lines
+
+
+def test_a_first_config_without_allow_commands_says_nothing_about_it():
+    service, _, _, messages = mqtt_service()
+    tick_times(service, 30)
+    assert service.allow_commands is False
+    assert not messages.containing("MQTT commands"), messages.lines
+
+
+def test_allow_commands_applies_without_a_restart_and_says_so():
+    service, connection, _, messages, server = mqtt_service_with_server()
+    received = []
+    service.on_message = received.append
+    tick_times(service, 30)
+    link = service.mqtt
+    assert link is not None and link.session is not None
+    connects = link.connects
+    apply_config_text(service, server, WITH_COMMANDS_ALLOWED)
+    assert service.allow_commands is True
+    on_line = "config: MQTT commands allowed from any broker, as the config file asks"
+    assert len(messages.containing(on_line)) == 1, messages.lines
+    assert link.connects == connects and link.session is not None, "the session stays up"
+    connection.arrive(publish_packet(COMMANDS_TOPIC, b'{"action": "restart"}'))
+    tick_times(service, 2)
+    assert len(received) == 1
+    apply_config_text(service, server, PUBLISHED)
+    assert service.allow_commands is False
+    off_line = (
+        "config: MQTT commands only from a broker that took Miasma's credentials, because the config file does not "
+        "set allow_commands to true"
+    )
+    assert len(messages.containing(off_line)) == 1, messages.lines
+    connection.arrive(publish_packet(COMMANDS_TOPIC, b'{"action": "restart"}'))
+    tick_times(service, 2)
+    assert len(received) == 1
+    assert service.commands_refused == 1
 
 
 def test_before_a_restart_the_waiting_lines_go_out_and_the_session_ends_cleanly():
@@ -969,7 +1068,7 @@ def test_the_check_waits_for_the_clock_like_any_other_request_and_then_answers_t
 
 
 def test_a_check_config_message_on_the_commands_topic_reaches_the_check():
-    service, connection, _, messages, server = mqtt_service_with_server()
+    service, connection, _, messages, server = mqtt_service_with_server(config=WITH_COMMANDS_ALLOWED)
     tick_times(service, 30)
     handler = CommandHandler({CHECK_CONFIG: lambda command: service.request_config_check()}, report=messages)
     service.on_message = handler.handle

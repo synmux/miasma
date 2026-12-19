@@ -20,7 +20,8 @@ and never otherwise, and no other broker ever gets them. Without them in secrets
 once, rather than connect without them. syn moved to a broker that wants them, and takes TLS alone, on 2026-12-18.
 
 Each session subscribes to the config file's commands topic as it connects, and `service()` hands the messages that
-arrive there to the network service. Each step that waits is an operation that the network service runs, as
+arrive there to the network service, which lets them through only on an `authenticated` session or when the config
+file's `allow_commands` is true. Each step that waits is an operation that the network service runs, as
 `miasma.network_service` describes. `next_operation()` hands out the next one as (name, steps, finished, failed).
 """
 
@@ -88,6 +89,9 @@ class MqttLink:
         # Whether the settings came from the config file, rather than DEFAULT_MQTT_SETTINGS.
         self.from_config = False
         self.session: "MqttSession | None" = None
+        # Whether the session in use sent the credentials in secrets.py in its CONNECT, which the broker accepted, as
+        # it must have for the session to exist. The network service lets every command through on such a session.
+        self.authenticated = False
         self.transport: "str | None" = None
         self.port: "int | None" = None
         self.connects = 0
@@ -178,6 +182,7 @@ class MqttLink:
         if session is None:
             return
         self.session = None
+        self.authenticated = False
         self.transport = None
         self.port = None
         self.drops += 1
@@ -244,11 +249,12 @@ class MqttLink:
         except BaseException:
             connection.close()
             raise
-        return (session, use_tls, port)
+        return (session, use_tls, port, credentials is not None)
 
     def _connected(self, result: object):
-        session, use_tls, port = result  # pyright: ignore[reportGeneralTypeIssues] - _connect_steps() returns this tuple
+        session, use_tls, port, authenticated = result  # pyright: ignore[reportGeneralTypeIssues] - from _connect_steps()
         self.session = session
+        self.authenticated = authenticated
         self.transport = TLS if use_tls else PLAINTEXT
         self.port = port
         self.connects += 1
