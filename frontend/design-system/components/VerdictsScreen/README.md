@@ -2,7 +2,7 @@
 
 Page 2 of 4, beside Home: why the verdict is what it is. Home's verdict is the worst of several readings, and this screen shows each one with its own level, its own scale, and what to do about it.
 
-**Status:** in `src/miasma/pages.py`, as the Verdicts page. `miasma.verdicts` decides which readings feed the verdict and at what limits, and the repository's `docs/verdicts.md` gives them.
+**Status:** in `src/miasma/pages.py`, as the Verdicts page. `miasma.verdicts` decides which readings feed the verdict and at what limits, and the wiki's [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts) page gives them.
 
 ## What it shows
 

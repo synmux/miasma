@@ -1293,7 +1293,7 @@
   }
 
   // -------------------------------------------------------------------------------------------------------------------
-  // Sample data, taken from the formatters in miasma.readout_probes and the tables in docs/application.md
+  // Sample data, taken from the formatters in miasma.readout_probes and the tables in docs/The-application.md
 
   var SAMPLE = {
     checks: [

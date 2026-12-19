@@ -104,7 +104,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     """Run Miasma. It runs until the power goes off, or for `duration_ms` after the sensor check when given, as for a
     timed run under `just run`. `boot_count` is what `miasma.restarts.count_boot()` returned, for the engineering
     screen."""
-    # The cause is logged as the number that MicroPython gives. docs/ota.md says how little
+    # The cause is logged as the number that MicroPython gives. docs/Over-the-air-updates.md says how little
     # the rp2 port tells apart, so read it beside the boot count and the gaps in the log, never alone.
     # The card log keeps every console line from here on, and writes them to the card once it has mounted and the
     # DS3231 has set the clock. Without a card it drops them.

@@ -28,7 +28,7 @@ updates:
       all-dependencies:
         patterns:
           - "*"
-    # These follow the MicroPython version of the Presto firmware, so only "Update the firmware" in docs/firmware.md moves
+    # These follow the MicroPython version of the Presto firmware, so only "Update the firmware" in docs/The-Presto.md moves
     # them past 1.29. Patch releases still come through.
     ignore:
       - dependency-name: mpremote
