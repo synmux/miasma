@@ -44,7 +44,7 @@ Run everything through `just` (bash recipes, fine from fish); full table in §"D
 - `soak`: `backup`, `deploy`, `zero-restarts`, then `logger` until Ctrl-C.
 - `logger [--hours N]`: serial console → `logs/<start>.log`, timestamped; read-only; locks the port while open.
 - `mip <package>`: installs into the device's `/lib` (flash).
-- `commit <message> [wiki_message]`: stages every change in `docs/` and the main repository, runs `check` if code changed (fails → nothing committed), commits the wiki on `master`, then the code with the new pointer; refuses `src/secrets.py`, non-`.age` backups, `screenshots/`, `.env`. `push`: wiki `master` first, then the current branch, only once the recorded wiki commit is on `master`; needs syn's approval. Both live in `host/commit_and_push.py`.
+- `commit <message> [wiki_message]`: stages every change in `docs/` and the main repository, runs `check` if code changed (fails → nothing committed), commits the wiki on `master`, then the code with the new pointer; refuses `src/secrets.py`, non-`.age` backups, `screenshots/`, `.env` and `.env.*` but `.env.example`. `push`: wiki `master` first, then the current branch, only once the recorded wiki commit is on `master`; needs syn's approval. Both live in `host/commit_and_push.py`.
 
 ## Device safety
 
