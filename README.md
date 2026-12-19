@@ -62,15 +62,17 @@ For Wi-Fi and MQTT, copy `src/secrets.example.py` to `src/secrets.py` and fill i
 
 ## Everyday commands
 
-| Recipe            | What it does                                                                    | Writes to flash? |
-| ----------------- | ------------------------------------------------------------------------------- | ---------------- |
-| `just check`      | Runs every check. It must pass before each commit.                              | no               |
-| `just run`        | Runs the code in your editor on the Presto, over USB                            | no               |
-| `just cycle`      | Backs the Presto up, then deploys `src/` to it and resets it                    | **yes**          |
-| `just reset`      | Resets the Presto, which starts Miasma again                                    | no               |
-| `just logger`     | Copies the serial console to `logs/`, with timestamps, until Ctrl-C             | no               |
-| `just screenshot` | Saves a PNG of the display in `screenshots/`, then resets the Presto            | no               |
-| `just soak`       | Backs up, deploys, clears the boot count, then logs a long unattended soak test | **yes**          |
+| Recipe                    | What it does                                                                                 | Writes to flash? |
+| ------------------------- | -------------------------------------------------------------------------------------------- | ---------------- |
+| `just check`              | Runs every check. It must pass before each commit.                                           | no               |
+| `just run`                | Runs the code in your editor on the Presto, over USB                                         | no               |
+| `just cycle`              | Backs the Presto up, then deploys `src/` to it and resets it                                 | **yes**          |
+| `just reset`              | Resets the Presto, which starts Miasma again                                                 | no               |
+| `just logger`             | Copies the serial console to `logs/`, with timestamps, until Ctrl-C                          | no               |
+| `just screenshot`         | Saves a PNG of the display in `screenshots/`, then resets the Presto                         | no               |
+| `just soak`               | Backs up, deploys, clears the boot count, then logs a long unattended soak test              | **yes**          |
+| `just commit "<message>"` | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
+| `just push`               | Pushes the wiki, then the code                                                               | no               |
 
 [Development](https://github.com/synmux/miasma/wiki/Development) lists every recipe, and explains the checks and the editor setup.
 
