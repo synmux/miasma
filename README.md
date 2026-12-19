@@ -135,6 +135,7 @@ The detail lives in the [wiki](https://github.com/synmux/miasma/wiki), which thi
 | [Development](https://github.com/synmux/miasma/wiki/Development)                       | Package managers, the device workflow, checks, and editor setup                    |
 | [Project layout](https://github.com/synmux/miasma/wiki/Project-layout)                 | Every folder and module in the repository                                          |
 | [Troubleshooting](https://github.com/synmux/miasma/wiki/Troubleshooting)               | Symptoms and fixes                                                                 |
+| [Editing the wiki](https://github.com/synmux/miasma/wiki/Editing-the-wiki)             | Changing these pages, and what GitHub's wiki supports                              |
 
 [`AGENTS.md`](AGENTS.md) holds the rules for AI coding agents, in a terse form written for them. Each change to it also lands, as prose, here or on the wiki page that covers the topic.
 
