@@ -1556,7 +1556,7 @@ With boundaries, Miasma judges the gas as it judges CO2, with no confirming wind
 - The level worsens at once. It improves only once the resistance is 10% above the better level's boundary, as PM2.5's margin works, so that a reading on a boundary cannot make the card flicker.
 - The advice is `Open a window` at `stale`, `Find the smell, air out` at `poor` and `Air the whole room now` at `foul`.
 
-A baseline that learns the room's clean air, as syn suggested in TODO.md, could replace fixed boundaries later. Logs must first show that it catches real events and stays quiet through showers and cooking.
+A baseline that learns the room's clean air, as syn suggested in `_human/TODO.md`, could replace fixed boundaries later. Logs must first show that it catches real events and stays quiet through showers and cooking.
 
 #### Light
 
@@ -2342,6 +2342,9 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 ├── backups/                   # age-encrypted device backups, safe to commit (see Device workflow)
 ├── logs/                      # serial console logs from `just logger` (gitignored)
 ├── screenshots/               # PNGs from `just screenshot` (gitignored)
+├── _human/                    # syn's own notes, which agents may read but never write
+│   ├── README.md              # what the folder is for
+│   └── TODO.md                # syn's roadmap, which only humans write
 ├── .vscode/                   # Visual Studio Code workspace settings and recommended extensions
 ├── .zed/                      # Zed settings
 ├── .gitignore                 # keeps .venv/, typings/, src/secrets.py, logs/, and unencrypted backups out of git
@@ -2352,7 +2355,6 @@ Nobody has tried any of these on the Presto. Test each one before the code that 
 ├── CLAUDE.md                  # a symlink to AGENTS.md, for Claude Code
 ├── LICENSE                    # MIT
 ├── README.md                  # this file
-├── TODO.md                    # syn's roadmap, which only humans write
 ├── justfile                   # every task
 ├── pyproject.toml             # host tooling, stub versions, basedpyright and ruff configuration
 └── uv.lock                    # pins the host tooling
@@ -2541,4 +2543,4 @@ Miasma takes no code from GPL projects, because distributing it combined with Mi
 
 ESPHome's table that turns the AS7343's bands into CIE XYZ colour coordinates is planned for `src/miasma/data/esphome/`, under its original GPL-3.0-only licence. The folder holds the JSON, a REUSE `.license` file beside it, a `LICENSE` with the GPL's text, and a `README.md` that says the root MIT licence does not cover the folder. `just deploy` copies the folder to the Presto with the rest of `src/`, so the licence travels with the data.
 
-Two rules keep the rest of Miasma under MIT: the file stays data, never imported as code or compiled in, and Miasma works without the folder, falling back to a matrix of its own in `src/miasma/data/`. Nothing in the repository works this way yet. [frontend/HANDOFF.md](frontend/HANDOFF.md) plans the first case.
+Two rules keep the rest of Miasma under MIT: the file stays data, never imported as code or compiled in, and Miasma works without the folder, falling back to a matrix of its own in `src/miasma/data/`. Nothing in the repository works this way yet. "Light curves" in [`_human/TODO.md`](_human/TODO.md) plans the first case.
