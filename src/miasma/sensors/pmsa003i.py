@@ -42,8 +42,8 @@ the multiplexer's read-back, which now tries again.
 
 The torn bytes show why the clock speed does not matter. The sensor sends a byte's later bits early, as if it had
 counted SCL edges that the Presto never sent. It then reaches its acknowledge bit early, sees none, and lets go of
-SDA. README.md has the bytes. Every byte after the tear reads 0xff, and 0xffff is more than the first 30 bytes can sum
-to, so the check code catches every frame torn before it.
+SDA. docs/sensors/pmsa003i.md has the bytes. Every byte after the tear reads 0xff, and 0xffff is more than the
+first 30 bytes can sum to, so the check code catches every frame torn before it.
 
 `Pmsa003iDiagnostics` counts what went wrong on the way to each good frame, for the live readout's heartbeat, and logs
 each failed attempt, a torn frame with its bytes in hex and a NACK with its error. A failure that repeats the last one

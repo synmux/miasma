@@ -2,7 +2,7 @@
 
 One reading's own verdict on the Verdicts screen: what it reads, which level that is, what to do about it at `stale` or worse, and where it sits on the scale.
 
-**Status:** in `src/miasma/components.py`, as `draw_verdict_tile()`. `miasma.verdicts` decides which readings feed the verdict and at what limits, and "Verdicts" in the repository's `README.md` gives them.
+**Status:** in `src/miasma/components.py`, as `draw_verdict_tile()`. `miasma.verdicts` decides which readings feed the verdict and at what limits, and the repository's `docs/verdicts.md` gives them.
 
 ## Provide
 

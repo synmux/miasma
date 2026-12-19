@@ -7,7 +7,7 @@ no level: a missing sensor, the PMSA003I while it settles, the gas resistance un
 boundaries, light under 10 lux, and the blue share outside the evening and the night. The worst level decides, and
 when two readings share it the first in tile order names it.
 
-The rules, each from "Verdicts" in README.md, which gives the sources:
+The rules, each from docs/verdicts.md, which gives the sources:
 
 - CO2 is judged on the mean of the last CO2_AVERAGE_MINUTES one-minute means, against 800, 1000, 1500 and 2000 ppm.
   `poor` and `foul` also need every one of the last CO2_PERSIST_MINUTES minutes over the limit, Building Bulletin 101's
@@ -27,7 +27,7 @@ The rules, each from "Verdicts" in README.md, which gives the sources:
   reading, while the heated plate settles. Then it is judged on the mean of the last GAS_AVERAGE_MINUTES one-minute
   means, with no confirming window. A lower resistance is worse, so the boundaries are the lowest value of each level,
   and a level improves only once the value is GAS_MARGIN_FRACTION past the better level's boundary. These rules are
-  Miasma's own choices, as "Verdicts" in README.md says.
+  Miasma's own choices, as docs/verdicts.md says.
 - The blue share counts only in `miasma.twilight`'s window, in the evening and at night, at 10 lux or more, against
   `miasma.light`'s limits. On Home and the Verdicts page it counts as LIGHT_LEVEL_CAP at worst, because no source sets
   a harm threshold for a blue share. The Light page keeps all five levels.
@@ -322,8 +322,8 @@ def _gas_verdict(
 ) -> ReadingVerdict:
     """The gas resistance in kohm. It has a level only when the config file gave `limits_kohm`, which hold the lowest
     value of each level, because a lower resistance means more VOCs. Without them it shows the latest reading and no
-    level, as README.md explains. With them, the level follows CO2's rules without a confirming window: the mean of
-    the last GAS_AVERAGE_MINUTES one-minute means, which worsens at once and improves only once it is
+    level, as docs/verdicts.md explains. With them, the level follows CO2's rules without a confirming window: the
+    mean of the last GAS_AVERAGE_MINUTES one-minute means, which worsens at once and improves only once it is
     GAS_MARGIN_FRACTION past the better level's boundary. The mean is rounded to the tile's decimals first, because
     the history keeps single-precision floats, and a mean of readings that equal a boundary would otherwise fall just
     under it."""
