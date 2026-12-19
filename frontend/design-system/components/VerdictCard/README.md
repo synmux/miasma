@@ -2,7 +2,7 @@
 
 Whether the air is all right, in one card: a cat's face, a word, the reading that decided it, what to do, and its place on the scale. Home and the Verdicts screen show the worst reading's card, and the Light screen shows the light's own.
 
-**Status:** in `src/miasma/components.py`, as `draw_verdict_card()`. `miasma.verdicts` decides which readings set the level and at what limits, and "Verdicts" in the repository's `README.md` gives them. The worst reading sets Home's level.
+**Status:** in `src/miasma/components.py`, as `draw_verdict_card()`. `miasma.verdicts` decides which readings set the level and at what limits, and the repository's `docs/verdicts.md` gives them. The worst reading sets Home's level.
 
 ## Provide
 
