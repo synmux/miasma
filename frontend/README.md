@@ -57,7 +57,7 @@ On 2026-12-16 the four pages and the engineering screen were drawn on the develo
 4. Done. `miasma.components` draws the components. `miasma.pages` builds Home, Verdicts, History and Light from them, with `miasma.views` and `miasma.verdicts` working out what they show and `miasma.ui` running them. `miasma.light` is in `src/miasma/` too.
 5. Done on 2026-12-16, in both themes, with the screenshot method in `AGENTS.md`.
 
-What is left is under "Open decisions" below, and the touch behaviour on the glass, which only syn can confirm.
+What is left is under "Open decisions" below. syn confirmed the touch behaviour on the glass on 2026-12-17, and again on 2026-12-19 for the four pages and the engineering screen.
 
 ## Decisions made
 

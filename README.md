@@ -106,7 +106,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 
 ## Where it stands
 
-The sensors, the four pages, the engineering screen, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto. These parts are designed or planned but not built:
+The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto. These parts are designed or planned but not built:
 
 - Over-the-air updates. The finished Presto goes to Mog, so a fix has to reach it over Wi-Fi. [Over-the-air updates](docs/ota.md) has the design and the decisions that syn still has to make.
 - Colour temperature. The Light page shows `--` until Miasma has a matrix from the AS7343's bands to colour. The plan is "Light curves" in [`_human/TODO.md`](_human/TODO.md).

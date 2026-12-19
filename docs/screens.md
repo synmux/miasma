@@ -32,7 +32,7 @@ A contact that stays within `TAP_SLOP_PX` (30 px) of where it landed is a tap at
 
 The known limit is a tap or swipe that falls wholly inside a blocking sensor read. It never reaches a poll, so it is lost. The AS7343's read takes about 190 ms every 2 s, and the BME690's about 143 ms every 3 s. Estimated, that loses roughly 6% of short taps. A pin interrupt on the touch controller's INT pin, GPIO 32, could catch them. The firmware's FT6236 driver has an interrupt mode, and nobody has tried it.
 
-Nobody has tested touch on the glass yet. Only syn can, because a screenshot shows the draw buffer and the tests script the polls.
+syn tested touch on the glass on 2026-12-17. A tap on a card, swipes, a tap in a side third, three header taps about half a second apart, and the tap that closes the engineering screen all worked. On 2026-12-19 syn confirmed that touch works on the four pages and the engineering screen. After a change to the gestures or their timings, syn has to try them on the glass again because a screenshot shows the draw buffer and the tests script the polls.
 
 ## How a page is drawn
 
@@ -62,7 +62,7 @@ Nothing on a page leads to the engineering screen but the three header taps. syn
 
 `tab_lines()` returns only strings because PicoGraphics raises TypeError for any other value. `miasma.engineering_views` also stays free of the display, so that the tests can run it.
 
-On the Presto on 2026-12-18, a full draw of a tab with its `update()` took 128 ms for Sensors, 180 ms for Network, 153 ms for MQTT, 211 ms for Log, and 265 ms for System while it still read `gc.mem_free()` itself. That call walks the whole heap and took about 130 ms, so the System tab shows `LiveReadout.free_bytes` instead, the collection schedule's reading soon after its last collection, as `N free after gc`. A refresh with nothing to draw took 0 ms to 7 ms, and one that redrew the rows whose times move on took 30 ms. Those figures came from placeholder sources. Against the real CYW43, every reader that the Network tab uses answered in under 1 ms, except the MAC address at 2 ms, each with the type that the views expect, and the tab drew in 166 ms and refreshed in 16 ms. Nobody has tried the tabs' gestures on the glass yet.
+On the Presto on 2026-12-18, a full draw of a tab with its `update()` took 128 ms for Sensors, 180 ms for Network, 153 ms for MQTT, 211 ms for Log, and 265 ms for System while it still read `gc.mem_free()` itself. That call walks the whole heap and took about 130 ms, so the System tab shows `LiveReadout.free_bytes` instead, the collection schedule's reading soon after its last collection, as `N free after gc`. A refresh with nothing to draw took 0 ms to 7 ms, and one that redrew the rows whose times move on took 30 ms. Those figures came from placeholder sources. Against the real CYW43, every reader that the Network tab uses answered in under 1 ms, except the MAC address at 2 ms, each with the type that the views expect, and the tab drew in 166 ms and refreshed in 16 ms. On 2026-12-19 syn confirmed on the glass that the tabs' gestures work.
 
 ## Screenshots and tests
 
