@@ -93,6 +93,16 @@ test:
 test-host:
     uv run --frozen python -m unittest discover --start-directory host --top-level-directory host
 
+# ─── Commits and pushes ──────────────────────────────────────────────────────
+
+# Commit every change in the docs/ wiki, then in the code with the wiki's new pointer; runs `just check` if code changed
+commit $message $wiki_message="":
+    uv run --frozen python host/commit_and_push.py commit --message "$message" --wiki-message "$wiki_message"
+
+# Push the docs/ wiki's master, then this branch, once the wiki holds the commit that the code records
+push:
+    uv run --frozen python host/commit_and_push.py push
+
 # ─── Device ──────────────────────────────────────────────────────────────────
 
 # List the serial devices mpremote can see
