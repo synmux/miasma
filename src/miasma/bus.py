@@ -5,7 +5,7 @@ the only mode the PMSA003I is specified for. At 100 kHz the PMSA003I tore about 
 its reads failed with EIO and left SDA held low. syn chose 50 kHz on 2026-12-15 to give the sensor twice as long for
 each clock edge. The overnight soak test of 2026-12-16 showed no gain, with 1 attempt in 66 torn. The torn bytes show
 the sensor counting SCL edges that the Presto never sent, which depends on how each edge looks at the sensor and not on
-how many come each second, as docs/sensors/pmsa003i.md explains. Every other board accepts 100 kHz or more, and the
+how many come each second, as docs/PMSA003I.md explains. Every other board accepts 100 kHz or more, and the
 AS3935's datasheet allows 400 kHz only when it is alone on the bus.
 
 Pimoroni's breakout drivers accept this `machine.I2C`, but only a hardware `machine.I2C`, never a `SoftI2C`. They take

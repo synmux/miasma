@@ -41,7 +41,7 @@ These modules differ from the firmware, so they use the generated names-only stu
 
 `_presto`, `breakout_as7343`, `breakout_bme69x`, `ulab`, and `version` have no 2024 stub at all.
 
-A name match is the strongest check available without the C++ source, and it cannot prove that the signatures still match. "Update the firmware" in `../docs/firmware.md` explains how to repeat the audit.
+A name match is the strongest check available without the C++ source, and it cannot prove that the signatures still match. [Update the firmware](https://github.com/synmux/miasma/wiki/The-Presto#update-the-firmware), on the wiki, explains how to repeat the audit.
 
 ## `no-host-packages/`
 

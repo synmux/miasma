@@ -44,7 +44,7 @@ The Presto's Qw/ST port connects to a PCA9548 I2C multiplexer, and each sensor b
 | Adafruit LSM6DSOX + LIS3MDL      | acceleration, rotation, and magnetic field                 |
 | Adafruit DS3231                  | the time, on a CR1220 coin cell                            |
 
-The bill of materials also lists an SPH0645LM4H microphone, which is not connected because the Presto has no free pins for it. [Hardware](docs/hardware.md) has the full bill of materials, the block diagram, the power budget, and the I2C addresses.
+The bill of materials also lists an SPH0645LM4H microphone, which is not connected because the Presto has no free pins for it. [Hardware](https://github.com/synmux/miasma/wiki/Hardware) has the full bill of materials, the block diagram, the power budget, and the I2C addresses.
 
 ## Quick start
 
@@ -72,7 +72,7 @@ For Wi-Fi and MQTT, copy `src/secrets.example.py` to `src/secrets.py` and fill i
 | `just screenshot` | Saves a PNG of the display in `screenshots/`, then resets the Presto            | no               |
 | `just soak`       | Backs up, deploys, clears the boot count, then logs a long unattended soak test | **yes**          |
 
-[Development](docs/development.md) lists every recipe, and explains the checks and the editor setup.
+[Development](https://github.com/synmux/miasma/wiki/Development) lists every recipe, and explains the checks and the editor setup.
 
 ## How the code fits together
 
@@ -89,52 +89,54 @@ The `src/miasma/` package falls into six groups:
 - `storage`, `console`, `card_log`, `log_tail`, and `restarts` write files and keep the log.
 - `network_service` runs `wifi`, `network_time`, `remote_config`, `trust_bundle`, and `mqtt_link`, each in small steps.
 
-Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](docs/project-layout.md) has the full tree.
+Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree.
 
 ## Things to remember
 
-- Never write to the flash while the display runs. The display driver then hangs the Presto, and only unplugging its power brings it back. Miasma keeps everything it writes on the microSD card for that reason. [Storage](docs/storage.md) has the story.
+- Never write to the flash while the display runs. The display driver then hangs the Presto, and only unplugging its power brings it back. Miasma keeps everything it writes on the microSD card for that reason. [Storage](https://github.com/synmux/miasma/wiki/Storage) has the story.
 - Deploy with `just cycle`, which backs the Presto up first. A deploy copies `src/secrets.py` over the Presto's copy, so a placeholder there replaces its Wi-Fi password.
-- The reset button does not free a stuck I2C bus. When every sensor row turns red, keep the log, then unplug the Presto's USB-C power and plug it back in. [The I2C bus](docs/bus.md) explains why.
+- The reset button does not free a stuck I2C bus. When every sensor row turns red, keep the log, then unplug the Presto's USB-C power and plug it back in. [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus) explains why.
 - Only one program can hold the serial port. Stop `just logger`, or disconnect MicroPico in Visual Studio Code, before you run a recipe.
 - Backups are encrypted and committed. A `just backup` that fails can leave an unencrypted copy, with `secrets.py` inside, in `backups/`. Delete it.
 - Screenshots stay out of git because the engineering screen's network tab shows the Wi-Fi network's name.
 - Keep the lightning sensor away from electronics. Next to the Presto or a laptop, the AS3935 reports interference and false strikes.
 - Keep the Presto's location out of the repository, which is public.
 - Never run MicroPico's **Initialize MicroPico Project** command here. It overwrites the `.vscode` settings.
-- Every verdict number needs a source. [Verdicts](docs/verdicts.md) gives them, and the config file can override only the boundaries between levels.
+- Every verdict number needs a source. [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts) gives them, and the config file can override only the boundaries between levels.
 
 ## Where it stands
 
 The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto. These parts are designed or planned but not built:
 
-- Over-the-air updates. The finished Presto goes to Mog, so a fix has to reach it over Wi-Fi. [Over-the-air updates](docs/ota.md) has the design and the decisions that syn still has to make.
+- Over-the-air updates. The finished Presto goes to Mog, so a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) has the design and the decisions that syn still has to make.
 - Colour temperature. The Light page shows `--` until Miasma has a matrix from the AS7343's bands to colour. The plan is "Light curves" in [`_human/TODO.md`](_human/TODO.md).
-- A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](docs/hardware.md#power) says what to measure.
+- A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
 - Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
 
 syn's roadmap is [`_human/TODO.md`](_human/TODO.md).
 
 ## Documentation
 
-| Page                                                     | Covers                                                                             |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [Hardware](docs/hardware.md)                             | The bill of materials, block diagram, power, I2C addresses, microphone and speaker |
-| [The Presto](docs/firmware.md)                           | The firmware, the sensor drivers, and how to update the firmware                   |
-| [The I2C bus](docs/bus.md)                               | The bus, a stuck bus and its guard, and the multiplexer                            |
-| [Sensor modules](docs/sensors/README.md)                 | The sensor wrappers and their errors, with one page per sensor                     |
-| [The application](docs/application.md)                   | Start-up, the serial console, the sensor check, and the live readout               |
-| [Screens and navigation](docs/screens.md)                | The four pages, gestures, the engineering screen, and screenshots                  |
-| [Conditions and history](docs/conditions-and-history.md) | How readings become the values and charts that the pages show                      |
-| [Verdicts](docs/verdicts.md)                             | The five levels, their limits, and their sources                                   |
-| [Storage](docs/storage.md)                               | The flash hang, the microSD card, the card log, and the boot count                 |
-| [Network](docs/network.md)                               | Wi-Fi, network time, HTTPS, the config file, MQTT, telemetry, and commands         |
-| [Over-the-air updates](docs/ota.md)                      | The design for updating a Presto that nobody can reach                             |
-| [Development](docs/development.md)                       | Package managers, the device workflow, checks, and editor setup                    |
-| [Project layout](docs/project-layout.md)                 | Every folder and module in the repository                                          |
-| [Troubleshooting](docs/troubleshooting.md)               | Symptoms and fixes                                                                 |
+The detail lives in the [wiki](https://github.com/synmux/miasma/wiki), which this repository also holds as the `docs/` submodule. To read it offline, clone with `git clone --recurse-submodules`, or run `git submodule update --init` in a checkout that you already have.
 
-[`AGENTS.md`](AGENTS.md) holds the rules for AI coding agents, in a terse form written for them. Each change to it also lands, as prose, here or in the `docs/` page that covers the topic.
+| Page                                                                                   | Covers                                                                             |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Hardware](https://github.com/synmux/miasma/wiki/Hardware)                             | The bill of materials, block diagram, power, I2C addresses, microphone and speaker |
+| [The Presto](https://github.com/synmux/miasma/wiki/The-Presto)                         | The firmware, the sensor drivers, and how to update the firmware                   |
+| [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus)                       | The bus, a stuck bus and its guard, and the multiplexer                            |
+| [Sensor modules](https://github.com/synmux/miasma/wiki/Sensor-modules)                 | The sensor wrappers and their errors, with one page per sensor                     |
+| [The application](https://github.com/synmux/miasma/wiki/The-application)               | Start-up, the serial console, the sensor check, and the live readout               |
+| [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation) | The four pages, gestures, the engineering screen, and screenshots                  |
+| [Conditions and history](https://github.com/synmux/miasma/wiki/Conditions-and-history) | How readings become the values and charts that the pages show                      |
+| [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts)                             | The five levels, their limits, and their sources                                   |
+| [Storage](https://github.com/synmux/miasma/wiki/Storage)                               | The flash hang, the microSD card, the card log, and the boot count                 |
+| [Network](https://github.com/synmux/miasma/wiki/Network)                               | Wi-Fi, network time, HTTPS, the config file, MQTT, telemetry, and commands         |
+| [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates)     | The design for updating a Presto that nobody can reach                             |
+| [Development](https://github.com/synmux/miasma/wiki/Development)                       | Package managers, the device workflow, checks, and editor setup                    |
+| [Project layout](https://github.com/synmux/miasma/wiki/Project-layout)                 | Every folder and module in the repository                                          |
+| [Troubleshooting](https://github.com/synmux/miasma/wiki/Troubleshooting)               | Symptoms and fixes                                                                 |
+
+[`AGENTS.md`](AGENTS.md) holds the rules for AI coding agents, in a terse form written for them. Each change to it also lands, as prose, here or on the wiki page that covers the topic.
 
 ## Licence
 

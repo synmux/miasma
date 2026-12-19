@@ -10,7 +10,7 @@ presto_port := env("PRESTO_PORT", "auto")
 mpremote := "uv run --frozen mpremote connect " + presto_port
 
 # Pinned sources for the vendored firmware modules. Keep these in step with the Presto firmware;
-# see "Update the firmware" in docs/firmware.md.
+# see "Update the firmware" in docs/The-Presto.md.
 presto_ref := "v2.0.0"
 micropython_lib_ref := "ee4bb8ff139e24c42b739935fbd8ec7c4d061e02"
 pimoroni_stubs_ref := "924b6ede397a573a1c4f1c9f82488bc09a6bf0e1"
