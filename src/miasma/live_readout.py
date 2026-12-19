@@ -49,6 +49,7 @@ import time
 
 from micropython import const
 
+from miasma.heap import COLLECTION_NAME
 from miasma.sensor_check import DRIVER_MISSING, NOT_RESPONDING, outcome_for_error
 from miasma.sensors.common import SensorError
 
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
     from typing import Callable
 
     from miasma.bus import BusGuard
+    from miasma.heap import CollectionSchedule
     from miasma.multiplexer import Route
 
 STARTING = "starting"
@@ -269,11 +271,17 @@ class LiveReadout:
     `guard` is the bus's BusGuard, whose view of the wires goes into the heartbeat, or None to leave that part out.
     """
 
-    def __init__(self, rows: "list[ReadoutRow]", guard: "BusGuard | None" = None):
+    def __init__(
+        self,
+        rows: "list[ReadoutRow]",
+        guard: "BusGuard | None" = None,
+        collection: "CollectionSchedule | None" = None,
+    ):
         # The free heap at the last heartbeat, or None before the first.
         self.free_bytes: "int | None" = None
         self.rows = rows
         self.guard = guard
+        self.collection = collection
         self._slowest_run_ms = 0
         self._slowest_row_name: "str | None" = None
 
@@ -297,6 +305,8 @@ class LiveReadout:
                 parts.append(f"{row.name}: {detail}")
         if self.guard is not None:
             parts.append(self.guard.status_text())
+        if self.collection is not None:
+            parts.append(f"{COLLECTION_NAME}: {self.collection.take_heartbeat_detail()}")
         if self._slowest_row_name is None:
             parts.append("no run")
         else:
@@ -430,6 +440,10 @@ def run_live_readout(
             readout.note_activity(BACKGROUND_HOOK_NAME, time.ticks_diff(time.ticks_ms(), background_started_ms))
             if readout.next_due_row() is not None:
                 continue
+        collection = readout.collection
+        if collection is not None and collection.should_collect(readout.ms_until_next_due()):
+            readout.note_activity(COLLECTION_NAME, collection.collect())
+            continue
         idle_ms = readout.ms_until_next_due()
         if idle is not None or background is not None:
             idle_ms = min(idle_ms, IDLE_HOOK_INTERVAL_MS)

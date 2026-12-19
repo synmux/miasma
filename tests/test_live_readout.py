@@ -20,6 +20,13 @@ from missing_module import call_without_module
 
 from miasma.bus import BusGuard
 from miasma.conditions import Conditions
+from miasma.heap import (
+    COLLECTION_GRACE_MS,
+    COLLECTION_INTERVAL_MS,
+    COLLECTION_NAME,
+    COLLECTION_WINDOW_MS,
+    CollectionSchedule,
+)
 from miasma.live_readout import (
     BACKGROUND_HOOK_NAME,
     FAILED,
@@ -820,6 +827,85 @@ def test_a_slow_background_hook_counts_under_its_own_name():
 
     run_live_readout(readout, lambda row: None, 2_000, idle=idle, background=background)
     assert f"slowest run 620 ms by {BACKGROUND_HOOK_NAME}" in readout.take_heartbeat()
+
+
+class RecordingCollector:
+    """A stand-in for `gc.collect()` that takes `duration_ms` of fake time, and records when it ran and how long the
+    loop had before the next row fell due."""
+
+    def __init__(self, readout_holder: "list[LiveReadout]", duration_ms: int = 150):
+        self.readout_holder = readout_holder
+        self.duration_ms = duration_ms
+        self.started_ms = []
+        self.quiet_ms = []
+        self.due_rows = []
+
+    def __call__(self):
+        readout = self.readout_holder[0]
+        self.started_ms.append(time.ticks_ms())
+        self.quiet_ms.append(readout.ms_until_next_due())
+        self.due_rows.append(readout.next_due_row())
+        time.sleep_ms(self.duration_ms)
+
+
+def readout_with_collection(
+    rows: "list[ReadoutRow]", duration_ms: int = 150
+) -> "tuple[LiveReadout, RecordingCollector]":
+    """Return a readout of `rows` with a collection schedule, whose interval starts now, and its recording collector."""
+    holder = []
+    collector = RecordingCollector(holder, duration_ms)
+    readout = LiveReadout(rows, collection=CollectionSchedule(collect=collector))
+    holder.append(readout)
+    return readout, collector
+
+
+def test_the_loop_collects_once_an_interval_in_a_quiet_stretch_and_delays_no_row():
+    poll = RepeatingRow("poll", 250, 10)
+    poll_starts_ms = []
+    original_run = poll.run
+
+    def recorded_run():
+        poll_starts_ms.append(time.ticks_ms())
+        original_run()
+
+    poll.run = recorded_run
+    started_ms = time.ticks_ms()
+    readout, collector = readout_with_collection([poll])
+    run_live_readout(readout, lambda row: None, 3 * COLLECTION_INTERVAL_MS + 30_000)
+    assert len(collector.started_ms) == 3, collector.started_ms
+    for start_ms, quiet_ms, due_row in zip(collector.started_ms, collector.quiet_ms, collector.due_rows):
+        assert time.ticks_diff(start_ms, started_ms) >= COLLECTION_INTERVAL_MS
+        assert quiet_ms >= COLLECTION_WINDOW_MS, collector.quiet_ms
+        assert due_row is None
+    gaps_ms = [time.ticks_diff(later, earlier) for earlier, later in zip(poll_starts_ms, poll_starts_ms[1:])]
+    assert max(gaps_ms) == 250, max(gaps_ms)
+
+
+def test_a_collection_that_finds_no_quiet_stretch_runs_after_its_grace_while_no_row_is_due():
+    started_ms = time.ticks_ms()
+    readout, collector = readout_with_collection([RepeatingRow("busy", 100, 10)])
+    run_live_readout(readout, lambda row: None, COLLECTION_INTERVAL_MS + COLLECTION_GRACE_MS + 1_000)
+    assert len(collector.started_ms) == 1, collector.started_ms
+    assert time.ticks_diff(collector.started_ms[0], started_ms) >= COLLECTION_INTERVAL_MS + COLLECTION_GRACE_MS
+    assert collector.quiet_ms[0] < COLLECTION_WINDOW_MS
+    assert collector.due_rows[0] is None
+
+
+def test_the_heartbeat_counts_the_scheduled_collections_and_can_name_one_the_slowest_run():
+    readout, _ = readout_with_collection([RepeatingRow("poll", 250, 10)], duration_ms=160)
+    run_live_readout(readout, lambda row: None, COLLECTION_INTERVAL_MS + 1_000)
+    heartbeat = readout.take_heartbeat()
+    assert (
+        f"; {COLLECTION_NAME}: 1 scheduled collection since the last heartbeat, longest 160 ms, waited up to "
+        in heartbeat
+    )
+    assert f"; slowest run 160 ms by {COLLECTION_NAME}; " in heartbeat
+
+
+def test_without_a_collection_schedule_the_heartbeat_has_no_collection_part():
+    readout = LiveReadout([RepeatingRow("poll", 250, 10)])
+    run_live_readout(readout, lambda row: None, COLLECTION_INTERVAL_MS + 1_000)
+    assert f"; {COLLECTION_NAME}: " not in readout.take_heartbeat()
 
 
 def ds3231_time_registers(clock_board: FakeDs3231) -> bytes:
