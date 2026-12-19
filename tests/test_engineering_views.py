@@ -192,12 +192,16 @@ def test_the_mqtt_tab_follows_a_session_and_the_commands():
     link.publish("syn.horse/miasma/out/logs", b"x" * 100)
     link.service()
     advance(125_000)
-    shown = values(tab_lines(MQTT_TAB, sources_with(mqtt=link, commands=commands), time.ticks_ms()))
+    sources = sources_with(mqtt=link, commands=commands)
+    network = sources.network
+    assert network is not None
+    network.commands_refused = 3
+    shown = values(tab_lines(MQTT_TAB, sources, time.ticks_ms()))
     assert shown["state"] == ("up 2 min", GOOD), shown["state"]
     assert shown["port"][0] == "8883 over TLS"
     assert shown["auth"][0] == "user name and password"
     assert shown["sent"][0].startswith("1 message, "), shown["sent"]
-    assert shown["commands"][0] == "1 run, 0 ignored"
+    assert shown["commands"][0] == "1 run, 0 ignored, 3 refused"
     assert shown["last"][0] == "restart 2 min ago"
 
 

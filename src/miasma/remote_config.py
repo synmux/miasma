@@ -30,6 +30,13 @@ The other settings are optional, and each default is what Miasma did before the 
 sets the seconds between telemetry messages, from MIN_TELEMETRY_INTERVAL_S to MAX_TELEMETRY_INTERVAL_S, and without it
 the telemetry keeps its own default. A malformed optional key fails the whole file like any other bad setting.
 
+`allow_commands`, at the top level beside `mqtt`, must be `true` for commands to reach Miasma from a broker that took
+no credentials, such as test.mosquitto.org. syn asked for it on 2026-12-19. Unlike the other optional keys, its
+default changed what Miasma did: without it, or with `false`, commands from such a broker are refused, so a Presto
+with no file loaded, on the built-in broker, takes none. A broker that took the credentials in secrets.py gets every
+command whatever the key says, so that the private broker never depends on the file, as `miasma.network_service`
+describes.
+
 `verdicts`, beside `mqtt`, sets the boundaries between the five levels of the readings that Home's verdict card judges.
 Each reading in it, `co2_ppm`, `pm2_5_ug_per_m3`, `gas_kohm` and `light_kelvin`, is optional, and holds all four of
 `fresh`, `fair`, `stale` and `poor`. `co2_ppm`, `pm2_5_ug_per_m3` and `light_kelvin` give the highest value of each
@@ -160,7 +167,8 @@ class RemoteConfig:
     False when `mqtt.logs.enabled` is false, which stops the console's lines going to the logs topic.
     `telemetry_interval_s` is None, which leaves the telemetry on its own default, until `mqtt.telemetry.interval_s`
     names the seconds between messages. `verdict_limits` is a `VerdictLimits` whose every reading is None, which leaves
-    the verdicts on their limits in code, until `verdicts` gives some. They sit here and not in `MqttSettings` because
+    the verdicts on their limits in code, until `verdicts` gives some. `allow_commands` is False, which refuses
+    commands from a broker that took no credentials, until the top-level `allow_commands` is true. They sit here and not in `MqttSettings` because
     a change to one must not end the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every
     setting, because `ConfigPoller.check_steps()` drops a config that equals the one in use, so a setting left out
     would never apply when it alone changed."""
@@ -171,14 +179,16 @@ class RemoteConfig:
         relay_logs: bool = True,
         telemetry_interval_s: "int | None" = None,
         verdict_limits: "VerdictLimits | None" = None,
+        allow_commands: bool = False,
     ):
         self.mqtt = mqtt
         self.relay_logs = relay_logs
         self.telemetry_interval_s = telemetry_interval_s
         self.verdict_limits = VerdictLimits() if verdict_limits is None else verdict_limits
+        self.allow_commands = allow_commands
 
     def _fields(self) -> tuple:
-        return (self.mqtt, self.relay_logs, self.telemetry_interval_s, self.verdict_limits)
+        return (self.mqtt, self.relay_logs, self.telemetry_interval_s, self.verdict_limits, self.allow_commands)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, RemoteConfig) and self._fields() == other._fields()
@@ -220,6 +230,11 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
     verdict_limits = VerdictLimits()
     if "verdicts" in document:
         verdict_limits = _verdict_limits(_child_object(document, "verdicts", "verdicts"))
+    allow_commands = False
+    if "allow_commands" in document:
+        allow_commands = document["allow_commands"]
+        if not isinstance(allow_commands, bool):
+            raise ConfigError("allow_commands must be true or false")
     topic = _child_object(mqtt, "topic", "mqtt.topic")
     subtopics = _child_object(topic, "subtopics", "mqtt.topic.subtopics")
     outbound = _child_object(subtopics, "out", "mqtt.topic.subtopics.out")
@@ -250,6 +265,7 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
         relay_logs=relay_logs,
         telemetry_interval_s=telemetry_interval_s,
         verdict_limits=verdict_limits,
+        allow_commands=allow_commands,
     )
 
 

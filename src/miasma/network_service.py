@@ -24,6 +24,12 @@ waiting to go, unless the config file has switched the relay off, as `_apply_con
 services the session, which sends, reads and keeps it alive without waiting, and hands each message from the commands
 topic to `on_message`. A lost Wi-Fi link ends the session.
 
+A message from the commands topic reaches `on_message` only when the session is `authenticated`, because the broker
+took the credentials in secrets.py, or when the config file's `allow_commands` is true. syn asked for this on
+2026-12-19, so that nobody on a broker that takes anyone, such as the built-in test.mosquitto.org, can command the
+Presto, while the private broker never depends on the file. Every other message is refused unread and counted in
+`commands_refused`, and the first in each session is logged, so that a stream of them cannot flood the log.
+
 New settings from the config file apply without a restart. `_config_checked()` gives the MQTT settings to the MqttLink,
 which ends the session when they differ, and then calls `_apply_config()` for the settings that the service uses
 itself, which leave the session alone. `_apply_config()` never raises, because it runs outside the operation's error
@@ -152,6 +158,12 @@ class NetworkService:
         # Whether the console's lines go to the logs topic: the config file's `mqtt.logs.enabled`, true until it says
         # otherwise. The relay keeps its newest lines while this is False.
         self.relay_logs = True
+        # Whether commands may come from a broker that took no credentials: the config file's `allow_commands`, false
+        # until it says otherwise. An authenticated session takes them whatever this says.
+        self.allow_commands = False
+        # The messages on the commands topic that were refused, and the session whose first refusal was logged.
+        self.commands_refused = 0
+        self._refusal_logged_session = None
         # The milliseconds between telemetry messages: TELEMETRY_INTERVAL_MS, until the config file's
         # `mqtt.telemetry.interval_s` names another.
         self.telemetry_interval_ms = TELEMETRY_INTERVAL_MS
@@ -268,6 +280,8 @@ class NetworkService:
             parts.append(f"{self.log_lines_sent} log lines sent")
         if not self.relay_logs:
             parts.append("log relay off")
+        if self.commands_refused:
+            parts.append(f"{self.commands_refused} command{'' if self.commands_refused == 1 else 's'} refused")
         if self._operation is not None:
             parts.append(f"{self._operation.name} running")
         if self.faults:
@@ -328,8 +342,21 @@ class NetworkService:
         if session is not None and session.pending_bytes < LOG_HIGH_WATER_BYTES:
             self._publish_logs(LOG_LINES_PER_TICK)
         for message in link.service():
-            if self.on_message is not None:
+            if not (link.authenticated or self.allow_commands):
+                self._refuse(link, message)
+            elif self.on_message is not None:
                 self.on_message(message)
+
+    def _refuse(self, link: "MqttLink", message: "InboundMessage"):
+        """Count a message on the commands topic that may not reach the handler, and log the first in each session."""
+        self.commands_refused += 1
+        if link.session is self._refusal_logged_session:
+            return
+        self._refusal_logged_session = link.session
+        self.report(
+            f"commands: refused a message on {message.topic}, because the broker took no credentials and the config "
+            "file does not set allow_commands to true; later ones in this session are counted, not logged"
+        )
 
     def _publish_logs(self, count: int):
         link = self.mqtt
@@ -436,10 +463,26 @@ class NetworkService:
         which counts it as a network fault, and the poller already holds this config, so nothing applies it again."""
         wanted_relay_logs = config.relay_logs
         wanted_interval_s = config.telemetry_interval_s
+        wanted_allow_commands = config.allow_commands
         self._without_raising("applying the log relay setting", lambda: self._apply_relay_logs(wanted_relay_logs))
         self._without_raising(
             "applying the telemetry interval", lambda: self._apply_telemetry_interval(wanted_interval_s)
         )
+        self._without_raising("applying allow_commands", lambda: self._apply_allow_commands(wanted_allow_commands))
+
+    def _apply_allow_commands(self, wanted: bool):
+        """Take commands from any broker, or only from one that took the credentials, as the config file says. The
+        setting is in place before the line that reports it, so a fault in the report changes nothing."""
+        if wanted == self.allow_commands:
+            return
+        self.allow_commands = wanted
+        if wanted:
+            self.report("config: MQTT commands allowed from any broker, as the config file asks")
+        else:
+            self.report(
+                "config: MQTT commands only from a broker that took Miasma's credentials, because the config file does "
+                "not set allow_commands to true"
+            )
 
     def _apply_relay_logs(self, wanted: bool):
         if wanted == self.relay_logs:

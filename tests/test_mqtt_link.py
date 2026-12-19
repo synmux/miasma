@@ -138,6 +138,28 @@ def test_a_broker_that_wants_credentials_gets_them_over_tls():
         assert CREDENTIALS[0] not in line and CREDENTIALS[1] not in line, line
 
 
+def test_a_session_that_sent_credentials_counts_as_authenticated_until_it_ends():
+    server = FakeHttpServer(("GET", response(body=CA_PEM)))
+    link, _ = link_with(server, FakeConnector(accepting()), credentials=CREDENTIALS)
+    link.apply_settings(settings_with_auth())
+    assert link.authenticated is False
+    run_next(link)
+    run_next(link)
+    assert link.session is not None and link.authenticated is True
+    link.drop("the test ends the session")
+    assert link.authenticated is False
+
+
+def test_a_session_on_a_broker_that_wants_no_credentials_is_not_authenticated():
+    # The built-in broker takes anyone, so the credentials in secrets.py never go to it.
+    server = FakeHttpServer(("GET", response(body=CA_PEM)))
+    link, _ = link_with(server, FakeConnector(accepting()), credentials=CREDENTIALS)
+    run_next(link)
+    run_next(link)
+    assert link.session is not None and link.transport == "TLS"
+    assert link.authenticated is False
+
+
 def test_a_broker_that_wants_credentials_stays_down_without_them():
     link, messages = link_with(FakeHttpServer(), FakeConnector())
     link.apply_settings(settings_with_auth())
