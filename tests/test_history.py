@@ -5,6 +5,7 @@ numbers or halves wherever a test compares for equality, because the rings hold 
 those exactly. Other values go through `close_to()`.
 """
 
+import gc
 import json
 import math
 import os
@@ -811,6 +812,45 @@ def test_a_sample_that_is_not_finite_is_rejected():
     text = saved_with(("series", "co2", "minutes"), damaged).replace("123456789", "1e999")
     assert "1e999" in text
     assert_load_rejected(text)
+
+
+def test_a_bad_sample_is_named_by_its_quantity_ring_and_position():
+    saved_series = json.loads(good_text())["series"]["co2"]
+    for ring_name, position, expected_name in (
+        ("minutes", 10, "co2 minutes[10]"),
+        ("quarters", -1, "co2 quarters[94]"),
+    ):
+        damaged = list(saved_series[ring_name])
+        damaged[position] = "412"
+        damaged_text = saved_with(("series", "co2", ring_name), damaged)
+        error = expect_error(
+            ValueError, lambda damaged_text=damaged_text: History().load_text(damaged_text, SAVED_NOW_S)
+        )
+        assert expected_name in str(error), str(error)
+
+
+def allocated_bytes(operation) -> int:
+    """Return how many bytes of heap `operation()` allocates, with collection held off so that none is freed."""
+    gc.collect()
+    gc.disable()
+    try:
+        free_before = gc.mem_free()
+        operation()
+        return free_before - gc.mem_free()
+    finally:
+        gc.enable()
+
+
+def test_loading_a_good_save_builds_no_text_for_its_samples():
+    # Building the name that a bad sample's error would need, for each of the 924 samples in case one was bad, took
+    # about 190 ms of a 290 ms load on the Presto on 2026-12-19, and most of the 170 KB that the load allocated. A load
+    # runs inside the DS3231 row's first run, which RUN_BUDGET_MS bounds. On the Unix port a load that built those names
+    # allocated about 12 times what parsing the same text does, and one that builds none about 4.5 times, for its rings.
+    text = good_text()
+    History().load_text(text, SAVED_NOW_S)
+    parse_bytes = allocated_bytes(lambda: json.loads(text))
+    load_bytes = allocated_bytes(lambda: History().load_text(text, SAVED_NOW_S))
+    assert load_bytes < 6 * parse_bytes, f"loading allocated {load_bytes} bytes; parsing alone {parse_bytes}"
 
 
 def test_a_running_pair_of_the_wrong_shape_or_values_is_rejected():
