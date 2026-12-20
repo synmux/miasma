@@ -104,3 +104,17 @@ def test_flush_if_due_waits_for_the_interval():
     fake_clock.advance(FLUSH_INTERVAL_MS)
     assert log.flush_if_due() is True
     assert read(folder + "/20261217.txt").endswith("a line\n")
+
+
+def test_a_due_flush_that_fails_still_says_that_it_went_to_the_card():
+    # Monitor.tick() passes this on to the screen, which then leaves its refresh for the next idle call, because a
+    # write that fails can take as long as one that succeeds.
+    log, _, _, _ = card_log()
+    log.directory = "/no/such/folder/for/miasma/logs"
+    log.add("a line")
+    fake_clock.advance(FLUSH_INTERVAL_MS)
+    assert log.flush_if_due() is True
+    assert log.enabled is False
+    log.add("another")
+    fake_clock.advance(FLUSH_INTERVAL_MS)
+    assert log.flush_if_due() is False

@@ -1,14 +1,20 @@
 """The screen after the sensor check: the four pages, the engineering screen, and the touches that move between them.
 
 `Ui` runs inside the live readout's loop. The loop calls `idle()` whenever no sensor row is due, at least every
-`live_readout.IDLE_HOOK_INTERVAL_MS`, and `after_run(row)` after every row's run. `idle()` moves the history on and saves
-it as each quarter hour closes, polls the touch panel, acts on each gesture, and once a second draws again any region
-of the page whose view changed. `after_run()` logs each row's announcement, and redraws a changed row while the
-engineering screen shows its sensors tab. Its other tabs redraw what changed once a second, as the pages do.
+`live_readout.IDLE_HOOK_INTERVAL_MS`, and `after_run(row)` after every row's run. `idle()` polls the touch panel, acts on
+each gesture, moves the history on, saves it to the microSD card as each quarter hour closes, flushes the card log, and
+once a second draws again any region of the page whose view changed. `after_run()` logs each row's announcement, and
+redraws a changed row while the engineering screen shows its sensors tab. Its other tabs redraw what changed once a
+second, as the pages do.
 
-A whole page took 124 ms to 209 ms to work out, draw and send on the development Presto on 2026-12-17, and a tile
-about 9 ms and 3 ms. One call of `idle()` delays a row that falls due during it, so its slowest path, a page turn,
-stays inside `readout_probes.RUN_BUDGET_MS` with room for a garbage collection.
+One call of `idle()` delays a row that falls due during it, so it must stay inside `readout_probes.RUN_BUDGET_MS`. On
+the development Presto a whole page took 124 ms to 209 ms to work out, draw and send on 2026-12-17, and a tile about
+9 ms and 3 ms. On 2026-12-20 a history save took 202 ms to 214 ms, a card log flush 68 ms to 126 ms, and a refresh of
+Home 42 ms to 162 ms. When one call did all that was due, idle calls at a quarter hour reached 345 ms in that night's
+soak test, and the three together could take about 490 ms. So each call does at most one of these slow jobs, in this
+order: a page drawn in full, after a gesture or the return to Home; one write to the card, which `Monitor.tick()`
+chooses; a refresh. A job that waits runs at the next call, IDLE_HOOK_INTERVAL_MS later, and the slowest call, a save,
+leaves room for a garbage collection.
 
 tests/test_ui.py runs the whole `Ui` on a fake Presto and the fake clock, through real taps, swipes and header taps,
 and draws every page in every state on a canvas that checks each call lands on the screen. It cannot judge how the
@@ -91,14 +97,19 @@ class Ui:
         self._partial_update(x, y, width, height)
 
     def idle(self):
+        """Poll the touch panel and act on its gesture, then do at most one slow job: a page drawn in full, a write to
+        the card through `Monitor.tick()`, or a refresh, in that order. A job that waits runs at the next call."""
         now_ms = time.ticks_ms()
-        self.monitor.tick()
         touched, x, y, panel_read = self._poll_touch()
         event = self.gestures.update(touched, x, y, now_ms, panel_read)
+        page_drawn = False
         if event is not None:
-            self._handle(event, now_ms)
+            page_drawn = self._handle(event, now_ms)
         if self.navigator.tick(now_ms):
             self._page_changed()
+            page_drawn = True
+        if page_drawn or self.monitor.tick():
+            return
         if time.ticks_diff(now_ms, self._next_refresh_ms) >= 0:
             self._next_refresh_ms = time.ticks_add(now_ms, REFRESH_INTERVAL_MS)
             self.refresh()
@@ -163,17 +174,19 @@ class Ui:
         """Whether a notice stands in Home's light tile, so that a tap there lands on nothing."""
         return any(region.rect == NOTICE and isinstance(region.view, NoticeView) for region in self.regions)
 
-    def _handle(self, event: "TouchEvent", now_ms):
+    def _handle(self, event: "TouchEvent", now_ms) -> bool:
+        """Act on one gesture. Returns True when it drew the page in full."""
         kind = event.kind
         if kind == PRESS and not self.navigator.engineering:
             self._press(target_at(self.navigator.page, event.x, event.y, self._notice_shown()))
         changed = self.navigator.handle(event, now_ms, self._notice_shown())
         if kind == PRESS:
-            return
+            return False
         if changed:
             self._page_changed()
-            return
+            return True
         self._press(None)
+        return False
 
     def _press(self, target: "tuple[str, object] | None"):
         """Draw the region under `target` pressed, and the one pressed before as released."""

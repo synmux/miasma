@@ -5,11 +5,12 @@ should through the real gesture recogniser and navigator."""
 import time
 
 import fake_clock
+import scratch_files
 from fake_canvas import FakePresto
 
 from miasma.conditions import Conditions
 from miasma.engineering_views import EngineeringSources
-from miasma.history import HistoryStore
+from miasma.history import QUARTER_S, History, HistoryStore
 from miasma.layout import CARD, HEADER_HEIGHT, home_light_tile_rect, home_tile_rect
 from miasma.live_readout import IDLE_HOOK_INTERVAL_MS, LiveReadout, ReadoutRow
 from miasma.local_time import epoch_from_civil
@@ -21,7 +22,7 @@ from miasma.remote_config import VerdictLimits
 from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
 from miasma.theme import LATTE, MOCHA
 from miasma.touch_gestures import CONTACT_SETTLE_MS
-from miasma.ui import Ui
+from miasma.ui import REFRESH_INTERVAL_MS, Ui
 from miasma.verdicts import GAS_SETTLE_MS
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 21, 5, 0)
@@ -47,11 +48,18 @@ class WallClock:
 class Screen:
     """A Ui on a fake Presto, with helpers that let fake time pass with the loop's idle calls."""
 
-    def __init__(self, theme: str = MOCHA, clock_set: bool = True, sources: "EngineeringSources | None" = None):
+    def __init__(
+        self,
+        theme: str = MOCHA,
+        clock_set: bool = True,
+        sources: "EngineeringSources | None" = None,
+        store: "HistoryStore | None" = None,
+    ):
         self.presto = FakePresto()
-        self.monitor = Monitor(
-            HistoryStore("/nowhere/history.json", enabled=False), WallClock(), report=lambda line: None
-        )
+        self.wall_clock = WallClock()
+        if store is None:
+            store = HistoryStore("/nowhere/history.json", enabled=False)
+        self.monitor = Monitor(store, self.wall_clock, report=lambda line: None)
         if clock_set:
             self.monitor.clock_restored()
         rows: "list[ReadoutRow]" = [
@@ -302,6 +310,48 @@ def test_the_idle_hook_is_quick_when_nothing_changes():
     started_ms = time.ticks_ms()
     screen.ui.idle()
     assert time.ticks_diff(time.ticks_ms(), started_ms) == 0
+
+
+def history_saved(store: HistoryStore, now_s: int) -> bool:
+    return store.load(History(), now_s)
+
+
+def test_the_idle_call_that_saves_the_history_leaves_the_refresh_to_the_next_call():
+    # On the Presto on 2026-12-20 a save took about 205 ms, a card log flush up to 126 ms and a refresh up to 162 ms,
+    # and idle calls that did more than one of them reached 345 ms of RUN_BUDGET_MS's 350. One idle call does one.
+    store = HistoryStore(scratch_files.empty_scratch_folder("miasma-ui-tests") + "/history.json", enabled=True)
+    screen = Screen(store=store)
+    feed_everything(screen.monitor.conditions)
+    screen.wait(1_100)
+    partial_count = len(screen.presto.partial_updates)
+    screen.monitor.conditions.note_scd41(scd41.Scd41Reading(700, 22.0, 40.0))
+    screen.wall_clock.epoch_s += QUARTER_S
+    fake_clock.advance(REFRESH_INTERVAL_MS)
+    screen.ui.idle()
+    assert history_saved(store, screen.wall_clock.epoch_s)
+    assert len(screen.presto.partial_updates) == partial_count
+    fake_clock.advance(IDLE_HOOK_INTERVAL_MS)
+    screen.ui.idle()
+    assert home_tile_rect(1, 0) in screen.presto.partial_updates[partial_count:]
+
+
+def test_the_idle_call_that_turns_the_page_leaves_the_history_save_to_the_next_call():
+    store = HistoryStore(scratch_files.empty_scratch_folder("miasma-ui-tests") + "/history.json", enabled=True)
+    screen = Screen(store=store)
+    screen.tap(*centre(CARD))
+    assert screen.page() == VERDICTS
+    screen.wait(IDLE_RETURN_MS - 200)
+    assert screen.page() == VERDICTS
+    screen.wall_clock.epoch_s += QUARTER_S
+    fake_clock.advance(400)
+    updates_before = screen.presto.updates
+    screen.ui.idle()
+    assert screen.page() == HOME
+    assert screen.presto.updates == updates_before + 1
+    assert not history_saved(store, screen.wall_clock.epoch_s)
+    fake_clock.advance(IDLE_HOOK_INTERVAL_MS)
+    screen.ui.idle()
+    assert history_saved(store, screen.wall_clock.epoch_s)
 
 
 def test_a_dropped_sample_under_a_resting_finger_does_not_tap():
