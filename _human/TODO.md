@@ -37,6 +37,150 @@ We have MQTT comms, which is great, and HTTP fetches for the config. This sets u
 
 Maybe a watchdog with a 24h period. Rebooting every 24h might clear up issues, and if we use the watchdog, no code errors can get in the way. Actually, perhaps two watchdogs (can we set two watchdogs?). One refreshed by the code with a 10m period or similar to detect hangs, and one with a 24h period (can we set watchdogs that long?) which the code doesn't refresh so that a reboot happens every 24h regardless.
 
+## ESP32-P4 sensor acquisition over the Presto Qw/ST port
+
+This content was written by Perplexity Computer using GPT-6.3 Astra during a research operation. It should be treated as potentially containing mistakes; I trust Claude Opus and stronger far more than I do any GPT model. If you spot things which don't fit, fix them instead of obeying.
+
+**It should be treated as an idea, not a recipe; to tell you about the idea, not tell you how to implement it. Even though it tries to.**
+
+### Coding-agent handoff
+
+Build an opt-in prototype that turns the Presto’s existing four-pin Qw/ST socket into a 3.3 V hardware UART. Connect it to an ESP32-P4 that owns the PCA9548 and sensor bus. Keep the Presto responsible for presentation, history and networking. The purpose is to keep acquisition running while the Presto is busy, not to accelerate the UI.
+
+**First deliverable:** a tested host simulation and a reversible two-board UART demonstration using synthetic data. Keep direct I²C as the default. Stop before moving the real sensor harness until the pinout, power budget and driver plan have been checked with the owner. Do not flash hardware, change wiring, push commits or publish the wiki without approval.
+
+### Repository and scope
+
+Start with [synmux/miasma](https://github.com/synmux/miasma), inspected at [29f6c0c](https://github.com/synmux/miasma/tree/29f6c0c06fbe568cd5ae57c90b076206e1e6f20d). Read the current [AGENTS.md](https://github.com/synmux/miasma/blob/main/AGENTS.md), initialise the docs submodule if needed and check for changes since this snapshot. Follow current repository rules, including device safety, public documentation, tests and the configuration/command review.
+
+This is **not** the passive bus-reset coprocessor in [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus). That idea observes the existing bus without becoming its controller. This proposal physically moves the entire sensor bus to a different processor, which becomes its **only** controller. Do not combine the designs, add reset circuitry or reinterpret the existing rule without agreement.
+
+#### Why split the work?
+
+- The [AS3935 probe](https://github.com/synmux/miasma/blob/main/src/miasma/readout_probes.py) is scheduled every 250 ms. The [scheduler](https://github.com/synmux/miasma/blob/main/src/miasma/live_readout.py) prioritises it, but cannot pre-empt a call already in progress.
+- The [network service](https://github.com/synmux/miasma/blob/main/src/miasma/network_service.py) documents individual TLS steps of up to 650 ms. This creates a potential delay, not proof of missed strikes. Measure actual acquisition gaps before and after the split.
+- A separate processor can keep sampling during a Presto reconnect, redraw or restart. Conversely, a sensor fault need not stop the UI. The link cannot make a blocked Presto display an event immediately; it can preserve the event until the Presto catches up.
+
+### Hardware architecture
+
+```text
+Pimoroni Presto / RP2350                 Waveshare ESP32-P4
+┌──────────────────────────┐             ┌─────────────────────────┐
+│ UI, touch, history, SD   │             │ Acquisition scheduler   │
+│ Wi-Fi, NTP, HTTPS, MQTT  │             │ Event queue, bus guard  │
+│                          │             │                         │
+│ GP40 / UART1 TX  ────────┼────────────►│ RX on free P4 UART      │
+│ GP41 / UART1 RX  ◄───────┼─────────────┤ TX on same P4 UART      │
+│ GND              ────────┼─────────────┤ GND                     │
+│ Qw/ST 3V3: disconnected  │             │ I²C controller, 50 kHz  │
+└──────────────────────────┘             └────────────┬────────────┘
+                                                      │ SDA + SCL
+                                             PCA9548 at 0x70
+                                                      │
+                                            Existing sensor boards
+```
+
+This reuses the **connector and conductors**, not the I²C protocol. No UART-to-I²C bridge, software UART or PIO is needed. Never drive UART onto a bus with the multiplexer, a passive splitter or any other I²C accessory still attached. Do not dynamically alternate protocols on a live harness.
+
+#### Parts and pin assignment
+
+- Candidate: [Waveshare ESP32-P4 Wi-Fi 6 Dev Board with pre-soldered headers](https://thepihut.com/products/esp32-p4-wi-fi-6-dev-board?variant=56571778236801), plus two [JST-SH four-pin to female jumper leads](https://thepihut.com/products/stemma-qt-qwiic-jst-sh-4-pin-cable-with-premium-female-sockets-150mm-long?variant=42200689082563). One lead is for UART; the other connects the P4 to the mux. Label the UART lead at both ends.
+- [Miasma bus definitions](https://github.com/synmux/miasma/blob/main/src/miasma/bus.py) identify GP40/41. [RP2350 datasheet, Table 4](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf) assigns UART1 TX/RX to those pins. [Pimoroni’s touch driver](https://github.com/pimoroni/presto/blob/main/modules/py_frozen/touch.py) uses I²C1 on GP30/31. Leave it alone.
+- Check the actual PCB revision against [Waveshare’s board documentation and schematic](https://docs.waveshare.com/ESP32-P4-WIFI6). Select and document a free P4 UART, two suitable GPIOs for RX/TX and another pair for I²C. Avoid boot straps, console, flash, PSRAM, USB and companion-radio connections. The labelled C6 UART pads are not the intended P4 interface. Do not invent GPIO numbers from another board.
+- Record the exact chip revision, installed flash, firmware builds and pin map. [Generic P4 MicroPython](https://micropython.org/download/ESP32_GENERIC_P4/) distinguishes pre-revision-3 silicon and newer X parts and requires at least 16 MiB flash. PSRAM is not flash. Leave the P4 radio unused.
+
+| Presto connector signal  | Typical lead colour | P4 connection                            |
+| ------------------------ | ------------------- | ---------------------------------------- |
+| SDA / GP40, now UART1 TX | Blue                | RX                                       |
+| SCL / GP41, now UART1 RX | Yellow              | TX                                       |
+| GND                      | Black               | Common ground                            |
+| 3V3                      | Red                 | Disconnect and insulate on the UART lead |
+
+Check continuity and pin labels, not just insulation colours. Use 3.3 V logic only, not RS-232 or 5 V TTL. Power down before rewiring. Start with each board powered by its own USB supply and a common signal ground. Never tie the two regulated outputs together. Avoid driving an unpowered peer through a signal pin; verify power sequencing or provide isolation before independent power-cycle tests.
+
+**Sensor power is a separate decision.** The downstream boards need a verified supply, common ground and appropriate I²C pull-ups. The [project hardware notes](https://github.com/synmux/miasma/wiki/Hardware) and [hardware rules](https://github.com/synmux/miasma/blob/main/AGENTS.md#hardware) flag overlapping PMSA003I and SCD-41 demand. Check regulator headroom, wiring losses, pull-up voltage and minimum rail voltage during coincident peaks. Do not assume a P4 header can power the chain. Do not power the same chain from two sources.
+
+### Firmware boundaries
+
+| Responsibility          | Presto                                                         | ESP32-P4                                                        |
+| ----------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- |
+| Sensor access           | Consume validated readings, status and ages                    | Sole owner of mux, probes, scheduling, retries and bus recovery |
+| Display and interaction | Existing screens, touch, verdicts, charts and engineering view | No UI                                                           |
+| Time                    | System UTC, NTP, history time base                             | DS3231 access and monotonic sample timing                       |
+| Networking              | Existing Wi-Fi, HTTPS, MQTT and command policies               | No network dependency                                           |
+| Persistence             | Existing microSD history and logging                           | Bounded RAM queues initially; no continuous flash log           |
+| Failure reporting       | Distinguish stale link from failed sensors                     | Report per-sensor faults, recovery and queue loss               |
+
+#### Presto integration
+
+1. In [app.py](https://github.com/synmux/miasma/blob/main/src/miasma/app.py), select a local or remote acquisition backend **before** calling `open_guarded_qwst_bus()`. Use an explicit local build/startup choice, not an MQTT command or auto-detection. In remote mode skip local bus setup, mux creation, recovery pulses, sensor checks and probes that touch GP40/41. Audit boot scripts, diagnostics and host helpers such as `just set-clock` too.
+2. Preserve the existing sensor-check experience. In remote mode show link startup, then the P4’s per-sensor status, with a finite timeout. A missing peer must not hold the splash screen indefinitely. Never silently fall back to I²C with the UART lead attached.
+3. Feed the existing [conditions](https://github.com/synmux/miasma/blob/main/src/miasma/conditions.py), [monitor](https://github.com/synmux/miasma/blob/main/src/miasma/monitor.py), engineering, history and telemetry paths through an adapter. Preserve units, sensor identities, validity and timestamps. Do not turn an old value into a new observation on each redraw. Keep normal UI and telemetry schemas stable.
+4. Drain a bounded number of bytes or frames on each loop pass, including when local sensor rows are absent. Recheck how [run_live_readout](https://github.com/synmux/miasma/blob/main/src/miasma/live_readout.py) handles zero rows, idle work and the network hook. Keep parsing out of interrupt handlers. Avoid blocking reads, unconditional flushes and unbounded queues.
+5. Preserve [the flash-write guard](https://github.com/synmux/miasma/blob/main/src/miasma/storage.py). No onboard flash writes once the Presto display is running. Keep USB REPL and recovery access available.
+
+#### P4 integration
+
+- Start with MicroPython for driver reuse. Audit all imports on the actual image, including deferred imports. [BME690](https://github.com/synmux/miasma/blob/main/src/miasma/sensors/bme690.py) and [SCD-41](https://github.com/synmux/miasma/blob/main/src/miasma/sensors/scd41.py) call Pimoroni firmware modules. Do not assume these exist on ESP32. Produce a compatibility matrix: unchanged, adapter needed, replacement driver needed, or blocked. Test replacements against known readings and preserve calibration and units.
+- Retain [multiplexer.py](https://github.com/synmux/miasma/blob/main/src/miasma/multiplexer.py) as the single channel map. Do not copy a guessed channel order. Keep the 50 kHz bus, sensor intervals and guard semantics. Port pin-specific recovery carefully. Never deliberately wedge the physical bus or over-poll the PMSA003I. Use test doubles for fault injection.
+- Run acquisition independently of whether the Presto is connected. Maintain a latest-value cache plus a bounded queue for discrete events. Never wait for a serial acknowledgement inside a sensor read. Keep the AS3935 polling policy initially; a physical IRQ wire is a separate future change requiring agreement.
+- Keep NTP independent of the DS3231. For the full migration, send valid RTC time to the Presto at startup and route trusted clock saves back to the P4. Preserve UTC, the existing seven-register write and the rule that a pending save beats a restore. Define the wire epoch explicitly, account for the MicroPython ports’ epoch differences and reject stale restores after NTP. Do not replay old time-setting requests after a reboot.
+
+### UART bring-up
+
+Start at **115200 baud, 8N1, no flow control**. Try 460800 only after the baseline passes. Verify the installed Presto firmware accepts the pins and buffer parameters; upstream [RP2 UART implementation](https://github.com/micropython/micropython/blob/master/ports/rp2/machine_uart.c) is supporting evidence, not a test of this firmware.
+
+```python
+## Isolated Presto bench test only. Unplug the sensor harness first.
+from machine import Pin, UART
+
+link = UART(
+    1, baudrate=115200, tx=Pin(40), rx=Pin(41),
+    bits=8, parity=None, stop=1,
+    rxbuf=8192, txbuf=2048, timeout=0, timeout_char=0,
+)
+link.write(b"MIASMA-PING\n")
+```
+
+Use a P4 echo responder before implementing the framed protocol. Confirm both directions, including partial writes and reads, while touch, screen updates and USB logging are active. Keep diagnostics off the data UART. A local GP40-to-GP41 loopback with no other device connected is an optional first check.
+
+**Do not size buffers from baud rate alone.** At 115200 8N1, a continuously busy link carries 11,520 bytes/s; 8 KiB lasts about 0.71 s. At 460800 it lasts about 0.18 s. Neither guarantees survival of a two-second pause. Limit normal output to roughly 1 KiB/s initially, budget bursts separately and measure actual backlog. Coalesce routine updates, keep event IDs for replay and count drops. Higher baud reduces transmission time, not the need for buffering.
+
+### Proposed wire contract v1
+
+This is a starting design, not an existing Miasma protocol. Share one codec and test vectors between the host and both boards. Prove the simplest end-to-end path before adding commands.
+
+- **Framing:** COBS-encode each binary frame and append one zero byte. Put a CRC-16/CCITT-FALSE over header and payload before encoding, polynomial `0x1021`, initial `0xFFFF`, no reflection, final XOR zero. Test vector `123456789` gives `0x29B1`. CRC detects accidental corruption, not malicious input.
+- **Decoded layout:** little-endian `version:u8 | type:u8 | sender_boot_id:u32 | sequence:u32 | uptime_ms:u32 | payload_length:u16 | payload | crc:u16`. Maximum payload 512 bytes, decoded maximum 530 bytes. Bound the encoded accumulator at 540 bytes; on overflow discard through the next delimiter. Check lengths, version, type, CRC and payload schema before mutating state.
+- **Payloads:** start with compact UTF-8 JSON objects inside the binary envelope for inspectability. Use stable short field names with documented units and ranges, no NaN or infinity. Send one sensor record at a time if a complete snapshot will not fit. Use a batch ID and explicit end marker if a coherent multi-frame snapshot is required.
+- **Identity and timing:** generate a fresh boot ID at startup without writing flash. Sequence numbers are per sender and wrap modulo 2³². Use wrap-safe monotonic time, accounting for native tick wrap before converting to the wire counter. Do not subtract one MCU’s raw clock from the other’s. Include sample age at send time; add local elapsed time after receipt. After a long stall request a fresh snapshot rather than treating buffered values as newly sampled.
+
+| Type                    | Direction   | Minimum semantics                                                         |
+| ----------------------- | ----------- | ------------------------------------------------------------------------- |
+| `0x01 HELLO`            | Both        | Firmware, supported protocol versions, capabilities and boot identity     |
+| `0x02 HEARTBEAT`        | P4 → Presto | Once per second; health, queue depth, overflow count and maximum poll gap |
+| `0x03 SAMPLE`           | P4 → Presto | Sensor ID, sample ID, age, validity and values with agreed units          |
+| `0x04 EVENT`            | P4 → Presto | Stable event ID, occurrence time and event details; preserve ID on replay |
+| `0x05 STATUS`           | P4 → Presto | Per-sensor state, failure or recovery; mux and bus health                 |
+| `0x10 SNAPSHOT_REQUEST` | Presto → P4 | Request cached state, not new physical measurements                       |
+| `0x11 EVENT_ACK`        | Presto → P4 | Acknowledge one event by P4 boot ID and event ID after acceptance         |
+
+On a new peer boot ID, clear stale sequence expectations, renegotiate and request current state. After three missed one-second heartbeats mark the link stale, retain last-known values with age and keep the UI responsive. Recover without a manual reboot. Expire individual sensor values according to their own cadence even when heartbeats continue.
+
+Use a bounded event queue, initially 32 entries. Retry unacknowledged events at a limited rate, deduplicate by boot ID and event ID, and expose overflow. A RAM queue cannot guarantee delivery across a P4 reset or exactly-once presentation across Presto reboots. Report discontinuities honestly. Defer RTC writes to a separately specified, acknowledged operation; no arbitrary register access, code execution, network command forwarding or remote firmware updates.
+
+### Implementation sequence and acceptance gates
+
+1. **Baseline and host tests.** Record current behaviour and available timing measurements. Add a fake serial stream and synthetic peer. Test fragmented and concatenated frames, embedded zeroes, bad CRC, oversized input, unsupported versions, unknown types, sequence wrap, duplicate events, queue overflow, disconnects and independent restarts. Every malformed stream must resynchronise without unbounded allocation.
+2. **Reversible UART demonstration.** With owner-approved hardware access and the mux disconnected from the Presto, prove bidirectional echo, then synthetic samples, an event and heartbeats. Demonstrate that normal touch, USB REPL, Wi-Fi and SD operation still work. Simulate a two-second receiver pause. Verify event replay, fresh-state recovery and memory bounds. **Stop here for review before moving sensors.**
+3. **Sensor migration after approval.** Establish power margins and verify P4 pins. Test a single compatible sensor first, then the original mux harness. Compare readings, intervals, fault handling, clock restore/save and startup checks against the direct backend. Keep IRQ rewiring and radio migration out of scope.
+4. **Integrated soak.** Run at least 30 minutes covering multiple configuration checks, reconnects, page changes and history writes. Measure actual AS3935 poll gaps on the P4, not UART arrival intervals. Report median, p99, maximum and count above 250 ms, plus dropped frames, retransmissions, stale transitions, peak queue depth and free heap. Compare with the local baseline. Investigate any correlation between Presto stalls and P4 acquisition gaps.
+5. **Regression and handoff.** Run `just check` and the repository’s required behaviour-change review. Keep host tests independent of hardware. Update the relevant wiki pages and README under repository rules. Report exact firmware and board revisions, verified wiring, test results, driver gaps and untested assumptions. Do not present simulations as hardware results.
+
+#### Rollback
+
+Power down both boards. Disconnect the UART harness before restoring the original Presto-to-PCA9548 cable and power arrangement. Select the direct backend before booting with the sensors connected. Confirm the original sensor check, touch, history, network and clock behaviour. No automatic protocol probing, no shared live bus and no requirement for a working P4 to return to the original configuration.
+
 ## Light curves
 
 The light curves are provisional. Allow us to recalibrate by storing the curves on the SD card, then having a button in the engineering screen to calibrate the lamps, asking for warmest then coolest, and writing new curves. We can leave our curves for now intact as defaults, and we'll prefer SD stored curves if they exist. The calibration routing should stretch the saved curve out a little bit so that the provided warmest and coolest don't actually sit at the hard ends, but do still represent 'fresh' and 'foul' respectively. The calibration routine should warn the user to train when there is no sunlight. We should then start to see values in the LIGHT section of the home screen.
