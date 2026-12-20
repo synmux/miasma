@@ -100,21 +100,27 @@ class Monitor:
             self.report(f"history: loaded {self.store.path}")
 
     def tick(self) -> bool:
-        """Move the history on to now, and save it when a quarter hour has closed and the clock is set. Returns True
-        when it saved."""
+        """Move the history on to now, then make at most one write to the card: save the history when a quarter hour
+        has closed and the clock is set, or else flush the card log when it is due. A flush that waits behind a save
+        runs at the next tick. Returns True when it wrote to the card, or tried to, so that the screen leaves its own
+        work for its next idle call: one idle call has room for one write, as `miasma.ui` explains."""
         self.history.advance(self.now_s())
+        if self.history.take_quarter_closed() and self.clock_set and self.store.enabled:
+            self._save_history()
+            return True
         if self.card_log is not None:
-            self.card_log.flush_if_due()
-        if not self.history.take_quarter_closed() or not self.clock_set or not self.store.enabled:
-            return False
+            return self.card_log.flush_if_due()
+        return False
+
+    def _save_history(self):
+        """Save the history to the card, and report how long it took, or why it failed."""
         started_ms = time.ticks_ms()
         try:
             self.store.save(self.history)
         except (OSError, RuntimeError, ValueError) as error:
             self.report(f"history: could not save {self.store.path}: {type(error).__name__}: {error}")
-            return False
+            return
         self.report(f"history: saved {self.store.path} in {time.ticks_diff(time.ticks_ms(), started_ms)} ms")
-        return True
 
     def apply_verdict_limits(self, verdict_limits: "VerdictLimits | None"):
         """Judge with the boundaries that the config file's `verdicts` gives, and with the sourced limits for any

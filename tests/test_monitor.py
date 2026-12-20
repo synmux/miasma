@@ -127,6 +127,53 @@ class RecordingCardLog:
         return False
 
 
+class FlushingCardLog:
+    """A card log whose flush is due at every tick, and writes."""
+
+    def __init__(self):
+        self.clock_set = False
+        self.flushes = 0
+
+    def flush_if_due(self) -> bool:
+        self.flushes += 1
+        return True
+
+
+def test_tick_says_when_the_card_log_flush_wrote():
+    card_log = FlushingCardLog()
+    monitor = Monitor(
+        store_in(scratch_files.empty_scratch_folder("miasma-monitor-tests"), enabled=False),
+        wall_clock=FakeWallClock(CLOCK_EPOCH_S),
+        report=Messages(),
+        card_log=card_log,  # pyright: ignore[reportArgumentType] - a stand-in with the same two members
+    )
+    assert monitor.tick() is True
+    assert card_log.flushes == 1
+
+
+def test_a_quarter_hours_save_leaves_a_due_card_log_flush_to_the_next_tick():
+    # On the Presto on 2026-12-20 a save took 202 ms to 214 ms and a flush 68 ms to 126 ms, and one idle call of the
+    # screen has room for one write to the card within RUN_BUDGET_MS.
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    wall_clock = FakeWallClock(CLOCK_EPOCH_S)
+    card_log = FlushingCardLog()
+    monitor = Monitor(
+        store_in(folder),
+        wall_clock=wall_clock,
+        report=Messages(),
+        card_log=card_log,  # pyright: ignore[reportArgumentType] - a stand-in with the same two members
+    )
+    monitor.clock_restored()
+    monitor.tick()
+    flushes_before = card_log.flushes
+    wall_clock.epoch_s += QUARTER_S
+    assert monitor.tick() is True
+    assert card_log.flushes == flushes_before
+    assert store_in(folder).load(History(), wall_clock.epoch_s)
+    assert monitor.tick() is True
+    assert card_log.flushes == flushes_before + 1
+
+
 def test_the_card_log_learns_the_clock_and_flushes_on_each_tick():
     card_log = RecordingCardLog()
     monitor = Monitor(

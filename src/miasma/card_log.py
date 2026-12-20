@@ -4,7 +4,10 @@
 because the console's own stamp counts only from start-up. Every FLUSH_INTERVAL_MS the screen's idle hook, through
 `Monitor.tick()`, appends the waiting lines to `LOG_DIRECTORY/YYYYMMDD.txt`, named for the UTC day of the flush. One
 append every few seconds keeps the cost low on the card's FAT file system, where a write per line would not. syn asked
-for this on 2026-12-17, so that a soak test no longer depends on the computer that runs `just logger`.
+for this on 2026-12-17, so that a soak test no longer depends on the computer that runs `just logger`. A flush took
+68 ms to 126 ms on the Presto on 2026-12-20, more as the day's file grows, because each one opens the file again and the
+file system walks to its end. So a flush never shares an idle call with a history save or a refresh, as `miasma.ui`
+explains: one that falls due with a save waits for the next tick.
 
 Until the DS3231 sets the clock, lines wait in RAM, stamped UNKNOWN_UTC_STAMP, and the first flush after it puts them in that
 day's file. The buffer holds BUFFER_LINES, drops the oldest past that, and says how many it dropped. A hang loses the
@@ -90,9 +93,12 @@ class CardLog:
         return True
 
     def flush_if_due(self) -> bool:
-        """Flush once FLUSH_INTERVAL_MS has passed since the last time this ran. Returns True when it wrote."""
+        """Flush once FLUSH_INTERVAL_MS has passed since the last time this ran. Returns True when it went to the card:
+        when it wrote, and also when the write failed and stopped the log, because a failed write can take as long."""
         now_ms = time.ticks_ms()
         if time.ticks_diff(now_ms, self._next_flush_ms) < 0:
             return False
         self._next_flush_ms = time.ticks_add(now_ms, FLUSH_INTERVAL_MS)
-        return self.flush()
+        was_enabled = self.enabled
+        wrote = self.flush()
+        return wrote or (was_enabled and not self.enabled)
