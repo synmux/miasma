@@ -55,7 +55,7 @@ stubs = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "basedpyright", specifier = ">=1.39" },
+    { name = "basedpyright", specifier = ">=1.40.2" },
     { name = "colour-science", specifier = ">=0.4.6" },
     { name = "mpremote", specifier = "~=1.29.0" },
     { name = "mpy-cross", specifier = "~=1.29.0" },
