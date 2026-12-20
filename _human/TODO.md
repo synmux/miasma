@@ -181,6 +181,28 @@ Use a bounded event queue, initially 32 entries. Retry unacknowledged events at 
 
 Power down both boards. Disconnect the UART harness before restoring the original Presto-to-PCA9548 cable and power arrangement. Select the direct backend before booting with the sensors connected. Confirm the original sensor check, touch, history, network and clock behaviour. No automatic protocol probing, no shared live bus and no requirement for a working P4 to return to the original configuration.
 
+### Or maybe we go nuts
+
+Maybe we go even further; do the wifi comms, MQTT, HTTP, etc on yet another coprocessor. Though I'm not sure how much sense that makes. We'd need to connect it to the P4 via UART or SPI or something and have another wire protocol for networking data between the P4 and the C5, then we can fold the networking functionality into the Presto/P4 wire protocol.
+
+```mermaid
+flowchart TB
+    P4["ESP32-P4"]
+    I2C["Sensor bus"]
+    C5["ESP32-C5"]
+    Presto["Presto"]
+    AP["WiFi AP"]
+    HTTPS["Config file storage"]
+    MQTT["MQTT broker"]
+
+    Presto -- UART --- P4
+    P4 -- I2C --- I2C
+    P4 -- UART? SPI? --- C5
+    C5 -- WiFi --- AP
+    AP -- HTTPS --- HTTPS
+    AP -- MQTT --- MQTT
+```
+
 ## Light curves
 
 The light curves are provisional. Allow us to recalibrate by storing the curves on the SD card, then having a button in the engineering screen to calibrate the lamps, asking for warmest then coolest, and writing new curves. We can leave our curves for now intact as defaults, and we'll prefer SD stored curves if they exist. The calibration routing should stretch the saved curve out a little bit so that the provided warmest and coolest don't actually sit at the hard ends, but do still represent 'fresh' and 'foul' respectively. The calibration routine should warn the user to train when there is no sunlight. We should then start to see values in the LIGHT section of the home screen.
