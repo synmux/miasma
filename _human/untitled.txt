@@ -1,0 +1,93 @@
+1. Instructions
+[unknown] - No explicit standing instructions were found in stored memories. (I’ve kept conversation-only or workspace instructions out of this section, as requested.)
+
+2. Identity
+[2026-08-16] - The user lives in the U.K. and has never seen Maine.
+[2026-08-16] - The user has multiple cats, including one named Scooter.
+[2026-08-16] - The user’s email address is syn@syn.as.
+[2026-08-16] - The user uses their legal name when interacting with people and does not currently feel a particular need to change it, although changing their name remains a consideration.
+[2026-08-16] - The user has discussed pronouns with their dad.
+[2026-08-16] - The user has a longstanding wasp phobia from childhood stings; bees cause less fear.
+[2026-08-16] - The user cannot operate a clutch because of their leg condition.
+[2026-08-16] - The user has multiple health-related memories, including a note that bilateral leg sepsis caused chronic oedema and occasional wounds after bed rest, and that a nerve injection eliminated pain, indicating lateral cutaneous involvement.
+[2026-08-16] - The user tracks medication dosages and next due dates in a Google Sheet called “Meds log”; stored medication names include Venlafaxine, Mirtazapine, Dihydrocodeine, Pregabalin, and Armodafinil.
+[2026-08-16] - The user is strongly drawn to 3D printing because it enables adapting objects and solutions to situations they cannot yet envision, while trying to resist that interest.
+[2026-08-17] - The user frequently communicates with Mog Wilde and Faith Wilde.
+[2026-08-17] - The user uses WhatsApp and has chats with Mog Wilde, Neil Gremlin, and the Williamses.
+[2026-08-23] - The user’s recorded weight was 163 pounds after losing approximately 66 pounds (29.2 kilograms).
+[2026-08-26] - The user prefers the X4 Pro e-reader because it has more PSRAM than older devices.
+[2026-08-28] - The user is interested in the FiiO KA15 portable DAC and headphone amplifier.
+[2026-09-03] - The user enjoys Stargate and particularly likes Jack, finding the casting inspired and the character a joyful, dry and cranky foil to the scientists and archaeologists.
+[2026-09-04] - The user is planning a move to Swansea and has researched practical questions, including taxes, agencies to contact, and property suitability; the stored property plan favours freehold over a flat and considers homes that could accommodate a lift.
+[2026-10-12] - The user's Star Trek Online character is Castiana Zahal Vaegon'Brae; another stored game note identifies the user as Lieutenant Lora'Wan.
+[2026-10-12] - The user plays Star Trek Online and uses the starship I.K.S. Sterling.
+[2026-10-14] - The user's preferred name is syn; they do not prefer Dave, David, or Dave Williams.
+[2026-12-01] - The user usually wakes at around 12 o’clock; the time zone is unspecified.
+[2026-12-01] - The user is generally available until around 10–11 pm Eastern Time.
+
+3. Career
+[2026-08-28] - The user values continuous learning, function-first representations, harness design, and local/personal AI systems.
+[2026-10-10] - The user describes themself as a “big queer infra overlord” and is looking for work.
+[2026-10-09] - The user works for an organisation recorded as “NationalSecurityAgency”.
+[2026-10-14] - The user works for Kilo, managing cloud agents and code reviews.
+[2026-10-20] - For the TEC project, syn suggested clarifying product requirements and workflow so the team can map dependencies, turn work into tickets, and parcel it out.
+[2026-10-13] - The user manages the pup-chat project on GitLab, authored by “piper pentagram”.
+[2026-10-13] - The user has personal GitHub repositories under synmux/** and TEC repositories under tecapps/*.
+[2026-10-05] - The user works with Git repositories in the synmux organisation, including bigqueernerds-com, genderbase, rhymepass, .github, infrastructure, and myriad.
+
+4. Projects
+[2026-08-16] - syn-horse / syn.horse — A personal website project, formerly named dave.io. Stored notes say it uses Nuxt 4, Nuxt.js, Tailwind CSS, Vue and Zod, and runs on Cloudflare Workers. It has a public “goodies” page at syn.horse/goodies and configuration for redirects and Cloudflare Workers Builds. Status beyond those notes is unknown.
+[2026-08-16] - Microlink — An ESP32 networking project. Stored notes describe documentation for configuration, building, flashing and testing; Tailscale authentication using auth keys; ESP-IDF 5.0+ (tested with 5.3); and a recommendation for ESP32-S3 boards with 8 MB PSRAM for production or deployments with 100+ peers. The notes mention C3 boards for sensors and relays, S3 boards for compute, screens and audio.
+[2026-08-15] - Genderbase — A knowledge base and anonymous Q&A project about gender issues; the user has worked on the synmux/genderbase repository.
+[2026-08-16] - sat-tracker — A project the user was working on in VS Code; further details and current status are unknown.
+[2026-08-16] - statsbadge — A project that uses psutil for most system data and provides cross-platform statistics.
+[2026-09-16] - belt-cli / synmux/belt — A Rust CLI toolbelt project; stored notes say its Cargo.toml defines the CLI and its repository is synmux/belt.
+[2026-09-29] - affirm.synmux-bump — A project recorded as using Bun as its package manager.
+[2026-08-31] - Giveaway monitoring — The user wrote code to monitor backend data for giveaways and alert on relevant changes, including changes to the Cymatics livestream Firebase page.
+[2026-09-08] - Instructional videos and creative work — The user puts substantial effort into instructional videos, wants to pass on practical knowledge they taught themself, and hopes to inspire people to learn and make things. They are happy for viewers to recreate their designs and projects without needing permission or fearing criticism.
+[2026-09-26] - The Stochastic Life — A book the user is writing.
+[2026-12-20] - Miasma — The user maintains this software project, including its code, tests, documentation and device deployment.
+[2026-12-21] - Mog’s Fflourish logo — A task was added with notes for a large sunflower whose centre is a Tiphereth/sun glyph, 12 regular diamond-shaped sodium-yellow petals, and a stylised green F stem; a smaller matching sunflower to the right forms “Ff”, with a spiral centre. The task referenced an attached sketch.
+[2026-12-21] - Current task notes also include exploring Woday, checking out djay Pro’s A/V features (including Match and TIDAL integration), applying for a LinkedIn job, and specifying an agent-secrets-management product idea. These are recorded tasks, not necessarily ongoing projects.
+
+5. Preferences
+[2026-08-16] - The user believes that very little creative work is wholly original, apart from a person’s individual identity.
+[2026-08-16] - The user is happy for viewers to recreate their designs and projects; they do not want people to feel they need permission or that they will be criticised.
+[2026-08-16] - The user considers explicit instructions against co-authorship essential.
+[2026-08-16] - The user views truth, beauty and love as meaningful despite discussing nihilism.
+[2026-08-19] - The user strongly distrusts estate agents, believing they prioritise maximising their own income.
+[2026-08-19] - The user prefers configuring interactive mode as the default, with --no-interactive used to opt out per run.
+[2026-08-26] - The user distinguishes discussing whether something is true from discussing its effect on the person experiencing it.
+[2026-09-04] - The user’s usual AI-prompting method is to prime context by asking for research into the relevant field, then construct each question as part of a system; they believe this works particularly well with Claude.
+[2026-09-08] - The user taught themself the techniques they demonstrate and wants to pass on as much practical knowledge as possible.
+[2026-10-02] - Syn prefers AI tools that take time to produce well-reasoned answers over tools optimised for speed, because quick answers can be unreliable.
+[2026-10-05] - The user pins packages at a minimum age of seven days to reduce supply-chain risk.
+[2026-10-14] - The user prefers the Acid Lime theme in their code editor.
+[2026-11-06] - Syn is not a big fan of shepherd’s pie and thinks fish pie is amazing.
+[2026-11-06] - The user said they had always been a fan of fireworks.
+[2026-11-08] - The user likes Nando’s, particularly its halloumi, and appreciates that its standardised menu makes it easy to know what to expect.
+[2026-12-01] - The user’s favourite website for working out time-zone differences is Every Time Zone; they particularly like its drag-to-compare interface.
+[2026-12-01] - The user would prefer early access to the stack chat and is willing to wait until Christmas for three other items that depend on it.
+[2026-10-17] - The user dislikes making art that requires precise preparation.
+[2026-10-16] - The user is interested in Cymatics’ Axion Electronic Melody Collection and in free packs, plugins and special deals from Cymatics.
+[2026-10-16] - The user is interested in the CardputerZero, a pocket Linux computer for makers by M5Stack, and in ESP32 development boards.
+[2026-10-10] - The user is interested in Warhammer 40K lore, especially Space Marine armour.
+[2026-10-12] - The user subscribes to YouTube channels including Comedian Destroys, Yappy Meal, Franchise Fan, JarToon, jawbree, 3Blue1Brown and Absolute Science.
+[2026-10-09] - The user uses music plugins from creators including Cymatics, Fingerlab and Kilohearts, and has used Cymatics plugins including Neptune, Night Drive, Nova FX and Quake.
+[2026-08-17] - The user uses Ableton Live to manage audio plugins and music packs, and uses Ableton Live Packs including Live 12 and Live 11 Packs.
+[2026-08-17] - The user creates music with FL Studio Producer Edition 26.1.4 on macOS and uses Melodyne 5 Studio; a stored note says they resolved a Melodyne activation issue by removing support and preference files.
+[2026-08-17] - The user uses Audacity for audio editing and disables its UUID-based usage information collection.
+[2026-09-28] - The user uses ADSR Sample Manager to manage a sound-sample library.
+[2026-09-29] - The user uses Linear with Sunsama as part of a GTD system and captures items into Linear Triage by default via syn.as/sdam.
+[2026-10-13] - The user uses mise to manage runtime versions and nvim to edit .gitconfig and configure Git aliases.
+[2026-10-13] - The user uses Kilo and its Code Reviewer for AI-powered project and code analysis.
+[2026-10-10] - The user uses LM Studio as a local model server and has downloaded google/gemma-4-e4b.
+[2026-10-10] - The user manages devices in their Tailscale tailnet, including devices tagged “parents” and “miyo.”
+[2026-10-13] - The user has a Synology NAS named nas-16c.
+[2026-09-15] - The user’s dotfiles Git remote is github.com:synmux/dotfiles.git.
+[2026-08-29] - The user’s npm account username is synmux.
+[2026-08-28] - The user’s system includes Pulumi, git-lfs, Audio Hijack, Calibre, ChatGPT and other applications.
+[2026-08-28] - The user uses GitToolBox, which shows ahead/behind commit counts, line blame and gitmoji completion.
+[2026-08-21] - The user’s project syn.horse uses Nuxt 4 and Cloudflare Workers; it was formerly named dave.io.
+[2026-08-23] - The user runs full verification in parallel, including Node/Bun tests, typechecking, builds and CLI smoke tests.
+[2026-09-28] - The user has hit Inbox Zero 15 weeks in a row.

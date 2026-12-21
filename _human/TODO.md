@@ -135,9 +135,17 @@ Start at **115200 baud, 8N1, no flow control**. Try 460800 only after the baseli
 from machine import Pin, UART
 
 link = UART(
-    1, baudrate=115200, tx=Pin(40), rx=Pin(41),
-    bits=8, parity=None, stop=1,
-    rxbuf=8192, txbuf=2048, timeout=0, timeout_char=0,
+    1,
+    baudrate=115200,
+    tx=Pin(40),
+    rx=Pin(41),
+    bits=8,
+    parity=None,
+    stop=1,
+    rxbuf=8192,
+    txbuf=2048,
+    timeout=0,
+    timeout_char=0,
 )
 link.write(b"MIASMA-PING\n")
 ```

@@ -87,8 +87,9 @@ target-version = "py39"
 # Names the MicroPython compiler provides without an import.
 builtins = ["const", "micropython", "ptr", "ptr8", "ptr16", "ptr32", "uint"]
 # _human/ is syn's, and nothing else may write to it: ruff formats the code blocks in its Markdown, and `just fix`
-# would rewrite them.
-extend-exclude = ["typings", "stubs", "backups", "_human"]
+# would rewrite them. Update: ruff is permitted to format and check the code in _human/ because if it's broken,
+# syn wants to know. Or unformatted.
+extend-exclude = ["typings", "stubs", "backups"]
 
 [tool.ruff.lint]
 extend-select = [
