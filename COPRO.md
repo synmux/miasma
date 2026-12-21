@@ -1,6 +1,6 @@
 # Sensor co-processor: findings
 
-This document reviews the idea in syn's TODO notes, "ESP32-P4 sensor acquisition over the Presto Qw/ST port", against datasheets, schematics, source code and the soak logs, as of 2026-12-21. Nothing here is built or chosen. Every decision below is syn's, and [AGENTS.md](AGENTS.md) still governs: no flashing, rewiring, deploys or pushes without syn's approval.
+This document reviews the idea in syn's TODO notes, "ESP32-P4 sensor acquisition over the Presto Qw/ST port", against datasheets, schematics, source code and the soak logs, as of 2026-12-21. That day syn ordered two Pimoroni Pico LiPo 2 XL W boards to be the co-processor, and several level-shifter boards to protect the link. Nothing is built yet. Every decision below is syn's, and [AGENTS.md](AGENTS.md) still governs: no flashing, rewiring, deploys or pushes without syn's approval.
 
 ## The short version
 
@@ -8,7 +8,7 @@ This document reviews the idea in syn's TODO notes, "ESP32-P4 sensor acquisition
 - **The stated reason is real but small.** In the overnight soak of 2026-12-20, a network step overran the loop's 350 ms budget in 80 of 795 minutes. The longest took 763 ms. A step that long can stretch the gap between two AS3935 polls to about 1.01 s, right at the 1 s that SparkFun's library allows for a lightning event. The bus guard freed SDA 29 times and the bus never stuck.
 - **The better reasons are ones the TODO doesn't give.** A co-processor takes up to about 400 mA of sensor load off the Presto's 300 mA regulator. It also brings free pins, which the Presto lacks: an AS3935 IRQ line, a PCA9548 reset and the PMSA003I's SET pin all become possible. Wiring any of them is syn's choice.
 - **The ESP32-P4 is the wrong co-processor for this job.** Neither P4 board has the Pimoroni C drivers that Miasma's BME690 and SCD-41 wrappers call. MicroPython runs Python on one P4 core. Neither board's pins can safely take a signal while the board is unpowered. The silicon is mid-transition too: the Stamp-P4 carries a v1.3 chip that Espressif is retiring, and the Waveshare board may arrive with either revision.
-- **The Pimoroni Pico Plus 2 W is the right one, and it's in hand.** It is an RP2350B, the same chip family as the Presto. Pimoroni's v1.29.0 firmware includes `breakout_bme69x` and `breakout_scd41`, so today's wrappers, bus guard and test fakes carry over. Its Qw/ST socket takes the PCA9548 cable as it is, its regulator is rated 600 mA, and MicroPython there can run a second thread on the second core.
+- **A Pimoroni RP2350B board is the right one, and syn has ordered the Pico LiPo 2 XL W.** It is the Pico Plus 2 W's design made 24 mm longer, with LiPo charging and a power button. Both boards use the RP2350B, the same chip family as the Presto, so today's wrappers, bus guard and test fakes carry over. Each has a Qw/ST socket that takes the PCA9548 cable as it is and a regulator rated 600 mA, and MicroPython on either can run a second thread on the second core. One catch: Pimoroni's only XL W firmware is MicroPython 1.26.1, whose SCD-41 driver predates the API Miasma calls. The Pico Plus 2 W's 1.29.0 build is the likely fix ([Firmware for the XL W](#firmware-for-the-xl-w)). The boards in hand stay in stock.
 - **Leave the network on the Presto.** Once sensors move off the Presto, its TLS steps no longer threaten acquisition. A C5 for 5 GHz is worth pursuing only if a measurement shows 5 GHz beats 2.4 GHz where the Presto sits; physics says it often won't. The XIAO ESP32-C5 can take that measurement on its own, without touching Miasma.
 
 ## What the idea is
@@ -63,7 +63,7 @@ GPIO 40 and 41 are ADC pins. The RP2350 datasheet's pin list (Table 1674) gives 
 
 With an ESP32 co-processor, neither end of the link is fail-safe, meaning safe to drive while its chip has no power. The ESP32-P4 datasheet (Table 5-4) caps a high input at VDD + 0.3 V. An RP2350 co-processor using GPIO 0 to 25 has no such problem on its own side. The Pico 2 W datasheet says those pins take up to 3.3 V while the chip is unpowered.
 
-Only one wire needs protecting. The Presto cannot harm an unpowered Pico Plus 2 W, whose GP0 and GP1 are FT pads. Nor does the co-processor's RX pin feed the Presto: v1.29.0's rp2 UART driver sets the pin's function and leaves the pad's reset pull-down alone, so nothing on the co-processor pulls GPIO 40 high. Keep it that way, because a pull-up on that pin would feed the Presto too.
+Only one wire needs protecting. The Presto cannot harm an unpowered Pico LiPo 2 XL W or Pico Plus 2 W: on both, GP0 and GP1 are FT pads. Nor does the co-processor's RX pin feed the Presto: v1.29.0's rp2 UART driver sets the pin's function and leaves the pad's reset pull-down alone, so nothing on the co-processor pulls GPIO 40 high. Keep it that way, because a pull-up on that pin would feed the Presto too.
 
 ##### How much it matters
 
@@ -79,7 +79,9 @@ What makes it worth fixing is how often it would happen. The cure for a silent P
    - Co-processor off: a fraction of a milliamp flows from the Presto's pull-ups, through the body diode and the `HV` pull-up, into the co-processor's unpowered 3V3 rail. The resistors cap that current at about 0.2 mA, and the TX pin on that node is an FT pad, so this is harmless. The Presto reads a meaningless level, and the wire contract's CRC rejects whatever bytes it produces.
    - The two rails need not match exactly. With both near 3.3 V, the body diode needs about half a volt across it before it conducts.
 
-   GPIO 40 can stay a plain wire to the co-processor's RX, or go through channel 2 so that pin can never feed the Presto either. Pimoroni sells Adafruit's board (product 757) as the [Adafruit 4-channel I2C-safe Bi-directional Logic Level Converter](https://shop.pimoroni.com/products/adafruit-4-channel-i2c-safe-bi-directional-logic-level-converter), £3.25 and in stock on 2026-12-21. The page doesn't give the product number. Its schematic puts every gate on `LV`, as above. The Pi Hut lists that board, SparkFun's BOB-12009 and Pololu's 2595. All three use the same circuit, and The Pi Hut had none of them in stock that day.
+   GPIO 40 could stay a plain wire to the co-processor's RX, but channel 2 costs nothing once the board is there, and through it that pin can never feed the Presto either. [Level-shifter wiring](#level-shifter-wiring) gives the connections.
+
+   Pimoroni sells Adafruit's board (product 757) as the [Adafruit 4-channel I2C-safe Bi-directional Logic Level Converter](https://shop.pimoroni.com/products/adafruit-4-channel-i2c-safe-bi-directional-logic-level-converter), £3.25 and in stock on 2026-12-21. The page doesn't give the product number. Its schematic puts every gate on `LV`, as above. The Pi Hut lists that board, SparkFun's BOB-12009 and Pololu's 2595. All three use the same circuit, and The Pi Hut had none of them in stock that day.
 
 2. **One small diode in the co-processor's TX wire**, band (cathode) towards the co-processor and the other end to GPIO 41. The co-processor can then pull the line low but never drive it high. The high comes from the Presto's own 10 kΩ pull-up (RN1) to its own rail, so an unpowered Presto gets only the diode's leakage. It needs no extra wire, but the part matters:
    - A 1N4148 leaks under 20 nA even at 10 V on onsemi's typical curve, so an unpowered Presto's pin stays near 0 V. Its forward drop of about 0.56 V, plus up to about 35 mV from the co-processor's output at 0.27 mA, puts the low near 0.6 V at room temperature, against the RP2350's 0.8 V limit. The low meets the specification with about 0.2 V to spare, and the margin shrinks in the cold. Pimoroni's diode set and The Pi Hut's DFRobot diode pack both include it.
@@ -93,6 +95,34 @@ What makes it worth fixing is how often it would happen. The cure for a silent P
 A relay is the wrong tool. Omron's G5V-1, a typical small signal relay, draws 50 mA through its 3 V coil, a sixth of the NCP115's 300 mA, and needs a flyback diode. Worse, Omron guarantees only that it releases once the coil falls to 10% of rated voltage. With 3.3 V on the pin, the limit breaks as soon as the Presto's rail drops below 2.8 V, so a relay powered from that rail holds the contact closed through exactly the stretch that does the damage. The MOSFET and the diode take their high from the Presto's rail and follow it down.
 
 Software gating, where the co-processor keeps TX off until its RX line reads high, is no longer needed. It could only act once the co-processor noticed the change, and it relied on an internal pull-down, which erratum RP2350-E9 breaks on A2 silicon.
+
+##### Level-shifter wiring
+
+syn ordered several of Adafruit's boards on 2026-12-21. Adafruit's design files give the layout:
+
+- Four channels, each a BSS138 with a 10 kΩ pull-up on each side. Channel 1 joins `A1` to `B1`, channel 2 joins `A2` to `B2`, and so on.
+- The low-voltage header is printed `LV`, `A1`, `A2`, `A3`, `A4`, `GND`, and the high-voltage header `HV`, `B1`, `B2`, `B3`, `B4`, `GND`. The two `GND` pins are one net, which gives the link its common ground.
+- The back of the board gives the ranges: `LV` from 1.8 V up to `HV`, and `HV` from `LV` up to 10 V. Two 3.3 V supplies sit inside both.
+- It comes with two loose 6-pin headers to solder on. They sit 0.4 inches apart, so the board fits across a breadboard's centre channel.
+
+With the Pico LiPo 2 XL W, use channels 1 and 2:
+
+| Shifter pin            | Connects to                                       |
+| ---------------------- | ------------------------------------------------- |
+| `LV`                   | Presto 3V3, Qw/ST socket J2 pin 2                 |
+| `GND`, low side        | Presto GND, J2 pin 1                              |
+| `A1`                   | Presto GPIO 41 (UART1 RX), J2 pin 4, the SCL wire |
+| `A2`                   | Presto GPIO 40 (UART1 TX), J2 pin 3, the SDA wire |
+| `HV`                   | XL W 3V3, header pin 36                           |
+| `GND`, high side       | XL W GND, header pin 3                            |
+| `B1`                   | XL W GP0 (UART0 TX), header pin 1                 |
+| `B2`                   | XL W GP1 (UART0 RX), header pin 2                 |
+| `A3`, `A4`, `B3`, `B4` | Nothing                                           |
+
+- Never join `LV` to `HV`, or the Presto's 3V3 to the XL W's. Each rail must fall on its own for the switch to work.
+- The Presto's socket is a 4-pin JST-SH, so its end needs a JST-SH-to-jumper lead. The XL W needs its own headers soldered on.
+- With the XL W off and the Presto on, about 0.3 mA flows from the Presto's TX into the XL W's rail, by channel 2's body diode and `HV` pull-up. Channel 1 adds 0.2 mA. The resistors cap both, and the XL W's pins on that side are FT pads.
+- Before trusting it, check it: with the Presto unplugged and the XL W running, `A1` and `A2` should read near 0 V against `GND`.
 
 #### Lost bytes vanish silently
 
@@ -125,7 +155,35 @@ syn said not every board has to be used. Five candidates were weighed in a decis
 
 The order survives big changes to the weights. Halve the weight on code reuse and the Pico Plus 2 W still leads the Waveshare board 115 to 64.
 
-### Pimoroni Pico Plus 2 W (recommended)
+The Pico LiPo 2 XL W came up after this ranking. Its chip, memory, radio pins, Qw/ST wiring and regulator match the Pico Plus 2 W's, so it would score the same on everything but firmware risk, where it lacks a Pimoroni 1.29 build.
+
+### Pimoroni Pico LiPo 2 XL W (ordered)
+
+syn ordered two on 2026-12-21, at £17.50 each from Pimoroni (PIM776), so that the boards in hand stay in stock. Pimoroni's four-sheet schematic, dated 2025-07-11, shows the Pico Plus 2 W's design stretched by 24 mm, with a LiPo charger and a power button added. The [Pico Plus 2 W section](#pimoroni-pico-plus-2-w-in-hand) holds for it, except where this list says otherwise.
+
+- **The same core.** RP2350B, 16 MB flash and 8 MB PSRAM, as on the Pico Plus 2 W. The PSRAM's chip select is on GP47 and the RM2 radio on GP23, 24, 25 and 29, again as on the Pico Plus 2 W. Pimoroni says the current batch has the A4 stepping, which fixes erratum RP2350-E9. Check each board when it arrives.
+- **Sensor bus.** The Qw/ST socket (X3) is on GP4 (SDA) and GP5 (SCL), I2C0, with no pull-ups, as on the Pico Plus 2 W. [The sensor bus changes electrically](#the-sensor-bus-changes-electrically) applies unchanged.
+- **Link pins.** UART0 on GP0 (TX, header pin 1) and GP1 (RX, header pin 2), both FT pads. Keep the link off GP26, GP27 and GP28. A 1 kΩ array (RN2) also ties them to GPIO 40, 41 and 42, ADC pads that are not fault-tolerant, so that Pico add-ons find analogue inputs where a Pico has them.
+- **Power.** The same regulator, an AP7366EA-33SN-7 (U8) rated 600 mA, fed from VSYS, which USB reaches through a PMEG40T30ERX Schottky diode (D2). The Pico Plus 2 W's heat estimate holds. 3V3 comes out on header pins 36 and 41.
+- **Power button.** Each press flips a flip-flop (U7, a 74LVC1G74) that drives the regulator's enable, and the schematic's note says it comes up on at power-up. A press turns the 3V3 rail off even with USB-C plugged in, which is the co-processor-off case that the level shifter already covers. Header pin 37, `3V3_EN`, reaches the same enable.
+- **Battery.** An MCP73831 charges a LiPo at 215 mA, through an XB6096I2S protector. Miasma needs no battery. A cell would keep the board running after USB-C comes out, another case the level shifter covers, and the sensors' few hundred milliamps would drain it.
+- **Headers.** It ships without them: two rows of 30 pins to solder.
+- **Other pins.** The BOOT button doubles as a user button on GP30 (GP45 on the Pico Plus 2 W). GP43 senses the battery and GP47 selects the PSRAM; cutting a trace frees either. VBUS sensing goes through the radio's WL_GPIO2.
+
+#### Firmware for the XL W
+
+Pimoroni builds the XL W's MicroPython in [pico-lipo](https://github.com/pimoroni/pico-lipo), apart from the Presto's and the Pico Plus 2 W's builds. Its newest release, v1.26.1 (2025-09-26), ships `pimoroni_pico_lipo2xl_w-v1.26.1-micropython.uf2`, built from Pimoroni's MicroPython branch `pico2_w_2025_09_19` and pimoroni-pico commit `431d8ad4` of 2025-09-17. That build won't do as it is:
+
+- Its `breakout_scd41` is a set of module functions: `init(i2c)`, `start()`, `measure()` and so on. Miasma's wrapper builds `BreakoutSCD41(i2c)` ([`src/miasma/sensors/scd41.py`](src/miasma/sensors/scd41.py)), a class pimoroni-pico added on 2026-08-26 in commit `ca122424`, "make it a class so the I2C survives garbage collection". The day before, commit `8a81f596` fixed the offset's units: "temperature offset is degrees, not millidegrees". The 1.26.1 build has neither fix.
+- It is MicroPython 1.26.1. Miasma's code and tests target 1.29.
+
+The options, best first:
+
+1. **Pimoroni's Pico Plus 2 W build, `pimoroni_pico_plus2-v1.29.0-micropython.uf2`.** Its board header sets the same GPIO count, flash size, PSRAM pin, radio pins and I2C0 pins as the XL W's. They differ in the user button's pin, the battery and VBUS sensing, and the board name, none of which Miasma uses. Pimoroni doesn't list it for this board, so it is untested. Trying it costs nothing because the RP2350's USB boot mode is in ROM; to get back to it, hold BOOT while powering up.
+2. **Build pico-lipo's XL W board against MicroPython 1.29 and pimoroni-pico v1.29.0.** The board files exist, but the build and its upkeep fall to this project.
+3. **Pico-lipo v1.26.1 with a second SCD-41 code path.** Not worth it: it means wrapping a driver with known bugs.
+
+### Pimoroni Pico Plus 2 W (in hand)
 
 - **Chip and memory.** RP2350B, 16 MB flash, 8 MB PSRAM, an RM2 module for 2.4 GHz Wi-Fi, USB-C ([Pimoroni](https://shop.pimoroni.com/products/pimoroni-pico-plus-2-w)).
 - **Firmware.** Pimoroni's [pimoroni-pico-rp2350 v1.29.0](https://github.com/pimoroni/pimoroni-pico-rp2350/releases/tag/v1.29.0) (2026-08-27) ships `pimoroni_pico_plus2-v1.29.0-micropython.uf2`. Despite the name, its board file sets `PICO_BOARD "pimoroni_pico_plus2w_rp2350"` and turns the CYW43 driver on, so it is the W build. The build includes pimoroni-pico's common breakout list, which contains `breakout_bme69x` and `breakout_scd41`. One caveat: the build clones pimoroni-pico's `main` branch, not the v1.29.0 tag the Presto's firmware pins, so check that both C drivers behave the same.
@@ -194,7 +252,7 @@ The Presto has one free link, and the sensor co-processor takes it. A network co
 - **ESP-Hosted on a XIAO.** ESP-Hosted supports the C5 over SDIO, SPI and UART, but SDIO uses fixed C5 pins, and on the XIAO two of them (GPIO 13 and 14) are wired to USB. On jumper wires, ESP-Hosted allows only 1-bit SDIO, with leads of 5 cm or less and mandatory pull-ups. SPI needs handshake, data-ready and reset lines as well. Either way it means a custom MicroPython build for the P4 and a matching slave build for the C5.
 - **5 GHz in MicroPython.** MicroPython 1.29.0 has no band selection. Its `network_wlan.c` says "No Explicit support for 5GHz here, yet", so the C5 picks a band itself.
 - **ESP-AT.** It runs on the C5 and speaks MQTT and HTTP over TLS, but holds one certificate authority (CA) for MQTT, which fights Miasma's multi-root trust policy.
-- **The cheaper alternative.** If the network ever moves off the Presto, the Pico Plus 2 W's second core and RM2 radio can carry it with no new wire protocol, though only on 2.4 GHz.
+- **The cheaper alternative.** If the network ever moves off the Presto, the co-processor's second core and RM2 radio can carry it with no new wire protocol, though only on 2.4 GHz.
 
 ### A cheaper first step
 
@@ -202,7 +260,7 @@ Measure before building. Flash the XIAO with MicroPython's `SEEED_XIAO_ESP32C5` 
 
 ## Changes to the TODO's plan
 
-With the Pico Plus 2 W as the co-processor, the TODO's sequence mostly stands, with these changes:
+With the Pico LiPo 2 XL W as the co-processor, the TODO's sequence mostly stands, with these changes:
 
 - **Drop the P4-specific work.** The driver compatibility matrix, firmware variants and revision checks go. The co-processor runs Miasma's own `src/miasma/sensors/`, `multiplexer.py` and `bus.py` with new pin numbers, so `multiplexer.py` stays the only channel map.
 - **Time travels with the DS3231 from the start.** See [Smaller corrections](#smaller-corrections).
@@ -227,19 +285,20 @@ Each is syn's decision. They are listed here so that none is missed:
 
 Each step is reversible, and each stops for syn's review before the next.
 
-1. Flash the Pico Plus 2 W with `pimoroni_pico_plus2-v1.29.0-micropython.uf2`. Check `import _thread`, `import breakout_bme69x`, `import breakout_scd41`, and the RP2350 stepping.
-2. With the Presto unplugged from the sensors, move the PCA9548 cable to the Pico Plus 2 W's Qw/ST socket. Run the sensor check from it, then a soak, and compare tear rates, read times and the regulator's current and temperature against the Presto's.
-3. Loop GP0 to GP1 on the Pico Plus 2 W alone. Then wire the Presto's Qw/ST socket to it as a UART, through the level shifter from [Fixes, best first](#fixes-best-first) and with a common ground, and prove echo both ways while the Presto draws, polls touch and runs Wi-Fi.
+1. Solder headers to one XL W and flash it with `pimoroni_pico_plus2-v1.29.0-micropython.uf2` ([Firmware for the XL W](#firmware-for-the-xl-w)). Check that it boots and that `gc.mem_free()` counts the 8 MB of PSRAM. Try `import _thread`, `import breakout_bme69x` and `from breakout_scd41 import BreakoutSCD41`, and read the RP2350 stepping. If the build misbehaves, stop there for syn's choice of firmware.
+2. With the Presto unplugged from the sensors, move the PCA9548 cable to the XL W's Qw/ST socket. Run the sensor check from it, then a soak, and compare tear rates, read times and the regulator's current and temperature against the Presto's.
+3. Loop GP0 to GP1 on the XL W alone. Then solder headers to a level shifter, wire it as [Level-shifter wiring](#level-shifter-wiring) shows, and check `A1` and `A2` with the Presto unplugged. Then prove echo both ways while the Presto draws, polls touch and runs Wi-Fi.
 4. Only then build the wire contract, following the TODO's gates.
 
 ## Open questions
 
 - Does the Presto's firmware accept `UART(1, tx=Pin(40), rx=Pin(41))`? Upstream says yes; the Presto has the final word.
-- Is the Pico Plus 2 W in hand A2 or A4 silicon?
+- Does the Pico Plus 2 W's 1.29.0 build run everything Miasma needs on the XL W: PSRAM, both cores, and the radio if the network ever moves?
+- Do the XL W boards carry A4 silicon, as Pimoroni says? Is the Pico Plus 2 W in hand A2 or A4?
 - Do pimoroni-pico `main`'s BME690 and SCD-41 drivers match the v1.29.0 tag the Presto pins?
 - How hot does the AP7366 run with all eight boards and the PMSA003I's fan going?
 - How do the PMSA003I's tear rate and `EIO` count change on the new controller and pull-ups?
-- Does a second thread on the Pico Plus 2 W interfere with the CYW43 driver or `gc`? The answer matters only if the network moves there.
+- Does a second thread on the co-processor interfere with the CYW43 driver or `gc`? The answer matters only if the network moves there.
 - Would 5 GHz beat 2.4 GHz where the Presto sits? The XIAO can answer that cheaply.
 
 ## Sources
@@ -247,13 +306,15 @@ Each step is reversible, and each stops for syn's review before the next.
 Primary sources, read on 2026-12-21:
 
 - Raspberry Pi, [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf), build of 2026-11-19: Table 3 (GPIO functions), Tables 1673 and 1674 (pin types and list), Table 1680 (absolute maximum ratings), Table 1683 (IO electrical characteristics), Appendix D.5.1 (RP2350-E9), Appendix C.2.1 (A3 fixes).
-- Level shifters: Adafruit's [4-Channel-Level-Shifter-PCB schematic](https://github.com/adafruit/4-Channel-Level-Shifter-PCB) (product 757), SparkFun's [BOB-12009 schematic](https://cdn.sparkfun.com/datasheets/BreakoutBoards/Logic_Level_Bidirectional.pdf), Pololu's [2595 page](https://www.pololu.com/product/2595), and onsemi's [BSS138 datasheet](https://www.onsemi.com/pdf/datasheet/bss138-d.pdf) (IDSS).
+- Level shifters: Adafruit's [4-Channel-Level-Shifter-PCB](https://github.com/adafruit/4-Channel-Level-Shifter-PCB) schematic and board file (product 757: nets, header order, silkscreen), SparkFun's [BOB-12009 schematic](https://cdn.sparkfun.com/datasheets/BreakoutBoards/Logic_Level_Bidirectional.pdf), Pololu's [2595 page](https://www.pololu.com/product/2595), and onsemi's [BSS138 datasheet](https://www.onsemi.com/pdf/datasheet/bss138-d.pdf) (IDSS).
 - Diodes: onsemi's [1N914/1N4148 datasheet](https://www.onsemi.com/pdf/datasheet/1n914-d.pdf) (Figures 2, 4 and 6), onsemi's [1N5817 to 1N5819 datasheet](https://www.onsemi.com/pdf/datasheet/1n5817-d.pdf) (Figures 7 and 9), and Nexperia's [BAT85 datasheet](https://assets.nexperia.com/documents/data-sheet/BAT85.pdf) (Table 7).
 - Omron, [G5V-1 datasheet](https://omronfs.omron.com/en_US/ecb/products/pdf/en-g5v_1.pdf): coil ratings.
 - Retailers, read on 2026-12-21: Pimoroni's [Adafruit level converter](https://shop.pimoroni.com/products/adafruit-4-channel-i2c-safe-bi-directional-logic-level-converter) and [diode set](https://shop.pimoroni.com/products/diode-set-120-pcs); The Pi Hut's [DFRobot diode pack](https://thepihut.com/products/diode-pack-100-pcs) and [logic level converters](https://thepihut.com/collections/logic-level-converters).
 - Raspberry Pi, [Pico 2 W datasheet](https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf): the 3V3 load guidance and the ADC-pin note.
 - Pimoroni, [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf), sheet 1.
 - Pimoroni, [Pico Plus 2 W](https://shop.pimoroni.com/products/pimoroni-pico-plus-2-w) and its [schematic](https://cdn-shop.adafruit.com/product-files/6243/Pimoroni_Pico_Plus_2_W_Schematic.pdf), sheets 1 to 3.
+- Pimoroni, [Pico LiPo 2 XL W](https://shop.pimoroni.com/products/pimoroni-pico-lipo-2-xl-w) (price, stepping and board notes), its [schematic](https://cdn.shopify.com/s/files/1/0174/1800/files/Pimoroni_Pico_LiPo_2_XL_W_Schematic.pdf), sheets 1 to 4, and its [pinout](https://cdn.shopify.com/s/files/1/0174/1800/files/ppico_lipo_2_xl_w_pinout_diagram.pdf).
+- Pimoroni, [pico-lipo v1.26.1](https://github.com/pimoroni/pico-lipo/tree/v1.26.1) (`ci/micropython.sh`, `boards/pimoroni_pico_lipo2xl_w/`); pimoroni-pico commits [`ca122424`](https://github.com/pimoroni/pimoroni-pico/commit/ca1224245767da8ca12bf9c2500d9a8e452d9bc8) and [`8a81f596`](https://github.com/pimoroni/pimoroni-pico/commit/8a81f59687d932c5a13a9a3f03e4069203141242); and [`pimoroni_pico_plus2w_rp2350.h`](https://github.com/pimoroni/pimoroni-pico-rp2350/blob/v1.29.0/boards/pimoroni_pico_plus2/pimoroni_pico_plus2w_rp2350.h) in pimoroni-pico-rp2350 v1.29.0.
 - Diodes, [AP7366 datasheet](https://www.diodes.com/assets/Datasheets/AP7366.pdf): thermal resistance, thermal shutdown, package codes.
 - MicroPython v1.29.0: [`ports/rp2/machine_uart.c`](https://github.com/micropython/micropython/blob/v1.29.0/ports/rp2/machine_uart.c), [`ports/rp2/mpconfigport.h`](https://github.com/micropython/micropython/blob/v1.29.0/ports/rp2/mpconfigport.h), [`ports/esp32/network_wlan.c`](https://github.com/micropython/micropython/blob/v1.29.0/ports/esp32/network_wlan.c), [`ports/esp32/main/idf_component.yml`](https://github.com/micropython/micropython/blob/v1.29.0/ports/esp32/main/idf_component.yml), [`ports/esp32/boards/ESP32_GENERIC_P4`](https://github.com/micropython/micropython/tree/v1.29.0/ports/esp32/boards/ESP32_GENERIC_P4); the [ESP32_GENERIC_P4 downloads](https://micropython.org/download/ESP32_GENERIC_P4/); the [Threads wiki page](https://github.com/micropython/micropython/wiki/Threads).
 - Pimoroni firmware: [presto `boards/presto/mpconfigboard.h`](https://github.com/pimoroni/presto/blob/main/boards/presto/mpconfigboard.h), [pimoroni-pico-rp2350 v1.29.0](https://github.com/pimoroni/pimoroni-pico-rp2350/tree/v1.29.0) (`boards/pimoroni_pico_plus2/`, `ci/micropython.sh`), and [pimoroni-pico `micropython-common-breakouts.cmake`](https://github.com/pimoroni/pimoroni-pico/blob/v1.29.0/micropython/modules/micropython-common-breakouts.cmake).
