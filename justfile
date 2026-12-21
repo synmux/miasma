@@ -57,6 +57,7 @@ lint:
 
 # Apply ruff's autofixes and formatting
 fix:
+    prettier --write .
     uv run --frozen ruff check --fix
     uv run --frozen ruff format
 
