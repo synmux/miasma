@@ -63,11 +63,36 @@ GPIO 40 and 41 are ADC pins. The RP2350 datasheet's pin list (Table 1674) gives 
 
 With an ESP32 co-processor, neither end of the link is fail-safe, meaning safe to drive while its chip has no power. The ESP32-P4 datasheet (Table 5-4) caps a high input at VDD + 0.3 V. An RP2350 co-processor using GPIO 0 to 25 has no such problem on its own side. The Pico 2 W datasheet says those pins take up to 3.3 V while the chip is unpowered.
 
-Three cheap defences, which work together:
+Only one wire needs protecting. The Presto cannot harm an unpowered Pico Plus 2 W, whose GP0 and GP1 are FT pads. Nor does the co-processor's RX pin feed the Presto: v1.29.0's rp2 UART driver sets the pin's function and leaves the pad's reset pull-down alone, so nothing on the co-processor pulls GPIO 40 high. Keep it that way, because a pull-up on that pin would feed the Presto too.
 
-1. Power both boards from one supply, so they come up and go down together.
-2. Put a series resistor, about 1 kΩ, in the co-processor's TX line. It caps the current into an unpowered Presto at about 3 mA. A bit lasts 8.7 µs at 115200 baud, so the resistor barely touches the signal. The datasheet gives no injection-current limit, so the resistor limits harm; it is no licence to run that way.
-3. Let the co-processor watch its RX line before it drives TX. The Presto's 10 kΩ pull-up holds that line high only while the Presto has power, so a co-processor can keep TX as an input until it reads high. The check needs a weak pull-down on the co-processor's pin. On RP2350 A2 silicon, erratum RP2350-E9 stops an internal pull-down from pulling a floating pin low. Pimoroni says current Pico Plus 2 W batches are A4, where it is fixed, but an older board may be A2. Check the stepping first.
+##### How much it matters
+
+The datasheet limits the voltage on the pin but gives no current limit, so nothing says how much the pad can take. On a plain wire, only the co-processor's output stage limits the current. A single episode is unlikely to do harm.
+
+What makes it worth fixing is how often it would happen. The cure for a silent Presto is to unplug its USB-C. A co-processor on its own USB cable, for `mpremote`, stays powered, and its idle-high TX then feeds the unpowered Presto through GPIO 41 every time. In the finished build, one shared supply narrows the exposure to the moments when the two regulators ramp at different rates. A part that costs pennies removes it altogether.
+
+##### Fixes, best first
+
+1. **A BSS138 level-shifter board, with 3.3 V on both sides.** Each channel is an N-channel MOSFET with its gate on the low-voltage supply (`LV`) and a 10 kΩ pull-up to each supply, the circuit in NXP's application note AN10441. Feed `LV` from the Presto's 3V3, on pin 2 of its Qw/ST socket (J2), and the high-voltage supply (`HV`) from the co-processor's 3V3; never join the two 3V3 rails. Wire the first channel's `LV` side to GPIO 41 (J2 pin 4, the SCL wire) and its `HV` side to the co-processor's TX. The Presto's own rail then drives the switch, so nothing has to control it:
+   - Both powered: a low passes through the MOSFET to within a few millivolts, and the pull-ups make the high.
+   - Presto off: the gate sits at 0 V, the MOSFET is off and its body diode is reverse-biased. Only leakage reaches GPIO 41. onsemi's BSS138 datasheet allows at most 100 nA at 30 V, which puts about a millivolt on the pin. While the rail is still falling, the MOSFET can lift GPIO 41 no higher than its own gate, which is the Presto's rail.
+   - Co-processor off: a fraction of a milliamp flows from the Presto's pull-ups, through the body diode and the `HV` pull-up, into the co-processor's unpowered 3V3 rail. The co-processor's pins on that side are FT pads, so this is harmless. The Presto reads a meaningless level, and the wire contract's CRC rejects whatever bytes it produces.
+   - The two rails need not match exactly. With both near 3.3 V, the body diode needs about half a volt across it before it conducts.
+
+   GPIO 40 can stay a plain wire to the co-processor's RX, or go through channel 2 so that pin can never feed the Presto either. Pimoroni sells Adafruit's board (product 757) for £3.25, in stock on 2026-12-21. Its schematic puts every gate on `LV`, as above. The Pi Hut lists that board, SparkFun's BOB-12009 and Pololu's 2595. All three use the same circuit, and The Pi Hut had none of them in stock that day.
+
+2. **One small diode in the co-processor's TX wire**, band (cathode) towards the co-processor and the other end to GPIO 41. The co-processor can then pull the line low but never drive it high. The high comes from the Presto's own 10 kΩ pull-up (RN1) to its own rail, so an unpowered Presto gets only the diode's leakage. It needs no extra wire, but the part matters:
+   - A 1N4148 leaks under 20 nA even at 10 V on onsemi's typical curve, so an unpowered Presto's pin stays near 0 V. Its forward drop of about 0.56 V, plus up to about 35 mV from the co-processor's output at 0.27 mA, puts the low near 0.6 V at room temperature, against the RP2350's 0.8 V limit. The low meets the specification with about 0.2 V to spare, and the margin shrinks in the cold. Pimoroni's diode set and The Pi Hut's DFRobot diode pack both include it.
+   - A 1N5819, also in the DFRobot pack, gives a low near 0.1 V. But onsemi's typical curve shows about 35 µA of reverse leakage at 3 V and 25 °C. Through the 10 kΩ pull-up, that leakage holds an unpowered Presto's pin near 0.35 V, uncomfortably close to the 0.5 V limit. Leakage also climbs with temperature, so a warm room could take the pin past it. Avoid it here.
+   - A small-signal Schottky such as the BAT85 has the virtues of both: at most 240 mV at 0.1 mA, and at most 2 µA of leakage at 25 V. Neither shop lists one.
+
+   The high rises through 10 kΩ. With 20 to 50 pF on the line, it crosses 2.0 V within 0.15 to 0.4 µs, 2 to 4% of a bit at 115200 baud. At 460800 baud the same delay is 7 to 17% of a bit.
+
+3. **A 1 kΩ series resistor** only limits the problem. It caps the current into an unpowered Presto below 3.3 mA, and the datasheet gives no current limit to compare that with. With both boards powered, the low it gives against the Presto's pull-up is 0.3 V. Keep it for the bench, for when nothing better is to hand.
+
+A relay is the wrong tool. Omron's G5V-1, a typical small signal relay, draws 50 mA through its 3 V coil, a sixth of the NCP115's 300 mA, and needs a flyback diode. Worse, Omron guarantees only that it releases once the coil falls to 10% of rated voltage. With 3.3 V on the pin, the limit breaks as soon as the Presto's rail drops below 2.8 V, so a relay powered from that rail holds the contact closed through exactly the stretch that does the damage. The MOSFET and the diode take their high from the Presto's rail and follow it down.
+
+Software gating, where the co-processor keeps TX off until its RX line reads high, is no longer needed. It could only act once the co-processor noticed the change, and it relied on an internal pull-down, which erratum RP2350-E9 breaks on A2 silicon.
 
 #### Lost bytes vanish silently
 
@@ -204,7 +229,7 @@ Each step is reversible, and each stops for syn's review before the next.
 
 1. Flash the Pico Plus 2 W with `pimoroni_pico_plus2-v1.29.0-micropython.uf2`. Check `import _thread`, `import breakout_bme69x`, `import breakout_scd41`, and the RP2350 stepping.
 2. With the Presto unplugged from the sensors, move the PCA9548 cable to the Pico Plus 2 W's Qw/ST socket. Run the sensor check from it, then a soak, and compare tear rates, read times and the regulator's current and temperature against the Presto's.
-3. Loop GP0 to GP1 on the Pico Plus 2 W alone. Then wire the Presto's Qw/ST socket to it as a UART, with the 1 kΩ resistor and common ground, and prove echo both ways while the Presto draws, polls touch and runs Wi-Fi.
+3. Loop GP0 to GP1 on the Pico Plus 2 W alone. Then wire the Presto's Qw/ST socket to it as a UART, through the level shifter from [Fixes, best first](#fixes-best-first) and with a common ground, and prove echo both ways while the Presto draws, polls touch and runs Wi-Fi.
 4. Only then build the wire contract, following the TODO's gates.
 
 ## Open questions
@@ -221,7 +246,11 @@ Each step is reversible, and each stops for syn's review before the next.
 
 Primary sources, read on 2026-12-21:
 
-- Raspberry Pi, [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf), build of 2026-11-19: Table 3 (GPIO functions), Tables 1673 and 1674 (pin types and list), Table 1680 (absolute maximum ratings), Appendix D.5.1 (RP2350-E9), Appendix C.2.1 (A3 fixes).
+- Raspberry Pi, [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf), build of 2026-11-19: Table 3 (GPIO functions), Tables 1673 and 1674 (pin types and list), Table 1680 (absolute maximum ratings), Table 1683 (IO electrical characteristics), Appendix D.5.1 (RP2350-E9), Appendix C.2.1 (A3 fixes).
+- Level shifters: Adafruit's [4-Channel-Level-Shifter-PCB schematic](https://github.com/adafruit/4-Channel-Level-Shifter-PCB) (product 757), SparkFun's [BOB-12009 schematic](https://cdn.sparkfun.com/datasheets/BreakoutBoards/Logic_Level_Bidirectional.pdf), Pololu's [2595 page](https://www.pololu.com/product/2595), and onsemi's [BSS138 datasheet](https://www.onsemi.com/pdf/datasheet/bss138-d.pdf) (IDSS).
+- Diodes: onsemi's [1N914/1N4148 datasheet](https://www.onsemi.com/pdf/datasheet/1n914-d.pdf) (Figures 2, 4 and 6), onsemi's [1N5817 to 1N5819 datasheet](https://www.onsemi.com/pdf/datasheet/1n5817-d.pdf) (Figures 7 and 9), and Nexperia's [BAT85 datasheet](https://assets.nexperia.com/documents/data-sheet/BAT85.pdf) (Table 7).
+- Omron, [G5V-1 datasheet](https://omronfs.omron.com/en_US/ecb/products/pdf/en-g5v_1.pdf): coil ratings.
+- Retailers, read on 2026-12-21: Pimoroni's [Adafruit level converter](https://shop.pimoroni.com/products/adafruit-4-channel-i2c-safe-bi-directional-logic-level-converter) and [diode set](https://shop.pimoroni.com/products/diode-set-120-pcs); The Pi Hut's [DFRobot diode pack](https://thepihut.com/products/diode-pack-100-pcs) and [logic level converters](https://thepihut.com/collections/logic-level-converters).
 - Raspberry Pi, [Pico 2 W datasheet](https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf): the 3V3 load guidance and the ADC-pin note.
 - Pimoroni, [Presto schematic](https://cdn-shop.adafruit.com/product-files/6469/P6469+pico_presto_schematic.pdf), sheet 1.
 - Pimoroni, [Pico Plus 2 W](https://shop.pimoroni.com/products/pimoroni-pico-plus-2-w) and its [schematic](https://cdn-shop.adafruit.com/product-files/6243/Pimoroni_Pico_Plus_2_W_Schematic.pdf), sheets 1 to 3.
