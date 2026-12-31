@@ -160,11 +160,11 @@ def chromaticity_from_reading(reading: "As7343Reading", matrix: dict) -> "tuple[
     X, Y or Z under 0, but weights under 0 can put a strongly coloured one there, such as a violet lamp's Y, so those
     count as 0. Then x and y are never negative, which `cct_and_duv()` and `xy_to_rgb()` need."""
     tristimulus = tristimulus_from_reading(reading, matrix)
-    if tristimulus is None:
+    # Weights near a float's limit overflow to infinity or to no number at all, and nothing past here takes either.
+    if tristimulus is None or not all(math.isfinite(value) for value in tristimulus):
         return None
     x_level, y_level, z_level = (max(0.0, value) for value in tristimulus)
     total = x_level + y_level + z_level
-    # Weights near a float's limit overflow to infinity, and nothing past here takes that.
     if total <= 0 or not math.isfinite(total):
         return None
     return x_level / total, y_level / total

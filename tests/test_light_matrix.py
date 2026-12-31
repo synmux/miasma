@@ -146,9 +146,10 @@ def test_a_weight_too_large_for_a_float_is_an_error():
     folder = empty_scratch_folder("light_matrix_infinite")
     text = json.dumps(fitted_matrix())
     assert "2.0" in text
-    write_text(folder + "/as7343_xyz_fitted.json", text.replace("2.0", "1e999"))
-    message = str(expect_error(LightMatrixError, lambda: load_matrix(folder + "/as7343_xyz_fitted.json")))
-    assert "tristimulus.X.FXL" in message, message
+    for weight in ("1e999", "1" + "0" * 400):
+        write_text(folder + "/as7343_xyz_fitted.json", text.replace("2.0", weight))
+        message = str(expect_error(LightMatrixError, lambda: load_matrix(folder + "/as7343_xyz_fitted.json")))
+        assert "tristimulus.X.FXL" in message, message
 
 
 def test_a_file_that_is_not_a_json_object_is_an_error():
@@ -403,6 +404,10 @@ def test_weights_that_overflow_give_no_colour_and_never_raise():
     matrix["tristimulus"] = {"X": {"FXL": 1e308, "F6": 1e308}, "Y": {"FY": 1.0}, "Z": {"FZ": -1e308, "F3": -1e308}}
     counts = {band_name: 100.0 for band_name in ("FXL", "F6", "FY", "FZ", "F3")}
     reading = As7343Reading({}, counts, None, False, 256.0, 50.04)
+    assert chromaticity_from_reading(reading, matrix) is None
+    assert light_colour(reading, matrix) is None
+    # Infinity less infinity is not a number, and `max()` would turn that into a plain 0.
+    matrix["tristimulus"] = {"X": {"FXL": 1.0}, "Y": {"FXL": 1e308, "F6": -1e308}, "Z": {"FZ": 1.0}}
     assert chromaticity_from_reading(reading, matrix) is None
     assert light_colour(reading, matrix) is None
 
