@@ -5,6 +5,19 @@
 
 Note: this file is maintained by **humans only**. AI models should never write to it. They are welcome to read it, if they want an idea of what's coming next.
 
+## AGC for the light sensor
+
+The AS7343 always reads at 256× gain, which suits neither end. When my lamp was across the room, its brightest band counted 12 out of a possible 18,000, so the Light page would call that too dark. In bright daylight it can clip, and a clipped reading has no colour at all. Miasma should choose the gain itself.
+
+- After each reading, pick the gain for the next one. Aim to keep the brightest band, infrared included, between about a quarter and three quarters of full scale. That gap stops it hopping between two gains.
+- If a reading clips, drop several steps at once, because a clipped count doesn't say how far over it was.
+- Take one reading per turn, as now. Don't retry straight away, and leave the integration time alone, because longer reads would eat into the loop's time budget.
+- Replace the Light page's fixed dark limit (35 mW/m²) with a check that the bands counted enough to trust. Keep the verdict's 10 lux floor, because that has a source. Between the two, show the colour but don't judge it.
+- Before choosing that check, measure in a dark room what the bands count at 2048×, with the screen and back LEDs off and then on. Gain amplifies the Presto's own light too, so this decides how dim is too dim.
+- ESPHome's matrix has a correction for every gain and our fitted one has none. Check that the colour holds steady with each when the gain changes.
+
+It's done when a lamp across the room gets a colour temperature in the evening, daylight never stays clipped for more than a few seconds, and the temperature doesn't jump when the gain changes.
+
 ## VOC data
 
 Currently we use bands for VOCs. There might be an alternative.
