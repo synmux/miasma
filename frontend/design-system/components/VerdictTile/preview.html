@@ -1,4 +1,4 @@
-<!-- @dsCard group="Verdicts" height=326 -->
+<!-- @dsCard group="Verdicts" height=428 -->
 <!doctype html>
 <html lang="en">
   <head>
@@ -9,7 +9,7 @@
     <div class="mi-stage">
       <canvas
         id="preview"
-        aria-label="Verdict tiles: CO2 stale with advice to open a window, PM2.5 foul and pressed with advice to air the room, gas fair, and light with no verdict because the room is too dark"
+        aria-label="Verdict tiles: CO2 stale with advice to open a window, PM2.5 foul and pressed with advice to air the room, gas fair, and light with no verdict because the room is too dark. Below them, two short tiles: humidity stale and pressure fair"
       ></canvas>
     </div>
     <script>
@@ -56,8 +56,33 @@
               tile,
             );
           });
+          var shortTiles = [
+            {
+              quantity: "humidity",
+              label: "Humidity",
+              reading: "28 %RH",
+              level: "stale",
+            },
+            {
+              quantity: "pressure",
+              label: "Pressure",
+              reading: "1003 hPa",
+              level: "fair",
+            },
+          ];
+          shortTiles.forEach(function (tile, index) {
+            Miasma.shortVerdictTile(
+              display,
+              pens,
+              24 + index * 222,
+              318,
+              210,
+              90,
+              tile,
+            );
+          });
         },
-        { width: 480, height: 318 },
+        { width: 480, height: 420 },
       );
     </script>
   </body>

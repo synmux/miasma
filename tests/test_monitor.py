@@ -12,6 +12,7 @@ from miasma.sensors import scd41
 from miasma.verdicts import CO2_LIMITS_PPM, DEFAULT_BANDS, PARTICLES_LIMITS_UG_PER_M3
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 14, 0, 5)
+HUMIDITY_PERCENT = ((40, 60), (30, 65), (25, 75), (20, 85.5))
 
 
 class FakeWallClock:
@@ -351,6 +352,53 @@ def test_changed_gas_limits_make_the_gas_improve_at_once_and_leave_the_others_al
     assert memory.settle("co2", "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "stale", "CO2 keeps its level"
 
 
+def test_new_humidity_limits_apply_at_once_and_say_so_as_ranges():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(humidity_percent=HUMIDITY_PERCENT))
+    assert monitor.bands.humidity_percent == (
+        ("fresh", (40, 60)),
+        ("fair", (30, 65)),
+        ("stale", (25, 75)),
+        ("poor", (20, 85.5)),
+    )
+    assert messages.lines == ["config: humidity limits 40-60, 30-65, 25-75, 20-85.5 %RH, as the config file asks"]
+    monitor.apply_verdict_limits(VerdictLimits(humidity_percent=HUMIDITY_PERCENT))
+    assert len(messages.lines) == 1, "the same limits again say nothing"
+    monitor.apply_verdict_limits(VerdictLimits())
+    assert monitor.bands == DEFAULT_BANDS
+    assert messages.lines[-1] == "config: humidity limits removed; humidity has no level again"
+
+
+def test_new_pressure_limits_apply_at_once_and_say_so_in_hpa():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(pressure_hpa=(1020, 1000, 980, 960)))
+    assert monitor.bands.pressure_hpa == (("fresh", 1020), ("fair", 1000), ("stale", 980), ("poor", 960))
+    monitor.apply_verdict_limits(None)
+    assert monitor.bands == DEFAULT_BANDS
+    assert messages.lines == [
+        "config: pressure limits 1020, 1000, 980, 960 hPa, as the config file asks",
+        "config: pressure limits removed; pressure has no level again",
+    ]
+
+
+def test_changed_humidity_and_pressure_limits_drop_only_their_own_levels():
+    both = ("humidity dry", "humidity damp")
+    for limits, dropped in (
+        (VerdictLimits(humidity_percent=HUMIDITY_PERCENT), both),
+        (VerdictLimits(pressure_hpa=(1020, 1000, 980, 960)), ("pressure",)),
+    ):
+        monitor = verdict_monitor(Messages())
+        memory = monitor.verdict_memory
+        for key in ("co2", "humidity dry", "humidity damp", "pressure"):
+            memory.settle(key, "stale", 1100, CO2_LIMITS_PPM, lambda upper: 50)
+        monitor.apply_verdict_limits(limits)
+        for key in ("co2", "humidity dry", "humidity damp", "pressure"):
+            wanted = "fair" if key in dropped else "stale"
+            assert memory.settle(key, "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == wanted, key
+
+
 def test_every_limit_that_changes_at_once_says_so_in_tile_order():
     messages = Messages()
     monitor = verdict_monitor(messages)
@@ -360,6 +408,8 @@ def test_every_limit_that_changes_at_once_says_so_in_tile_order():
             pm2_5_ug_per_m3=(10, 20, 40, 60),
             gas_kohm=(50, 30, 15, 8),
             light_kelvin=(2700, 3500, 4500, 5500),
+            humidity_percent=HUMIDITY_PERCENT,
+            pressure_hpa=(1020, 1000, 980, 960),
         )
     )
     assert [line.split(" limits")[0] for line in messages.lines] == [
@@ -367,6 +417,8 @@ def test_every_limit_that_changes_at_once_says_so_in_tile_order():
         "config: PM2.5",
         "config: gas",
         "config: light",
+        "config: humidity",
+        "config: pressure",
     ]
 
 

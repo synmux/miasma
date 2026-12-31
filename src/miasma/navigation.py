@@ -87,9 +87,15 @@ PICKS_QUANTITY = "quantity"
 PICKS_RANGE = "range"
 
 
-def target_at(page: int, x: int, y: int, notice_shown: bool = False) -> "tuple[str, object] | None":
+def target_at(
+    page: int,
+    x: int,
+    y: int,
+    notice_shown: bool = False,
+    verdict_quantities: "tuple[str, ...]" = VERDICT_QUANTITIES,
+) -> "tuple[str, object] | None":
     """What a tap at (x, y) lands on, on `page`, or None for blank space. With `notice_shown`, a notice stands in Home's
-    light tile, and a tap on it lands on nothing."""
+    light tile, and a tap on it lands on nothing. `verdict_quantities` are the tiles on the Verdicts page, in order."""
     if page == HOME:
         if contains(CARD, x, y):
             return OPENS_PAGE, VERDICTS
@@ -99,8 +105,8 @@ def target_at(page: int, x: int, y: int, notice_shown: bool = False) -> "tuple[s
         if not notice_shown and contains(home_light_tile_rect(), x, y):
             return OPENS_PAGE, LIGHT
     elif page == VERDICTS:
-        for index, quantity in enumerate(VERDICT_QUANTITIES):
-            if contains(verdict_tile_rect(index), x, y):
+        for index, quantity in enumerate(verdict_quantities):
+            if contains(verdict_tile_rect(index, len(verdict_quantities)), x, y):
                 return (OPENS_PAGE, LIGHT) if quantity == "light" else (OPENS_HISTORY, quantity)
     elif page == HISTORY:
         for index, quantity in enumerate(HISTORY_QUANTITIES):
@@ -136,8 +142,15 @@ class Navigator:
         self._last_header_tap_ms = started_ms
         self._engineering_opened_ms = started_ms
 
-    def handle(self, event: "TouchEvent", now_ms, notice_shown: bool = False) -> bool:
-        """Act on one gesture. Returns True when the screen changed and must be drawn again in full."""
+    def handle(
+        self,
+        event: "TouchEvent",
+        now_ms,
+        notice_shown: bool = False,
+        verdict_quantities: "tuple[str, ...]" = VERDICT_QUANTITIES,
+    ) -> bool:
+        """Act on one gesture. Returns True when the screen changed and must be drawn again in full. `notice_shown` and
+        `verdict_quantities` say what stands on the page, as `target_at()` takes them."""
         self._last_touch_ms = now_ms
         kind = event.kind
         if self.engineering:
@@ -152,7 +165,7 @@ class Navigator:
         if kind == SWIPE_RIGHT and not _in_header(event.y):
             return self._go_to(self.page - 1)
         if kind == TAP:
-            return self._tap(event.x, event.y, notice_shown)
+            return self._tap(event.x, event.y, notice_shown, verdict_quantities)
         return False
 
     def tick(self, now_ms) -> bool:
@@ -218,8 +231,8 @@ class Navigator:
         self.page = page
         return True
 
-    def _tap(self, x: int, y: int, notice_shown: bool) -> bool:
-        target = target_at(self.page, x, y, notice_shown)
+    def _tap(self, x: int, y: int, notice_shown: bool, verdict_quantities: "tuple[str, ...]") -> bool:
+        target = target_at(self.page, x, y, notice_shown, verdict_quantities)
         if target is None:
             if x < SIDE_THIRD_WIDTH:
                 return self._go_to(self.page - 1)

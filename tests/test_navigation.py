@@ -6,6 +6,7 @@ from miasma.layout import (
     HEADER_HEIGHT,
     HISTORY_RANGE_CONTROL,
     SCREEN,
+    VERDICT_QUANTITIES,
     WIFI_TEST_BUTTON,
     history_chip_rect,
     home_light_tile_rect,
@@ -26,10 +27,13 @@ from miasma.navigation import (
     LOG_TAB,
     MQTT_TAB,
     NETWORK_TAB,
+    OPENS_HISTORY,
+    OPENS_PAGE,
     SENSORS_TAB,
     VERDICTS,
     WIFI_TAB,
     Navigator,
+    target_at,
 )
 from miasma.touch_gestures import LIFT, PRESS, SLIDE, SWIPE_LEFT, SWIPE_RIGHT, TAP, TouchEvent
 
@@ -144,6 +148,14 @@ def test_the_verdict_tiles_open_their_history_or_the_light_page():
     driver.navigator.page = VERDICTS
     driver.tap(centre(verdict_tile_rect(3)))
     assert driver.page() == LIGHT
+
+
+def test_a_tap_lands_on_the_verdict_tiles_that_are_shown():
+    third_row = centre(verdict_tile_rect(5, 6))
+    assert target_at(VERDICTS, *third_row) == (OPENS_PAGE, LIGHT), "four tiles, the last of them the light"
+    shown = VERDICT_QUANTITIES + ("humidity", "pressure")
+    assert target_at(VERDICTS, *third_row, verdict_quantities=shown) == (OPENS_HISTORY, "pressure")
+    assert target_at(VERDICTS, *centre(verdict_tile_rect(3, 6)), verdict_quantities=shown) == (OPENS_PAGE, LIGHT)
 
 
 def test_a_chip_picks_the_history_quantity_and_the_control_its_range():

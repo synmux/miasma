@@ -627,6 +627,36 @@
     );
   }
 
+  /** A verdict tile at a metric tile's height, for a page of six, with no room for the advice. */
+  function shortVerdictTile(display, pen, x, y, width, height, props) {
+    display.setPen(props.pressed ? pen.surface_pressed : pen.surface_tile);
+    roundedRectangle(display, x, y, width, height, 8);
+    var centreY = y + 8 + 13;
+    display.setPen(pen["series_" + props.quantity]);
+    drawIcon(display, props.quantity, x + 12, y + 8, 2);
+    display.setPen(pen.ink_muted);
+    textCentredOn(display, props.label, x + 12 + 26 + 8, centreY, 2);
+    var word = props.level ? verdictFor(props.level).word : "--";
+    display.setPen(props.level ? pen.ink : pen.ink_muted);
+    textCentredOn(
+      display,
+      word,
+      x + width - 12 - display.measureText(word, 2),
+      centreY,
+      2,
+    );
+    display.setPen(pen.ink);
+    display.text(props.reading, x + 12, y + 36, 4096, 3);
+    verdictScale(
+      display,
+      pen,
+      x + 12,
+      y + height - 8 - 24,
+      width - 24,
+      props.level,
+    );
+  }
+
   // -------------------------------------------------------------------------------------------------------------------
   // Light, worked out as src/miasma/light.py works it out. The constants come from that module.
 
@@ -1919,6 +1949,7 @@
     verdictScale: verdictScale,
     verdictCard: verdictCard,
     verdictTile: verdictTile,
+    shortVerdictTile: shortVerdictTile,
     metricTile: metricTile,
     lightTile: lightTile,
     spectrumChart: spectrumChart,

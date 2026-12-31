@@ -14,12 +14,17 @@ from miasma.conditions import LIGHT_AVERAGE_MS, Conditions
 from miasma.engineering_views import EngineeringSources
 from miasma.history import QUARTER_S, History, HistoryStore
 from miasma.layout import (
+    ALL_VERDICT_QUANTITIES,
     CARD,
     HEADER_HEIGHT,
+    MARGIN,
+    SCREEN,
+    VERDICT_QUANTITIES,
     WIFI_TEST_BUTTON,
     WIFI_TEST_STATE,
     home_light_tile_rect,
     home_tile_rect,
+    verdict_tile_rect,
 )
 from miasma.live_readout import IDLE_HOOK_INTERVAL_MS, LiveReadout, ReadoutRow
 from miasma.local_time import epoch_from_civil
@@ -222,6 +227,69 @@ def test_the_verdicts_page_judges_the_gas_only_with_the_bands_the_config_file_ga
     draw_every_page(screen)
     screen.monitor.apply_verdict_limits(VerdictLimits())
     assert level_on_the_verdicts_page(screen, "gas") is None
+
+
+WEATHER_LIMITS = VerdictLimits(
+    humidity_percent=((40, 60), (30, 65), (25, 75), (20, 85)), pressure_hpa=(1020, 1000, 980, 960)
+)
+
+
+def verdict_tiles(screen: Screen) -> list:
+    regions = page_regions(VERDICTS, screen.ui.navigator, screen.monitor)
+    return [region for region in regions if region.kind == VERDICT_TILE]
+
+
+def test_humidity_and_pressure_tiles_join_the_verdicts_page_with_their_limits():
+    screen = Screen()
+    feed_everything(screen.monitor.conditions)
+    assert [tile.view.quantity for tile in verdict_tiles(screen)] == list(VERDICT_QUANTITIES)
+    screen.monitor.apply_verdict_limits(WEATHER_LIMITS)
+    tiles = verdict_tiles(screen)
+    assert [tile.view.quantity for tile in tiles] == list(ALL_VERDICT_QUANTITIES)
+    assert level_on_the_verdicts_page(screen, "humidity") == "fresh"
+    assert level_on_the_verdicts_page(screen, "pressure") == "fair"
+    draw_every_page(screen)
+    screen.monitor.apply_verdict_limits(VerdictLimits())
+    assert [tile.view.quantity for tile in verdict_tiles(screen)] == list(VERDICT_QUANTITIES)
+
+
+def test_six_verdict_tiles_fit_the_page_without_touching():
+    screen = Screen()
+    screen.monitor.apply_verdict_limits(WEATHER_LIMITS)
+    rects = [tile.rect for tile in verdict_tiles(screen)]
+    for index, (x, y, width, height) in enumerate(rects):
+        assert x >= MARGIN and x + width <= SCREEN - MARGIN and y + height <= SCREEN - MARGIN, rects[index]
+        for other_x, other_y, other_width, _other_height in rects[index + 1 :]:
+            apart = other_x >= x + width or x >= other_x + other_width or other_y >= y + height
+            assert apart, (rects[index], other_x, other_y)
+
+
+def test_each_of_six_verdict_tiles_opens_its_own_page():
+    screen = Screen()
+    feed_everything(screen.monitor.conditions)
+    screen.monitor.apply_verdict_limits(WEATHER_LIMITS)
+    for index, quantity in enumerate(ALL_VERDICT_QUANTITIES):
+        screen.ui.navigator.page = VERDICTS
+        screen.ui.start()
+        screen.tap(*centre(verdict_tile_rect(index, len(ALL_VERDICT_QUANTITIES))))
+        if quantity == "light":
+            assert screen.page() == LIGHT
+        else:
+            assert (screen.page(), screen.ui.navigator.history_quantity) == (HISTORY, quantity)
+
+
+def test_limits_that_arrive_while_the_verdicts_page_shows_draw_it_again_in_full():
+    screen = Screen()
+    feed_everything(screen.monitor.conditions)
+    screen.tap(*centre(CARD))
+    updates = screen.presto.updates
+    assert "Humidity" not in screen.presto.display.texts[-40:]
+    screen.monitor.apply_verdict_limits(WEATHER_LIMITS)
+    screen.presto.display.texts.clear()
+    screen.wait(REFRESH_INTERVAL_MS + IDLE_HOOK_INTERVAL_MS)
+    assert screen.presto.updates == updates + 1
+    for text in ("Humidity", "47 %RH", "Pressure", "1014 hPa"):
+        assert text in screen.presto.display.texts, (text, screen.presto.display.texts)
 
 
 def test_settling_particles_dark_and_saturated_light_and_a_notice_all_draw():

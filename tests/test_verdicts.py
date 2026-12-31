@@ -8,7 +8,7 @@ from miasma.history import MINUTE_S, History
 from miasma.light import cct_colour
 from miasma.local_time import epoch_from_civil
 from miasma.remote_config import BOUNDARY_LEVELS, VerdictLimits, parse_config
-from miasma.sensors import as7343, bme690, pmsa003i, scd41
+from miasma.sensors import as7343, bme690, icp10125, pmsa003i, scd41
 from miasma.verdicts import (
     ADVICE,
     CO2_LIMITS_PPM,
@@ -18,11 +18,15 @@ from miasma.verdicts import (
     GAS_AVERAGE_MINUTES,
     GAS_MARGIN_FRACTION,
     GAS_SETTLE_MS,
+    HUMIDITY_AVERAGE_MINUTES,
+    HUMIDITY_MARGIN_PERCENT,
     LEVELS,
     LIGHT_FLOOR_MW_PER_M2,
     LIGHT_LEVEL_CAP,
     PARTICLES_CONFIRM_MINUTES,
     PARTICLES_LIMITS_UG_PER_M3,
+    PRESSURE_AVERAGE_MINUTES,
+    PRESSURE_MARGIN_HPA,
     Bands,
     ReadingVerdict,
     VerdictMemory,
@@ -95,6 +99,15 @@ class Room:
         if settled and first_age_ms is not None and first_age_ms < GAS_SETTLE_MS:
             fake_clock.advance(GAS_SETTLE_MS)
             self.conditions.note_bme690(reading)
+
+    def humidity(self, percent: float, minutes: int = HUMIDITY_AVERAGE_MINUTES):
+        """A humidity of `percent` for the last `minutes`, which by default fill the whole averaging window."""
+        self.series("humidity", [percent] * minutes)
+        self.conditions.note_bme690(bme690.Bme690Reading(21.0, 101_300.0, percent, 52_340.0, True, True))
+
+    def pressure(self, hpa: float, minutes: int = PRESSURE_AVERAGE_MINUTES):
+        self.series("pressure", [hpa] * minutes)
+        self.conditions.note_icp10125(icp10125.Icp10125Reading(hpa * 100, 19.5))
 
     def verdicts(self, clock_set: bool = True, bands: Bands = DEFAULT_BANDS) -> dict:
         verdicts = reading_verdicts(self.conditions, self.history, self.now_s, clock_set, self.memory, bands)
@@ -562,13 +575,26 @@ def test_a_boundary_too_large_for_a_float_judges_without_raising():
     assert particles_room.verdicts(bands=bands)["particles"].level in LEVELS
 
 
-def test_the_example_config_file_shows_the_default_limits_and_so_changes_nothing():
+def example_config_text() -> str:
     # The tests run from the repository root, as `just test` does.
     with open("remote/config.example.json") as example_file:
-        config = parse_config(example_file.read())
-    assert config.verdict_limits.co2_ppm is not None and config.verdict_limits.pm2_5_ug_per_m3 is not None
-    assert config.verdict_limits.gas_kohm is None and config.verdict_limits.light_kelvin is None
-    assert bands_from_config(config.verdict_limits) == DEFAULT_BANDS
+        return example_file.read()
+
+
+def test_the_example_config_file_keeps_the_sourced_limits_and_gives_the_other_readings_some():
+    limits = parse_config(example_config_text()).verdict_limits
+    bands = bands_from_config(limits)
+    assert limits.co2_ppm is not None and limits.pm2_5_ug_per_m3 is not None
+    assert (bands.co2, bands.particles) == (CO2_LIMITS_PPM, PARTICLES_LIMITS_UG_PER_M3)
+    for boundaries in (limits.gas_kohm, limits.light_kelvin, limits.humidity_percent, limits.pressure_hpa):
+        assert boundaries is not None
+
+
+def test_the_example_config_file_lists_each_readings_levels_from_best_to_worst():
+    # MicroPython's dictionaries keep no order, so this reads the text.
+    stanza = example_config_text().split('"verdicts": {', 1)[1]
+    listed = [word for word in stanza.split('"') if word in LEVELS]
+    assert listed == list(BOUNDARY_LEVELS) * 6, listed
 
 
 GAS_KOHM = (50, 30, 15, 8)
@@ -781,3 +807,215 @@ def test_gas_boundaries_too_large_for_a_float_judge_without_raising():
     room = Room()
     room.gas(20, minutes=GAS_AVERAGE_MINUTES)
     assert gas_verdict(room, bands).level in LEVELS
+
+
+HUMIDITY_PERCENT = ((40, 60), (30, 65), (25, 75), (20, 85))
+PRESSURE_HPA = (1020, 1000, 980, 960)
+
+
+def humidity_bands(ranges: tuple = HUMIDITY_PERCENT) -> Bands:
+    return bands_from_config(VerdictLimits(humidity_percent=ranges))
+
+
+def pressure_bands(boundaries: tuple = PRESSURE_HPA) -> Bands:
+    return bands_from_config(VerdictLimits(pressure_hpa=boundaries))
+
+
+def humidity_verdict(room: Room, bands: "Bands | None" = None) -> ReadingVerdict:
+    return room.verdicts(bands=bands or humidity_bands())["humidity"]
+
+
+def pressure_verdict(room: Room, bands: "Bands | None" = None) -> ReadingVerdict:
+    return room.verdicts(bands=bands or pressure_bands())["pressure"]
+
+
+def test_the_humidity_and_pressure_boundaries_pair_each_with_its_level_and_leave_the_others():
+    bands = humidity_bands()
+    assert bands.humidity_percent == (("fresh", (40, 60)), ("fair", (30, 65)), ("stale", (25, 75)), ("poor", (20, 85)))
+    assert bands.pressure_hpa is None and bands.co2 == CO2_LIMITS_PPM
+    bands = pressure_bands()
+    assert bands.pressure_hpa == (("fresh", 1020), ("fair", 1000), ("stale", 980), ("poor", 960))
+    assert bands.humidity_percent is None
+    assert DEFAULT_BANDS.humidity_percent is None and DEFAULT_BANDS.pressure_hpa is None
+    assert humidity_bands() != DEFAULT_BANDS and pressure_bands() != DEFAULT_BANDS
+
+
+def test_boundaries_for_the_humidity_or_the_pressure_bring_both_after_the_others():
+    room = Room()
+    room.humidity(47)
+    room.pressure(1013)
+    assert set(room.verdicts()) == {"co2", "particles", "gas", "light"}
+    for bands, judged, unjudged in (
+        (humidity_bands(), "humidity", "pressure"),
+        (pressure_bands(), "pressure", "humidity"),
+    ):
+        verdicts = reading_verdicts(room.conditions, room.history, room.now_s, True, room.memory, bands)
+        quantities = [verdict.quantity for verdict in verdicts]
+        assert quantities == ["co2", "particles", "gas", "light", "humidity", "pressure"]
+        by_quantity = {verdict.quantity: verdict for verdict in verdicts}
+        assert by_quantity[judged].level is not None and by_quantity[unjudged].level is None
+        assert (by_quantity["humidity"].reading, by_quantity["pressure"].reading) == ("47 %RH", "1013 hPa")
+
+
+def test_humidity_is_judged_against_both_ends_of_each_range():
+    for percent, level in (
+        (50, "fresh"),
+        (40, "fresh"),
+        (60, "fresh"),
+        (39, "fair"),
+        (61, "fair"),
+        (30, "fair"),
+        (65, "fair"),
+        (29, "stale"),
+        (66, "stale"),
+        (24, "poor"),
+        (76, "poor"),
+        (19, "foul"),
+        (86, "foul"),
+    ):
+        room = Room()
+        room.humidity(percent)
+        assert humidity_verdict(room).level == level, (percent, level)
+
+
+def test_dry_air_and_damp_air_bring_different_advice():
+    for percent, advice in (
+        (29, "Turn the heating down"),
+        (24, "Use a humidifier"),
+        (19, "Use a humidifier now"),
+        (66, "Open a window"),
+        (76, "Open windows wide"),
+        (86, "Air the whole room now"),
+        (35, None),
+        (62, None),
+        (50, None),
+    ):
+        room = Room()
+        room.humidity(percent)
+        assert humidity_verdict(room).advice == advice, percent
+
+
+def test_humidity_improves_only_once_it_is_a_margin_inside_the_better_range():
+    for worse, on_the_edge, inside in (
+        (66, 65 - HUMIDITY_MARGIN_PERCENT + 1, 65 - HUMIDITY_MARGIN_PERCENT),
+        (29, 30 + HUMIDITY_MARGIN_PERCENT - 1, 30 + HUMIDITY_MARGIN_PERCENT),
+    ):
+        room = Room()
+        for percent, level in ((worse, "stale"), (on_the_edge, "stale"), (inside, "fair")):
+            room.humidity(percent)
+            assert humidity_verdict(room).level == level, percent
+            room.later(HUMIDITY_AVERAGE_MINUTES)
+
+
+def test_air_that_goes_from_damp_to_dry_takes_the_dry_level_at_once():
+    room = Room()
+    room.humidity(90)
+    assert humidity_verdict(room).level == "foul"
+    room.later(HUMIDITY_AVERAGE_MINUTES)
+    room.humidity(35)
+    assert humidity_verdict(room).level == "fair"
+    room.later(HUMIDITY_AVERAGE_MINUTES)
+    room.humidity(28)
+    verdict = humidity_verdict(room)
+    assert (verdict.level, verdict.advice) == ("stale", "Turn the heating down")
+
+
+def test_ranges_left_open_on_the_dry_side_judge_damp_alone():
+    bands = humidity_bands(((0, 60), (0, 65), (0, 75), (0, 85)))
+    for percent, level in ((3, "fresh"), (60, "fresh"), (66, "stale")):
+        room = Room()
+        room.humidity(percent)
+        assert humidity_verdict(room, bands).level == level, percent
+
+
+def test_humidity_and_pressure_are_judged_on_their_five_minute_means():
+    room = Room()
+    room.humidity(50)
+    room.series("humidity", [70, 70, 70, 70, 50])
+    room.later(HUMIDITY_AVERAGE_MINUTES)
+    room.series("humidity", [70, 70, 70, 70, 50])
+    verdict = humidity_verdict(room)
+    assert (verdict.reading, verdict.level) == ("66 %RH", "stale")
+    assert verdict.reason == "Humidity 66 %RH over 5 min"
+    room.pressure(1010)
+    room.later(PRESSURE_AVERAGE_MINUTES)
+    room.series("pressure", [970, 970, 970, 970, 1010])
+    verdict = pressure_verdict(room)
+    assert (verdict.reading, verdict.level) == ("978 hPa", "poor")
+    assert verdict.reason == "Pressure 978 hPa over 5 min"
+
+
+def test_a_lower_pressure_is_a_worse_level_and_brings_no_advice():
+    for hpa, level in (
+        (1035, "fresh"),
+        (1020, "fresh"),
+        (1019, "fair"),
+        (1000, "fair"),
+        (999, "stale"),
+        (980, "stale"),
+        (979, "poor"),
+        (959, "foul"),
+    ):
+        room = Room()
+        room.pressure(hpa)
+        verdict = pressure_verdict(room)
+        assert (verdict.level, verdict.advice) == (level, None), hpa
+
+
+def test_the_pressure_judged_is_the_one_on_the_tile():
+    room = Room()
+    room.pressure(999.6)
+    verdict = pressure_verdict(room)
+    assert (verdict.reading, verdict.level) == ("1000 hPa", "fair")
+
+
+def test_pressure_improves_only_once_it_is_a_margin_past_the_better_boundary():
+    room = Room()
+    for hpa, level in ((999, "stale"), (1000 + PRESSURE_MARGIN_HPA - 1, "stale"), (1000 + PRESSURE_MARGIN_HPA, "fair")):
+        room.pressure(hpa)
+        assert pressure_verdict(room).level == level, hpa
+        room.later(PRESSURE_AVERAGE_MINUTES)
+
+
+def test_humidity_and_pressure_with_no_minute_mean_show_the_reading_and_no_level():
+    room = Room()
+    room.conditions.note_bme690(bme690.Bme690Reading(21.0, 101_300.0, 90.0, 52_340.0, True, True))
+    humidity = humidity_verdict(room)
+    assert (humidity.reading, humidity.level, humidity.advice) == ("90 %RH", None, None)
+    pressure = pressure_verdict(room)
+    assert (pressure.reading, pressure.level) == ("1013 hPa", None)
+
+
+def test_a_humidity_or_pressure_that_goes_leaves_no_level_to_hold_the_next_one():
+    bands = bands_from_config(VerdictLimits(humidity_percent=HUMIDITY_PERCENT, pressure_hpa=PRESSURE_HPA))
+    damp = tuple((level, ends[1]) for level, ends in humidity_bands().humidity_percent or ())
+    dry = tuple((level, -ends[0]) for level, ends in humidity_bands().humidity_percent or ())
+    low = tuple((level, -lowest) for level, lowest in pressure_bands().pressure_hpa or ())
+    room = Room()
+    held = (("humidity damp", 64, damp), ("humidity dry", -31, dry), ("pressure", -1000, low))
+    for key, value, limits in held:
+        room.memory.settle(key, "stale", value, limits, lambda limit: 2)
+        assert room.memory.settle(key, "fair", value, limits, lambda limit: 2) == "stale", key
+    verdicts = room.verdicts(bands=bands)
+    assert (verdicts["humidity"].reading, verdicts["pressure"].reading) == ("--", "--")
+    for key, value, limits in held:
+        assert room.memory.settle(key, "fair", value, limits, lambda limit: 2) == "fair", key
+
+
+def test_humidity_can_decide_the_card_and_pressure_never_does():
+    room = Room()
+    room.humidity(70)
+    room.pressure(950)
+    room.co2(450, minutes=1)
+    bands = bands_from_config(VerdictLimits(humidity_percent=HUMIDITY_PERCENT, pressure_hpa=PRESSURE_HPA))
+    verdicts = reading_verdicts(room.conditions, room.history, room.now_s, True, room.memory, bands)
+    assert room.verdicts(bands=bands)["pressure"].level == "foul"
+    card = card_view(verdicts)
+    assert (card.level, card.reason, card.advice) == ("stale", "Humidity 70 %RH over 5 min", "Open a window")
+
+
+def test_with_only_the_pressure_to_judge_the_card_waits():
+    room = Room()
+    room.pressure(950)
+    verdicts = reading_verdicts(room.conditions, room.history, room.now_s, True, room.memory, pressure_bands())
+    assert worst(verdicts) is None and card_view(verdicts).level is None

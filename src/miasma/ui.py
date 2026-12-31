@@ -33,6 +33,7 @@ from miasma.navigation import ENGINEERING_TAB_NAMES, PAGE_NAMES, SENSORS_TAB, Na
 from miasma.pages import draw_region, page_regions, region_for_target, structure
 from miasma.theme import MOCHA, Pens
 from miasma.touch_gestures import PRESS, TouchGestures
+from miasma.verdicts import ReadingVerdict
 from miasma.views import NoticeView
 
 TYPE_CHECKING = False
@@ -174,14 +175,20 @@ class Ui:
         """Whether a notice stands in Home's light tile, so that a tap there lands on nothing."""
         return any(region.rect == NOTICE and isinstance(region.view, NoticeView) for region in self.regions)
 
+    def _verdict_quantities(self) -> "tuple[str, ...]":
+        """The Verdicts page's tiles as they stand on the glass, which a config file can change under a finger."""
+        return tuple(region.view.quantity for region in self.regions if isinstance(region.view, ReadingVerdict))
+
     def _handle(self, event: "TouchEvent", now_ms) -> bool:
         """Act on one gesture. Returns True when it drew the page in full."""
         kind = event.kind
+        notice_shown = self._notice_shown()
+        verdict_quantities = self._verdict_quantities()
         if kind == PRESS and not self.navigator.engineering:
-            self._press(target_at(self.navigator.page, event.x, event.y, self._notice_shown()))
+            self._press(target_at(self.navigator.page, event.x, event.y, notice_shown, verdict_quantities))
         wifi_test = self.engineering.sources.wifi_test
         self.navigator.wifi_test_available = wifi_test is not None
-        changed = self.navigator.handle(event, now_ms, self._notice_shown())
+        changed = self.navigator.handle(event, now_ms, notice_shown, verdict_quantities)
         if wifi_test is not None and wifi_test.running != self.navigator.wifi_test_on:
             if self.navigator.wifi_test_on:
                 wifi_test.start(now_ms)

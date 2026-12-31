@@ -1,11 +1,13 @@
 """Whether the air is all right: each reading's own level, its advice, and the worst of them, which Home shows.
 
 Four readings feed the verdict, in the order of the Verdicts page's tiles: CO2 from the SCD-41, PM2.5 from the
-PMSA003I, the BME690's gas resistance and the light's blue share from the AS7343. Each takes one of five levels, fresh,
-fair, stale, poor or foul, and a reading at stale or worse brings a line of advice. A reading that cannot be judged has
-no level: a missing sensor, the PMSA003I while it settles, the gas resistance unless the config file gives it
-boundaries, light under 10 lux, and the blue share outside the evening and the night. The worst level decides, and
-when two readings share it the first in tile order names it.
+PMSA003I, the BME690's gas resistance and the light's blue share from the AS7343. The humidity and the pressure join
+them, after the light, once the config file gives either its boundaries. Each takes one of five levels, fresh, fair,
+stale, poor or foul, and a reading at stale or worse brings a line of advice, except the pressure, which nobody in the
+room can change. A reading that cannot be judged has no level: a missing sensor, the PMSA003I while it settles, the gas
+resistance, humidity and pressure unless the config file gives them boundaries, light under 10 lux, and the blue share
+outside the evening and the night. The worst level decides, and when two readings share it the first in tile order
+names it. The pressure's level stays on its own tile, because it judges the weather and not the room's air.
 
 The rules, each from docs/Verdicts.md, which gives the sources:
 
@@ -28,6 +30,14 @@ The rules, each from docs/Verdicts.md, which gives the sources:
   means, with no confirming window. A lower resistance is worse, so the boundaries are the lowest value of each level,
   and a level improves only once the value is GAS_MARGIN_FRACTION past the better level's boundary. These rules are
   Miasma's own choices, as docs/Verdicts.md says.
+- The humidity has a level only when the config file's `humidity_percent` gives its boundaries, the lowest and the
+  highest value of each level, because air can be too dry and too damp. The two sides are judged apart and the worse
+  one is the level, so each side has its own advice and its own memory. It is judged on the mean of the last
+  HUMIDITY_AVERAGE_MINUTES one-minute means, in whole %RH, and improves HUMIDITY_MARGIN_PERCENT inside the better range.
+- The pressure has a level only when the config file's `pressure_hpa` gives its boundaries, the lowest value of each
+  level, because low pressure brings the weather. It is judged on the mean of the last PRESSURE_AVERAGE_MINUTES
+  one-minute means, in whole hPa, and improves PRESSURE_MARGIN_HPA past the better level's boundary. The sensors read
+  the pressure where Miasma stands, about 1 hPa lower for every 8 m above the sea, and the boundaries must allow for it.
 - The blue share counts only in `miasma.twilight`'s window, in the evening and at night, at 10 lux or more, against
   `miasma.light`'s limits. On Home and the Verdicts page it counts as LIGHT_LEVEL_CAP at worst, because no source sets
   a harm threshold for a blue share. The Light page keeps all five levels.
@@ -38,7 +48,7 @@ The rules, each from docs/Verdicts.md, which gives the sources:
 
 from micropython import const
 
-from miasma.layout import VERDICT_QUANTITIES
+from miasma.layout import ALL_VERDICT_QUANTITIES
 from miasma.light import (
     BLUE_SHARE_LIMITS,
     blue_share,
@@ -50,7 +60,7 @@ from miasma.light import (
     visible_irradiance,
 )
 from miasma.twilight import blue_light_window, in_blue_light_window
-from miasma.views import DECIMALS, NoticeView, View, format_value
+from miasma.views import DECIMALS, UNITS, NoticeView, View, format_value
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -80,6 +90,14 @@ GAS_SETTLE_MS = const(30 * 60_000)
 GAS_AVERAGE_MINUTES = const(5)
 GAS_MARGIN_FRACTION = 0.1
 
+HUMIDITY_AVERAGE_MINUTES = const(5)
+# The change that Home's trend arrow already takes for the sensor's noise, `views.TREND_DEAD_BANDS`.
+HUMIDITY_MARGIN_PERCENT = const(2)
+
+PRESSURE_AVERAGE_MINUTES = const(5)
+# The ICP-10125's absolute accuracy, and about how far the BME690, which stands in for it, reads from it.
+PRESSURE_MARGIN_HPA = const(1)
+
 # 10 lux of daylight-like light, at about 7 mW/m2 over the visible bands per lux. Below it there is no light verdict.
 LIGHT_FLOOR_MW_PER_M2 = 70.0
 LIGHT_MARGIN = 0.01
@@ -97,10 +115,21 @@ ADVICE = {
     },
     "gas": {"stale": "Open a window", "poor": "Find the smell, air out", "foul": "Air the whole room now"},
     "light": {"stale": "Use a warmer lamp", "poor": "Switch to a warm lamp", "foul": "Dim or warm the lights"},
+    "humidity dry": {"stale": "Turn the heating down", "poor": "Use a humidifier", "foul": "Use a humidifier now"},
+    "humidity damp": {"stale": "Open a window", "poor": "Open windows wide", "foul": "Air the whole room now"},
 }
 # The light card's own lines at fresh and fair, where the other cards say nothing.
 LIGHT_CARD_ADVICE = {"fresh": "Warm light, little blue", "fair": "Some blue in the light"}
-LABELS = {"co2": "CO2", "particles": "PM2.5", "gas": "Gas", "light": "Light"}
+LABELS = {
+    "co2": "CO2",
+    "particles": "PM2.5",
+    "gas": "Gas",
+    "light": "Light",
+    "humidity": "Humidity",
+    "pressure": "Pressure",
+}
+# Readings whose level shows on their own tile and never decides a card.
+TILE_ONLY_QUANTITIES = ("pressure",)
 
 
 class Bands:
@@ -109,7 +138,9 @@ class Bands:
     config file gives it, and then the gas resistance has a level. Its tuple holds the lowest value of each level in
     kohm, the unit of `Conditions` and `History`, because a lower resistance means more VOCs. `light_kelvin` is None
     unless the config file gives it, and then the light is judged on its colour temperature instead of its blue share.
-    Its tuple holds the highest value of each level in kelvin."""
+    Its tuple holds the highest value of each level in kelvin. `humidity_percent` and `pressure_hpa` are None unless the
+    config file gives them, and a reading without its boundaries has no level. The humidity's tuple holds each level's
+    (lowest, highest) pair in %RH, and the pressure's the lowest value of each level in hPa."""
 
     def __init__(
         self,
@@ -117,14 +148,25 @@ class Bands:
         particles: "tuple[tuple[str, float], ...]" = PARTICLES_LIMITS_UG_PER_M3,
         gas_kohm: "tuple[tuple[str, float], ...] | None" = None,
         light_kelvin: "tuple[tuple[str, float], ...] | None" = None,
+        humidity_percent: "tuple[tuple[str, tuple[float, float]], ...] | None" = None,
+        pressure_hpa: "tuple[tuple[str, float], ...] | None" = None,
     ):
         self.co2 = co2
         self.particles = particles
         self.gas_kohm = gas_kohm
         self.light_kelvin = light_kelvin
+        self.humidity_percent = humidity_percent
+        self.pressure_hpa = pressure_hpa
 
     def _fields(self) -> tuple:
-        return (self.co2, self.particles, self.gas_kohm, self.light_kelvin)
+        return (
+            self.co2,
+            self.particles,
+            self.gas_kohm,
+            self.light_kelvin,
+            self.humidity_percent,
+            self.pressure_hpa,
+        )
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Bands) and self._fields() == other._fields()
@@ -137,9 +179,13 @@ class Bands:
 DEFAULT_BANDS = Bands()
 
 
-def _limits(boundaries: tuple) -> "tuple[tuple[str, float], ...]":
-    """The level-limit tuple for `boundaries`, four numbers in level order."""
+def _limits(boundaries: tuple) -> tuple:
+    """Each of `boundaries`, four numbers or four pairs in level order, after the name of its level."""
     return tuple(zip(LEVELS, boundaries))
+
+
+def _limits_or_none(boundaries: "tuple | None") -> "tuple | None":
+    return None if boundaries is None else _limits(boundaries)
 
 
 def bands_from_config(verdict_limits: "VerdictLimits | None") -> Bands:
@@ -154,9 +200,14 @@ def bands_from_config(verdict_limits: "VerdictLimits | None") -> Bands:
         if verdict_limits.pm2_5_ug_per_m3 is None
         else _limits(verdict_limits.pm2_5_ug_per_m3)
     )
-    gas_kohm = None if verdict_limits.gas_kohm is None else _limits(verdict_limits.gas_kohm)
-    light_kelvin = None if verdict_limits.light_kelvin is None else _limits(verdict_limits.light_kelvin)
-    return Bands(co2=co2, particles=particles, gas_kohm=gas_kohm, light_kelvin=light_kelvin)
+    return Bands(
+        co2=co2,
+        particles=particles,
+        gas_kohm=_limits_or_none(verdict_limits.gas_kohm),
+        light_kelvin=_limits_or_none(verdict_limits.light_kelvin),
+        humidity_percent=_limits_or_none(verdict_limits.humidity_percent),
+        pressure_hpa=_limits_or_none(verdict_limits.pressure_hpa),
+    )
 
 
 class ReadingVerdict(View):
@@ -274,6 +325,29 @@ def _mean_of(values: "list[float | None]") -> "float | None":
     return sum(present) / len(present) if present else None
 
 
+def _rounded_mean(history: "History", quantity: str, minutes: int, now_s: int) -> "float | None":
+    """The mean of the last `minutes` one-minute means, at the precision that the tile shows, or None without any. It is
+    rounded because the history keeps single-precision floats, and a mean of readings that equal a boundary would
+    otherwise fall just under it."""
+    mean = _mean_of(_minute_means(history, quantity, minutes, now_s))
+    return None if mean is None else round(mean, DECIMALS[quantity])
+
+
+def _level_by_lowest(
+    key: str,
+    value: float,
+    lowest_values: "tuple[tuple[str, float], ...]",
+    memory: VerdictMemory,
+    margin_for_limit: "Callable[[float], float]",
+) -> str:
+    """The settled level of a reading that is worse when lower, from the lowest value of each level. The helpers that
+    judge a value take limits that rise, so this judges the value's negative against the negative boundaries. A lower
+    value is then a higher one, and `settle()` improves a level only once the value is the margin above the better
+    level's boundary. `margin_for_limit` gets the negative boundary."""
+    negated = tuple((level, -lowest) for level, lowest in lowest_values)
+    return memory.settle(key, level_for(-value, negated), -value, negated, margin_for_limit)
+
+
 def _advice(quantity: str, level: "str | None") -> "str | None":
     if level is None:
         return None
@@ -341,9 +415,7 @@ def _gas_verdict(
     value of each level, because a lower resistance means more VOCs. Without them it shows the latest reading and no
     level, as docs/Verdicts.md explains. With them, the level follows CO2's rules without a confirming window: the
     mean of the last GAS_AVERAGE_MINUTES one-minute means, which worsens at once and improves only once it is
-    GAS_MARGIN_FRACTION past the better level's boundary. The mean is rounded to the tile's decimals first, because
-    the history keeps single-precision floats, and a mean of readings that equal a boundary would otherwise fall just
-    under it."""
+    GAS_MARGIN_FRACTION past the better level's boundary."""
     value = conditions.latest_value("gas")
     if value is None:
         memory.forget("gas")
@@ -354,19 +426,70 @@ def _gas_verdict(
     latest_text = f"{format_value('gas', value)} kohm"
     if limits_kohm is None:
         return ReadingVerdict("gas", latest_text)
-    mean = _mean_of(_minute_means(history, "gas", GAS_AVERAGE_MINUTES, now_s))
+    mean = _rounded_mean(history, "gas", GAS_AVERAGE_MINUTES, now_s)
     if mean is None:
         memory.forget("gas")
         return ReadingVerdict("gas", latest_text)
-    mean = round(mean, DECIMALS["gas"])
-    # The helpers that judge a value take limits that rise, so judge the resistance's negative against the negative
-    # boundaries. A lower resistance is then a higher value, the margin is a fraction of the boundary's size, and
-    # `settle()` improves a level only once the resistance is that fraction above the better level's boundary.
-    negated = tuple((level, -lowest) for level, lowest in limits_kohm)
-    level = level_for(-mean, negated)
-    level = memory.settle("gas", level, -mean, negated, lambda limit: abs(limit) * GAS_MARGIN_FRACTION)
+    level = _level_by_lowest("gas", mean, limits_kohm, memory, lambda limit: abs(limit) * GAS_MARGIN_FRACTION)
     text = f"{format_value('gas', mean)} kohm"
     return ReadingVerdict("gas", text, level, _advice("gas", level), f"Gas {text} over {GAS_AVERAGE_MINUTES} min")
+
+
+def _humidity_verdict(
+    conditions: "Conditions",
+    history: "History",
+    now_s: int,
+    memory: VerdictMemory,
+    ranges: "tuple[tuple[str, tuple[float, float]], ...] | None",
+) -> ReadingVerdict:
+    """The humidity in %RH, with a level only when the config file gave `ranges`, the lowest and the highest value of
+    each level. The dry side and the damp side are each judged with a memory of their own, and the worse one is the
+    level and brings its own advice. At most one side is past `fresh` unless the margin holds the other."""
+    value = conditions.latest_value("humidity")
+    mean = None if value is None else _rounded_mean(history, "humidity", HUMIDITY_AVERAGE_MINUTES, now_s)
+    if value is None or ranges is None or mean is None:
+        memory.forget("humidity dry")
+        memory.forget("humidity damp")
+        return _unjudged("humidity", value)
+    lowest_values = tuple((level, ends[0]) for level, ends in ranges)
+    highest_values = tuple((level, ends[1]) for level, ends in ranges)
+    dry = _level_by_lowest("humidity dry", mean, lowest_values, memory, lambda limit: HUMIDITY_MARGIN_PERCENT)
+    damp = memory.settle(
+        "humidity damp", level_for(mean, highest_values), mean, highest_values, lambda limit: HUMIDITY_MARGIN_PERCENT
+    )
+    side, level = ("humidity dry", dry) if _rank(dry) > _rank(damp) else ("humidity damp", damp)
+    text = _with_unit("humidity", mean)
+    reason = f"Humidity {text} over {HUMIDITY_AVERAGE_MINUTES} min"
+    return ReadingVerdict("humidity", text, level, _advice(side, level), reason)
+
+
+def _pressure_verdict(
+    conditions: "Conditions",
+    history: "History",
+    now_s: int,
+    memory: VerdictMemory,
+    limits_hpa: "tuple[tuple[str, float], ...] | None",
+) -> ReadingVerdict:
+    """The pressure in hPa where Miasma stands, with a level only when the config file gave `limits_hpa`, the lowest
+    value of each level."""
+    value = conditions.latest_value("pressure")
+    mean = None if value is None else _rounded_mean(history, "pressure", PRESSURE_AVERAGE_MINUTES, now_s)
+    if value is None or limits_hpa is None or mean is None:
+        memory.forget("pressure")
+        return _unjudged("pressure", value)
+    level = _level_by_lowest("pressure", mean, limits_hpa, memory, lambda limit: PRESSURE_MARGIN_HPA)
+    text = _with_unit("pressure", mean)
+    reason = f"Pressure {text} over {PRESSURE_AVERAGE_MINUTES} min"
+    return ReadingVerdict("pressure", text, level, _advice("pressure", level), reason)
+
+
+def _with_unit(quantity: str, value: float) -> str:
+    return f"{format_value(quantity, value)} {UNITS[quantity]}"
+
+
+def _unjudged(quantity: str, value: "float | None") -> ReadingVerdict:
+    """A reading that shows its latest value and has no level, or `--` without a value."""
+    return ReadingVerdict(quantity, "--" if value is None else _with_unit(quantity, value))
 
 
 def _share_text(share: float) -> str:
@@ -448,24 +571,28 @@ def reading_verdicts(
     memory: VerdictMemory,
     bands: Bands = DEFAULT_BANDS,
 ) -> "list[ReadingVerdict]":
-    """Every reading's verdict, in the order of VERDICT_QUANTITIES. `now_s` is the history's time, which is UTC when
-    `clock_set` is True. `bands` holds the boundaries between the levels, which the sourced limits are unless the config
-    file says otherwise."""
+    """Every reading's verdict, in the order of ALL_VERDICT_QUANTITIES. The humidity and the pressure come only when
+    `bands` has boundaries for either. `now_s` is the history's time, which is UTC when `clock_set` is True. `bands`
+    holds the boundaries between the levels, which the sourced limits are unless the config file says otherwise."""
     verdicts = {
         "co2": _co2_verdict(conditions, history, now_s, memory, bands.co2),
         "particles": _particles_verdict(conditions, history, now_s, memory, bands.particles),
         "gas": _gas_verdict(conditions, history, now_s, memory, bands.gas_kohm),
         "light": _light_verdict(conditions, now_s, clock_set, memory, bands.light_kelvin),
     }
-    return [verdicts[quantity] for quantity in VERDICT_QUANTITIES]
+    if bands.humidity_percent is not None or bands.pressure_hpa is not None:
+        verdicts["humidity"] = _humidity_verdict(conditions, history, now_s, memory, bands.humidity_percent)
+        verdicts["pressure"] = _pressure_verdict(conditions, history, now_s, memory, bands.pressure_hpa)
+    return [verdicts[quantity] for quantity in ALL_VERDICT_QUANTITIES if quantity in verdicts]
 
 
 def worst(verdicts: "list[ReadingVerdict]") -> "ReadingVerdict | None":
-    """The verdict with the worst level, the first of them in a tie, or None when none has a level."""
+    """The verdict with the worst level, the first of them in a tie, or None when none has a level. The readings in
+    TILE_ONLY_QUANTITIES never decide."""
     chosen = None
     chosen_rank = -1
     for verdict in verdicts:
-        if verdict.level is None:
+        if verdict.level is None or verdict.quantity in TILE_ONLY_QUANTITIES:
             continue
         rank = _rank(verdict.level)
         if rank > chosen_rank:

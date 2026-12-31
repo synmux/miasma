@@ -50,6 +50,7 @@ SCALE_STEP_GAP = const(6)
 CARD_CAT_SCALE = const(3)
 CARD_SCALE_WIDTH = const(160)
 TILE_PADDING = const(12)
+SHORT_TILE_PADDING = const(8)
 ICON_SIZE = const(26)
 BADGE_PADDING = const(10)
 CHART_LABEL_GAP = const(10)
@@ -295,6 +296,36 @@ def draw_verdict_tile(
         display.text(advice, x + TILE_PADDING, y + 70, width - 2 * TILE_PADDING, PROSE_SCALE)
         display.set_font(FONT)
     draw_verdict_scale(display, pens, x + TILE_PADDING, y + height - TILE_PADDING - 24, width - 2 * TILE_PADDING, level)
+
+
+def draw_short_verdict_tile(
+    display: "PicoGraphics",
+    pens: "Pens",
+    rect: "tuple[int, int, int, int]",
+    quantity: str,
+    label: str,
+    reading: str,
+    level: "str | None",
+    pressed: bool = False,
+):
+    """A verdict tile at a metric tile's height, for a page of six: the reading, its level and the scale, with no room
+    for the advice. The level's word is at body size, because `Pressure` and a heading-size word would meet."""
+    x, y, width, height = rect
+    display.set_pen(pens.surface_pressed if pressed else pens.surface_tile)
+    rounded_rectangle(display, x, y, width, height, RADIUS_MD)
+    display.set_pen(pen_named(pens, "series_" + quantity))
+    draw_icon(display, quantity, x + TILE_PADDING, y + SHORT_TILE_PADDING, 2)
+    display.set_pen(pens.ink_muted)
+    text_y = y + SHORT_TILE_PADDING + 13 - 7
+    display.text(label, x + TILE_PADDING + ICON_SIZE + 8, text_y, NO_WRAP_WIDTH, BODY_SCALE)
+    word = VERDICT_WORDS[level] if level else "--"
+    display.set_pen(pens.ink if level else pens.ink_muted)
+    word_x = x + width - TILE_PADDING - display.measure_text(word, BODY_SCALE)
+    display.text(word, word_x, text_y, NO_WRAP_WIDTH, BODY_SCALE)
+    display.set_pen(pens.ink)
+    display.text(reading, x + TILE_PADDING, y + 36, NO_WRAP_WIDTH, HEADING_SCALE)
+    scale_y = y + height - SHORT_TILE_PADDING - 24
+    draw_verdict_scale(display, pens, x + TILE_PADDING, scale_y, width - 2 * TILE_PADDING, level)
 
 
 def draw_segmented_control(

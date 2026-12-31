@@ -143,10 +143,11 @@ WITH_TELEMETRY_EVERY_MINUTE = """{
 """
 
 # A file that is not one syn published: the file of 2026-12-18 with the optional key `verdicts`, which sets the
-# boundaries between the five levels of CO2, PM2.5, the gas resistance and the light, as the tests for it need. The
-# CO2 and PM2.5 numbers differ from Miasma's own defaults, the gas resistance's, in kohm, fall from fresh to poor
-# because a lower resistance means more VOCs, and the light's, in kelvin, wait for Miasma to measure colour
-# temperature. `remote/config.example.json` shows the CO2 and PM2.5 keys at their defaults.
+# boundaries between the five levels of CO2, PM2.5, the gas resistance, the light, the humidity and the pressure, as the
+# tests for it need. The CO2 and PM2.5 numbers differ from Miasma's own defaults, and the other four readings have none.
+# The gas resistance's, in kohm, fall from fresh to poor because a lower resistance means more VOCs, and the pressure's,
+# in hPa, because low pressure brings the weather. The humidity's are the lowest and highest percentage of each level.
+# `remote/config.example.json` shows every one of the keys, with other numbers.
 WITH_VERDICT_LIMITS = """{
   "mqtt": {
     "auth": {
@@ -190,6 +191,12 @@ WITH_VERDICT_LIMITS = """{
       "poor": 8,
       "stale": 15
     },
+    "humidity_percent": {
+      "fair": [30, 65],
+      "fresh": [40, 60],
+      "poor": [20, 85],
+      "stale": [25, 75]
+    },
     "light_kelvin": {
       "fair": 3500,
       "fresh": 2700,
@@ -201,6 +208,12 @@ WITH_VERDICT_LIMITS = """{
       "fresh": 10,
       "poor": 60,
       "stale": 40
+    },
+    "pressure_hpa": {
+      "fair": 1000,
+      "fresh": 1020,
+      "poor": 960,
+      "stale": 980
     }
   }
 }
