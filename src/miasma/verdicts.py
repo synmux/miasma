@@ -542,9 +542,13 @@ def _light_level(share: float, memory: VerdictMemory, key: str) -> str:
 
 
 def _kelvin_margin(limit: float) -> float:
-    """The kelvins between a boundary and the light that is LIGHT_MARGIN_MIRED warmer. `limit` is negative when a higher
-    temperature is better, and the margin is the same then, because no temperature is 20 mired cooler than 50,000 K."""
+    """The kelvins between a boundary and the light that is LIGHT_MARGIN_MIRED past it, on the better side. That light
+    is warmer, unless `limit` is negative, which it is when a higher temperature is better. A step in mired is more
+    kelvins towards cool than towards warm. No light is that much cooler than 50,000 K, but `VerdictMemory.settle()`
+    asks only about a boundary that the light has reached, and none that Miasma measures is past HIGHEST_CCT_K."""
     kelvin = abs(limit)
+    if limit < 0:
+        return 1e6 / (1e6 / kelvin - LIGHT_MARGIN_MIRED) - kelvin
     return kelvin - 1e6 / (1e6 / kelvin + LIGHT_MARGIN_MIRED)
 
 

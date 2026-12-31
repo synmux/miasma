@@ -17,7 +17,7 @@ Miasma reads eight sensor boards and shows the results on the Presto's 480×480 
 Miasma shows four pages, after a splash screen and a check of every sensor, and a swipe moves between them:
 
 1. Home shows the time, one verdict card for the room, and six tiles of readings.
-2. Verdicts judges CO2, PM2.5, gas, and light, each on five levels from `fresh` to `foul`, with advice for the bad ones. Humidity and pressure join them once the config file gives them levels. The worst of the levels sets Home's card, except the pressure's, which stays on its own tile.
+2. Verdicts judges CO2, PM2.5, gas, and light, each on five levels from `fresh` to `foul`, with advice for the bad ones. Humidity and pressure both join them once the config file gives either one its levels, and the one without levels shows its reading alone. The worst of the levels sets Home's card, except the pressure's, which stays on its own tile.
 3. History charts one quantity over the last hour or the last day.
 4. Light shows the light's own verdict, its colour temperature, and a chart of the AS7343's 12 bands.
 

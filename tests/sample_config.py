@@ -146,9 +146,9 @@ WITH_TELEMETRY_EVERY_MINUTE = """{
 # boundaries between the five levels of CO2, PM2.5, the gas resistance, the light, the humidity and the pressure, as the
 # tests for it need. The CO2 and PM2.5 numbers differ from Miasma's own defaults, and the other four readings have none.
 # The gas resistance's, in kohm, fall from fresh to poor because a lower resistance means more VOCs, and the file says so
-# with `higher_is_better`. The pressure's, in hPa, rise, and `higher_is_better` is false. The other two that rise leave
-# the key out. The humidity's are the lowest and highest percentage of each level. `remote/config.example.json` shows
-# every one of the keys, with other numbers.
+# with `higher_is_better`. The pressure's, in hPa, rise, and `higher_is_better` is false. The other three that rise
+# leave the key out. The humidity's are the lowest and highest percentage of each level. `remote/config.example.json`
+# shows every one of the keys, with other numbers.
 WITH_VERDICT_LIMITS = """{
   "mqtt": {
     "auth": {

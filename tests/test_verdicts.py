@@ -1119,8 +1119,9 @@ def test_the_light_can_go_the_other_way():
 def test_a_cooler_light_improves_only_once_it_is_a_margin_past_the_boundary_when_cooler_is_better():
     room = lit_room(reading_at(4400))
     assert room.verdicts(bands=COOL_IS_BETTER)["light"].level == "stale"
-    # 5000 K is 200 mired, and the light 20 mired from it is about 500 K away.
-    for kelvin, level in ((5300, "stale"), (5700, "fair")):
+    # 5000 K is 200 mired, and the light 20 mired cooler is 180 mired, which is 5556 K. The light 20 mired warmer is only
+    # 455 K away, so the margin has to be measured towards cool.
+    for kelvin, level in ((5300, "stale"), (5500, "stale"), (5600, "fair")):
         fake_clock.advance(LIGHT_AVERAGE_MS)
         room.conditions.note_as7343(reading_at(kelvin))
         assert room.verdicts(bands=COOL_IS_BETTER)["light"].level == level, kelvin
