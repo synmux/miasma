@@ -9,12 +9,13 @@ import json
 import os
 
 from assertions import close_to, expect_error
-from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour, saturated_reading
+from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 from scratch_files import empty_scratch_folder, read_text, write_text
 
 from miasma.light import cct_and_duv
 from miasma.light_matrix import (
     DATA_FOLDER,
+    LightColour,
     LightMatrixError,
     choose_matrix,
     chromaticity_from_reading,
@@ -94,6 +95,12 @@ def matrix_folder(name, fitted=None, esphome=None, calibrated=None):
     if calibrated is not None:
         write_text(folder + "/as7343_xyz_calibrated.json", json.dumps(calibrated))
     return folder
+
+
+def colour_of(reading: As7343Reading, matrix: dict) -> LightColour:
+    chromaticity = chromaticity_from_reading(reading, matrix)
+    assert chromaticity is not None
+    return light_colour(*chromaticity)
 
 
 def expect_matrix_error(matrix, *words):
@@ -342,16 +349,15 @@ def test_violet_light_is_coloured_even_when_the_weights_put_its_brightness_under
     matrix = fitted_matrix()
     for bright_weight in (-0.05, 0.0):
         matrix["tristimulus"] = {"X": {"F1": 0.2}, "Y": {"F1": bright_weight}, "Z": {"F1": 1.0}}
-        colour = light_colour(reading_with(irradiance={"F1": 3.0}), matrix)
-        assert colour is not None
+        colour = colour_of(reading_with(irradiance={"F1": 3.0}), matrix)
         assert colour.kelvin is None, colour.kelvin
         red, green, blue = colour.rgb
         assert blue == 255 and blue > red > green, colour.rgb
 
 
 def test_white_light_has_a_temperature_and_the_colour_of_that_temperature():
-    colour = light_colour(reading_at(2700), ONE_BAND_EACH)
-    assert colour is not None and colour.kelvin is not None
+    colour = colour_of(reading_at(2700), ONE_BAND_EACH)
+    assert colour.kelvin is not None
     assert abs(colour.kelvin - 2700) < 10, colour.kelvin
     assert abs(colour.duv) < 0.001
     red, green, blue = colour.rgb
@@ -361,15 +367,9 @@ def test_white_light_has_a_temperature_and_the_colour_of_that_temperature():
 def test_coloured_light_has_no_temperature_but_keeps_its_colour():
     # A green lamp, far above the blackbody line, and a red one, beyond its warm end.
     for x, y, brightest in ((0.30, 0.60, 1), (0.68, 0.31, 0)):
-        colour = light_colour(reading_of_colour(x, y), ONE_BAND_EACH)
-        assert colour is not None
+        colour = colour_of(reading_of_colour(x, y), ONE_BAND_EACH)
         assert colour.kelvin is None, (x, y, colour.kelvin)
         assert colour.rgb[brightest] == 255, colour.rgb
-
-
-def test_there_is_no_colour_without_light_or_a_matrix():
-    assert light_colour(saturated_reading(), ONE_BAND_EACH) is None
-    assert light_colour(reading_at(2700), None) is None
 
 
 def test_a_problem_names_the_file_in_the_data_folder_and_the_reason():
@@ -405,11 +405,9 @@ def test_weights_that_overflow_give_no_colour_and_never_raise():
     counts = {band_name: 100.0 for band_name in ("FXL", "F6", "FY", "FZ", "F3")}
     reading = As7343Reading({}, counts, None, False, 256.0, 50.04)
     assert chromaticity_from_reading(reading, matrix) is None
-    assert light_colour(reading, matrix) is None
     # Infinity less infinity is not a number, and `max()` would turn that into a plain 0.
     matrix["tristimulus"] = {"X": {"FXL": 1.0}, "Y": {"FXL": 1e308, "F6": -1e308}, "Z": {"FZ": 1.0}}
     assert chromaticity_from_reading(reading, matrix) is None
-    assert light_colour(reading, matrix) is None
 
 
 def test_the_log_names_the_matrix_and_every_file_it_passed_over():

@@ -7,7 +7,7 @@ from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 from sample_readings import bme690_reading, icp10125_reading, pmsa003i_reading
 
 from miasma import VERSION
-from miasma.conditions import SOURCES, Conditions
+from miasma.conditions import LIGHT_AVERAGE_MS, SOURCES, Conditions
 from miasma.local_time import epoch_from_civil
 from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i
 from miasma.telemetry import telemetry_document, telemetry_payload
@@ -101,6 +101,7 @@ def test_the_light_reports_its_colour_temperature():
     light = telemetry_document(conditions, 0, NOW_S)["light"]
     assert isinstance(light["colour_temperature_k"], int) and abs(light["colour_temperature_k"] - 2700) < 10
     assert abs(light["duv"]) < 0.001
+    fake_clock.advance(LIGHT_AVERAGE_MS)
     conditions.note_as7343(reading_of_colour(0.30, 0.60))
     light = telemetry_document(conditions, 0, NOW_S)["light"]
     assert light["colour_temperature_k"] is None and light["duv"] > 0.05

@@ -4,7 +4,7 @@ history, with no display."""
 import fake_clock
 from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 
-from miasma.conditions import MISSING_AFTER_MS, Conditions
+from miasma.conditions import LIGHT_AVERAGE_MS, MISSING_AFTER_MS, Conditions
 from miasma.history import History
 from miasma.local_time import epoch_from_civil
 from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
@@ -131,11 +131,14 @@ def test_the_light_tile_shows_the_temperature_to_the_nearest_hundred_with_its_wo
     conditions = Conditions()
     conditions.light_matrix = ONE_BAND_EACH
     for kelvin, shown_kelvin, word in ((2720, 2700, "warm"), (4180, 4200, "neutral"), (6460, 6500, "cool")):
+        fake_clock.advance(LIGHT_AVERAGE_MS)
         conditions.note_as7343(reading_at(kelvin))
         view = light_tile(conditions)
         assert (view.state, view.kelvin, view.word) == ("reading", shown_kelvin, word), (kelvin, view.kelvin, view.word)
+    fake_clock.advance(LIGHT_AVERAGE_MS)
     conditions.note_as7343(reading_at(2690))
     warm_view = light_tile(conditions)
+    fake_clock.advance(LIGHT_AVERAGE_MS)
     conditions.note_as7343(reading_at(2720))
     assert light_tile(conditions) == warm_view, "the same pixels, so no redraw"
 

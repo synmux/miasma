@@ -9,7 +9,7 @@ import scratch_files
 from fake_canvas import FakePresto
 from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 
-from miasma.conditions import Conditions
+from miasma.conditions import LIGHT_AVERAGE_MS, Conditions
 from miasma.engineering_views import EngineeringSources
 from miasma.history import QUARTER_S, History, HistoryStore
 from miasma.layout import CARD, HEADER_HEIGHT, home_light_tile_rect, home_tile_rect
@@ -220,6 +220,7 @@ def test_the_temperature_and_a_coloured_light_both_draw():
     feed_everything(screen.monitor.conditions)
     screen.monitor.conditions.light_matrix = ONE_BAND_EACH
     for reading, words in ((reading_at(2720), ("2700", "warm")), (reading_of_colour(0.30, 0.60), ("--", "coloured"))):
+        fake_clock.advance(LIGHT_AVERAGE_MS)
         screen.monitor.conditions.note_as7343(reading)
         for page in (HOME, LIGHT):
             screen.presto.display.texts.clear()
