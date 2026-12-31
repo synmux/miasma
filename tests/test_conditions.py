@@ -4,7 +4,8 @@ import fake_clock
 from sample_light import ONE_BAND_EACH, reading_at, saturated_reading
 from sample_readings import bme690_reading, icp10125_reading, pmsa003i_reading
 
-from miasma.conditions import MISSING_AFTER_MS, SOURCES, STALE_AFTER_MS, Conditions
+from miasma.conditions import LIGHT_AVERAGE_MS, MISSING_AFTER_MS, SOURCES, STALE_AFTER_MS, Conditions
+from miasma.readout_probes import AS7343_INTERVAL_MS
 from miasma.sensors import as3935, as7343, bme690, icp10125, scd41
 
 
@@ -120,6 +121,52 @@ def test_the_light_has_a_colour_only_with_a_matrix_and_enough_light():
     assert conditions.latest_light_colour() is None, "too dark for a colour"
     conditions.note_as7343(saturated_reading())
     assert conditions.latest_light_colour() is None, "saturated"
+
+
+def lit_conditions() -> Conditions:
+    conditions = Conditions()
+    conditions.light_matrix = ONE_BAND_EACH
+    return conditions
+
+
+def kelvins_as_the_light_is_read(conditions: Conditions, kelvins: "list[int]") -> "list[float]":
+    """The temperature that `conditions` gives after each reading, one read interval apart."""
+    found = []
+    for kelvin in kelvins:
+        fake_clock.advance(AS7343_INTERVAL_MS)
+        conditions.note_as7343(reading_at(kelvin))
+        colour = conditions.latest_light_colour()
+        assert colour is not None and colour.kelvin is not None
+        found.append(colour.kelvin)
+    return found
+
+
+def test_the_lights_colour_is_steady_while_its_readings_wobble():
+    readings_in_window = LIGHT_AVERAGE_MS // AS7343_INTERVAL_MS
+    kelvins = kelvins_as_the_light_is_read(lit_conditions(), [4900, 5100] * readings_in_window)
+    settled = kelvins[readings_in_window:]
+    assert all(4980 < kelvin < 5020 for kelvin in settled), (min(settled), max(settled))
+
+
+def test_a_new_light_takes_the_whole_window_to_replace_the_old_one():
+    readings_in_window = LIGHT_AVERAGE_MS // AS7343_INTERVAL_MS
+    conditions = lit_conditions()
+    kelvins_as_the_light_is_read(conditions, [2700] * readings_in_window)
+    kelvins = kelvins_as_the_light_is_read(conditions, [5000] * readings_in_window)
+    assert 2700 < kelvins[0] < 2900, kelvins[0]
+    assert all(earlier < later for earlier, later in zip(kelvins, kelvins[1:])), kelvins
+    assert kelvins[-2] < 4950 and abs(kelvins[-1] - 5000) < 10, kelvins[-2:]
+
+
+def test_light_from_before_the_window_does_not_count():
+    conditions = lit_conditions()
+    kelvins_as_the_light_is_read(conditions, [2700, 2700])
+    # The lamp goes off for the length of the window, and a cooler one comes on.
+    for _ in range(LIGHT_AVERAGE_MS // AS7343_INTERVAL_MS):
+        fake_clock.advance(AS7343_INTERVAL_MS)
+        conditions.note_as7343(reading_at(2700, total=10.0))
+        assert conditions.latest_light_colour() is None
+    assert abs(kelvins_as_the_light_is_read(conditions, [5000])[0] - 5000) < 10
 
 
 def test_the_lights_colour_goes_when_its_reading_does():

@@ -171,9 +171,9 @@ def chromaticity_from_reading(reading: "As7343Reading", matrix: dict) -> "tuple[
 
 
 class LightColour:
-    """The colour of a reading's light. `kelvin` is its correlated colour temperature, or None for a light too far from
-    white to have one. `duv` is how far it lies from the blackbody line, above 0 towards green and below 0 towards pink.
-    `rgb` is the colour to draw: that of the temperature, or the light's own when it has none."""
+    """The colour of light. `kelvin` is its correlated colour temperature, or None for a light too far from white to have
+    one. `duv` is how far it lies from the blackbody line, above 0 towards green and below 0 towards pink. `rgb` is the
+    colour to draw: that of the temperature, or the light's own when it has none."""
 
     def __init__(self, kelvin: "float | None", duv: float, rgb: "tuple[int, int, int]"):
         self.kelvin = kelvin
@@ -181,12 +181,9 @@ class LightColour:
         self.rgb = rgb
 
 
-def light_colour(reading: "As7343Reading", matrix: "dict | None") -> "LightColour | None":
-    """The colour of a reading's light, or None without a matrix or a chromaticity."""
-    chromaticity = None if matrix is None else chromaticity_from_reading(reading, matrix)
-    if chromaticity is None:
-        return None
-    kelvin, duv = cct_and_duv(*chromaticity)
+def light_colour(x: float, y: float) -> LightColour:
+    """The colour of light with the CIE 1931 chromaticity (x, y), which `chromaticity_from_reading()` gives."""
+    kelvin, duv = cct_and_duv(x, y)
     if kelvin is None or abs(duv) > COLOURED_LIGHT_DUV:
-        return LightColour(None, duv, xy_to_rgb(*chromaticity))
+        return LightColour(None, duv, xy_to_rgb(x, y))
     return LightColour(kelvin, duv, cct_colour(kelvin))

@@ -3,7 +3,7 @@
 import fake_clock
 from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 
-from miasma.conditions import Conditions
+from miasma.conditions import LIGHT_AVERAGE_MS, Conditions
 from miasma.history import MINUTE_S, History
 from miasma.light import cct_colour
 from miasma.local_time import epoch_from_civil
@@ -487,8 +487,10 @@ def test_a_warmer_light_improves_the_level_only_once_it_is_twenty_mired_inside()
     room = lit_room(reading_at(3600))
     assert room.verdicts(bands=KELVIN_BANDS)["light"].level == "stale"
     # 3500 K is 286 mired, and 20 mired warmer is 3271 K.
+    fake_clock.advance(LIGHT_AVERAGE_MS)
     room.conditions.note_as7343(reading_at(3300))
     assert room.verdicts(bands=KELVIN_BANDS)["light"].level == "stale"
+    fake_clock.advance(LIGHT_AVERAGE_MS)
     room.conditions.note_as7343(reading_at(3200))
     assert room.verdicts(bands=KELVIN_BANDS)["light"].level == "fair"
 
@@ -505,6 +507,7 @@ def test_a_level_from_the_temperature_never_holds_one_from_the_blue_share_or_the
     room = Room(EVENING_S)
     room.conditions.light_matrix = ONE_BAND_EACH
     for reading, level in ((reading_at(4400), "stale"), (coloured, "fair"), (warm, "fresh")):
+        fake_clock.advance(LIGHT_AVERAGE_MS)
         room.conditions.note_as7343(reading)
         card = light_card(room.conditions, EVENING_S, True, room.memory, KELVIN_BANDS)
         assert not isinstance(card, NoticeView)
