@@ -44,6 +44,14 @@ WPA_AND_WPA2 = (
 WPA2_AND_WPA3 = OPEN + b"\x30\x18" + _RSN_START + b"\x02\x00\x00\x0f\xac\x02\x00\x0f\xac\x08\x80\x00"
 WPA3 = OPEN + b"\x30\x14" + _RSN_START + b"\x01\x00\x00\x0f\xac\x08\xc0\x00"
 
+
+def rsn_with_keys(*kinds: int) -> bytes:
+    """A beacon's elements whose RSN element accepts these kinds of key, by their numbers in IEEE 802.11."""
+    suites = b"".join(b"\x00\x0f\xac" + bytes((kind,)) for kind in kinds)
+    content = _RSN_START + struct.pack("<H", len(kinds)) + suites + b"\x00\x00"
+    return OPEN + bytes((0x30, len(content))) + content
+
+
 WLC_SCAN = (50 << 1) | 1
 WLC_SCAN_RESULTS = 51 << 1
 BSS_INFO_BYTES = 128

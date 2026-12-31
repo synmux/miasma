@@ -27,7 +27,7 @@ import time
 from micropython import const
 
 from miasma.console import log
-from miasma.wifi import DOWN, JOIN_TIMEOUT_MS, RETRY_DELAYS_MS, UP, WifiLink
+from miasma.wifi import DOWN, RETRY_DELAYS_MS, UP, WifiLink
 from miasma.wifi_events import NO_ANSWER, NOT_FAILURES, RadioTrace, describe_event
 from miasma.wifi_scan import NameScan
 
@@ -39,8 +39,6 @@ if TYPE_CHECKING:
 
 # The wait between a failed join and the next.
 TEST_RETRY_DELAY_MS = const(3_000)
-# A join that works took 0.5 s to 33 s on the weak network of 2026-12, most of it DHCP.
-TEST_JOIN_TIMEOUT_MS = const(30_000)
 KEPT_LINES = const(40)
 
 # What NO_ANSWER means when the scan just before the join heard the access point: it sends its beacon, but either it
@@ -98,7 +96,6 @@ class WifiTest:
         if started:
             self.tries += 1
             self._explained = False
-            self._last_event = ""
             self._add(now_ms, f"try {self.tries}")
         events = self.trace.read_events()
         if state_before != DOWN:
@@ -121,7 +118,6 @@ class WifiTest:
         self._scanning = False
         self._scanned = False
         self.link.retry_delays_ms = (TEST_RETRY_DELAY_MS,)
-        self.link.join_timeout_ms = TEST_JOIN_TIMEOUT_MS
         self.link.join_afresh(now_ms)
         self.trace.start()
         self.report("wifi test: started")
@@ -132,9 +128,9 @@ class WifiTest:
         if not self.running:
             return
         self.running = False
+        self.heard = []
         self.trace.stop()
         self.link.retry_delays_ms = RETRY_DELAYS_MS
-        self.link.join_timeout_ms = JOIN_TIMEOUT_MS
         self.link.join_afresh(now_ms)
         self._add(now_ms, f"stopped after {self.tries} {'try' if self.tries == 1 else 'tries'}")
 
@@ -181,9 +177,9 @@ class WifiTest:
                 self._event_repeats += 1
                 self._replace_last(f"{text} x{self._event_repeats}")
                 continue
+            self._add(now_ms, text)
             self._last_event = text
             self._event_repeats = 1
-            self._add(now_ms, text)
 
     def _log_change(self, now_ms, state_before: str):
         link = self.link
@@ -202,6 +198,8 @@ class WifiTest:
         self._add(now_ms, f"try {self.tries} failed after {link.join_ms / 1000:.1f} s{reason}")
 
     def _add(self, now_ms, text: str):
+        # Only an event on the last line may be counted there, so any other line ends its count.
+        self._last_event = ""
         self.report(f"wifi test: {text}")
         self.lines.append(f"{time.ticks_diff(now_ms, self._started_ms) // 1000} {text}")
         if len(self.lines) > KEPT_LINES:
