@@ -10,7 +10,7 @@ Page 2 of 4, beside Home: why the verdict is what it is. Home's verdict is the w
 - The `VerdictCard` at (24, 60), 432 by 90, the same card as Home's: the worst reading's level, its reason (`Blue light 23%`) and its advice.
 - A `VerdictTile` for each reading that feeds the verdict, two by two, 210 by 141 with `space-3` (12 px) gutters, from y 162 to the bottom margin. In order, they are CO2, PM2.5, gas and the light.
 - Once the config file gives the humidity or the pressure boundaries, both join after the light. The six tiles are then short `VerdictTile`s, 210 by 90, in three rows with the same gutters, which end at the same bottom margin.
-- The pressure's level stays on its tile. It judges the weather, so it never sets the card.
+- The pressure's level stays on its tile. The card is for what someone in the room can change, and nobody can change the pressure, so it never sets the card.
 - A reading with no level keeps its tile and is left out of the worst. That covers the gas without boundaries from the config file, the PMSA003I while it settles, and the light in a dark room or outside the blue-light window. Its tile shows `--`, or a word such as `settling` or `too dark`, or its reading.
 - When two readings share the worst level, the card names the first in that order.
 
