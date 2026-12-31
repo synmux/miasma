@@ -1211,7 +1211,7 @@
 
   /** The brightest sRGB colour with a chromaticity's hue: negatives clipped, the largest channel full. */
   function xyToRgb(x, y) {
-    var xyz = [x / y, 1, (1 - x - y) / y];
+    var xyz = [x, y, 1 - x - y];
     var linear = XYZ_TO_SRGB.map(function (row) {
       return Math.max(0, row[0] * xyz[0] + row[1] * xyz[1] + row[2] * xyz[2]);
     });
