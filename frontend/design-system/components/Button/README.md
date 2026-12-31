@@ -2,7 +2,7 @@
 
 A labelled action, such as `Set the clock` or `Back`. Primary is lime and is the one thing a screen is for; secondary sits on `surface-tile`.
 
-**Status:** in `src/miasma/components.py`, as `draw_button()`, for the engineering screen's Wi-Fi tab, the only button that Miasma has. That one keeps a fixed width while its label changes, and it has no `pressed` state, because the tab redraws as soon as the finger lifts. As with every tap in Miasma, where the finger lands decides, so one that starts on the button and lifts up to 30 px away still counts.
+**Status:** in `src/miasma/components.py`, as `draw_button()`, for the engineering screen's Wi-Fi tab, the only button that Miasma has. That one keeps a fixed width while its label changes, and it has no `pressed` state, because the tab redraws as soon as the finger lifts. As with every tap in Miasma, where the finger lands decides, so one that lands on the button still counts if it drifts under 30 px across and under 30 px up or down before it lifts.
 
 ## Provide
 
@@ -14,7 +14,7 @@ A labelled action, such as `Set the clock` or `Back`. Primary is lime and is the
 
 - The button is `touch-min` (48 px) tall, with 24 px either side of the label and at least 96 px wide, `radius-md`, and its label in `body`.
 - Primary is `lime` with `on-lime` text, and pressed it is `lime-wash` with `lime-ink` text. Secondary is `surface-tile` with `ink` text, and pressed it is `surface-pressed`.
-- The action runs when the finger lifts inside the button.
+- The action runs when a finger that landed on the button lifts, unless it drifted 30 px or more, across or up or down.
 
 ## Don't
 
