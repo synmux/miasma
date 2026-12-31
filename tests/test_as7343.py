@@ -19,6 +19,7 @@ from miasma.sensors.as7343 import (
     full_scale_count,
     integration_time_ms,
     irradiance_mw_per_m2,
+    saturation_count,
 )
 from miasma.sensors.common import SensorNotFoundError, SensorReadError
 
@@ -184,6 +185,35 @@ def test_a_channel_at_full_scale_counts_as_saturated_without_the_chips_flag():
     assert reading.raw_counts["NIR"] == 18_000
     assert reading.saturated
     assert reading.basic_counts is None
+
+
+def test_a_channel_clipped_just_below_full_scale_counts_as_saturated():
+    # On 2026-12-17 the real chip held four bands at one level, somewhere from 17,995 to 17,999 counts, through 28 logged
+    # readings. It raised no flag, and Miasma took them for good ones.
+    chip, _, _, sensor = make_sensor()
+    chip.flags_digital_saturation = False
+    for shortfall in (1, 5):
+        chip.clips_below_full_scale_by = shortfall
+        chip.raw_counts["FY"] = 20_000
+        reading = sensor.read()
+        assert reading.raw_counts["FY"] == 18_000 - shortfall
+        assert reading.saturated
+        assert reading.basic_counts is None
+        assert reading.irradiance_mw_per_m2 is None
+
+
+def test_a_bright_channel_below_the_clipping_level_is_a_good_reading():
+    chip, _, _, sensor = make_sensor()
+    chip.raw_counts["FY"] = 17_900
+    reading = sensor.read()
+    assert not reading.saturated
+    assert reading.basic_counts is not None
+
+
+def test_the_saturation_count_leaves_room_below_every_full_scale():
+    assert saturation_count(DEFAULT_ATIME, DEFAULT_ASTEP) == 17_982
+    assert saturation_count(255, 65_534) == 65_470
+    assert saturation_count(0, 499) == 499
 
 
 def test_a_measurement_that_never_finishes_raises_and_puts_the_sensor_to_sleep():

@@ -58,6 +58,7 @@ class FakeAs7343(FakeDevice):
         self.visible_counts = 2500
         self.analog_saturation = False
         self.flags_digital_saturation = True
+        self.clips_below_full_scale_by = 0
         self.cycle_overhead_ms = 3
         self.stuck = False
         self.measurement_started_ms = None
@@ -138,13 +139,14 @@ class FakeAs7343(FakeDevice):
             return
         configuration = self.measurement_configurations[-1]
         full_scale = min((configuration["atime"] + 1) * (configuration["astep"] + 1), 65535)
+        highest_count = full_scale - self.clips_below_full_scale_by
         clipped = False
         for cycle_index in range(AUTO_SMUX_CYCLES[configuration["auto_smux"]]):
             counts = [self.raw_counts[name] for name in CYCLE_CHANNELS[cycle_index]]
             counts += [self.visible_counts, self.visible_counts]
             for position, count in enumerate(counts):
-                clipped = clipped or count > full_scale
-                value = min(count, full_scale)
+                clipped = clipped or count > highest_count
+                value = min(count, highest_count)
                 address = DATA + 2 * (6 * cycle_index + position)
                 self.registers[address] = value & 0xFF
                 self.registers[address + 1] = value >> 8

@@ -167,6 +167,14 @@ def full_scale_count(atime: int, astep: int) -> int:
     return min((atime + 1) * (astep + 1), MAX_COUNT)
 
 
+def saturation_count(atime: int, astep: int) -> int:
+    """Return the lowest raw count that Miasma takes as clipped: 0.1% below full scale, and never less than one count
+    below it. On 2026-12-17 the chip held four bands from 17,995 to 17,999 of 18,000 counts, with ASAT clear.
+    """
+    full_scale = full_scale_count(atime, astep)
+    return full_scale - max(1, full_scale // 1000)
+
+
 def basic_counts(raw_count: float, gain: float, integration_time: float) -> float:
     """Return ams's basic counts: `raw_count` divided by `gain` and by `integration_time` in milliseconds."""
     return raw_count / (gain * integration_time)
@@ -282,8 +290,8 @@ class As7343:
             for position, channel_name in enumerate(_CYCLE_CHANNELS[cycle_index]):
                 offset = 1 + 2 * (_REGISTERS_PER_CYCLE * cycle_index + position)
                 raw_counts[channel_name] = result[offset] | (result[offset + 1] << 8)
-        full_scale = full_scale_count(atime, astep)
-        saturated = bool(result[0] & _ASAT) or any(count >= full_scale for count in raw_counts.values())
+        clipped_from = saturation_count(atime, astep)
+        saturated = bool(result[0] & _ASAT) or any(count >= clipped_from for count in raw_counts.values())
         integration_time = integration_time_ms(atime, astep)
         if saturated:
             return As7343Reading(raw_counts, None, None, True, gain, integration_time)
