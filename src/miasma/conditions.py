@@ -26,7 +26,7 @@ the sensor settles, for 30 s after it starts.
 The AS7343's reading keeps the colour of the light beside it, worked out once as the reading arrives, because finding
 the temperature is slow. It takes `light_matrix`, which the application loads at start-up, and enough light to judge. The
 colour is the mean over the last LIGHT_AVERAGE_MS, so it holds still while the readings wobble and takes that long to
-reach a new light's.
+reach a new light's colour.
 
 Nothing here touches the bus or the display. The logic tests feed it readings built by hand on the fake clock.
 """
