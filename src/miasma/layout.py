@@ -43,6 +43,8 @@ NOTICE = (
 VERDICT_TILE_HEIGHT = const(141)
 # The readings that feed the verdict, in the order of the Verdicts page's tiles, two by two.
 VERDICT_QUANTITIES = ("co2", "particles", "gas", "light")
+# With the two that join them, on a third row, once the config file gives either its boundaries.
+ALL_VERDICT_QUANTITIES = VERDICT_QUANTITIES + ("humidity", "pressure")
 
 # The page dots: a 14 px mark per page with 8 px between, right-aligned to the margin.
 DOT_SIZE = const(14)
@@ -98,15 +100,17 @@ def home_light_tile_rect() -> "tuple[int, int, int, int]":
     return home_tile_rect(HOME_LIGHT_TILE[0], HOME_LIGHT_TILE[1])
 
 
-def verdict_tile_rect(index: int) -> "tuple[int, int, int, int]":
-    """One of the Verdicts page's four tiles, in the order of VERDICT_QUANTITIES."""
+def verdict_tile_rect(index: int, tile_count: int = len(VERDICT_QUANTITIES)) -> "tuple[int, int, int, int]":
+    """One of the Verdicts page's `tile_count` tiles, two to a row, in the order of ALL_VERDICT_QUANTITIES. Four tiles
+    fill the page at VERDICT_TILE_HEIGHT, and six at Home's TILE_HEIGHT."""
     column = index % 2
     row = index // 2
+    height = VERDICT_TILE_HEIGHT if tile_count <= len(VERDICT_QUANTITIES) else TILE_HEIGHT
     return (
         MARGIN + column * (TILE_WIDTH + TILE_GUTTER),
-        TILES_TOP + row * (VERDICT_TILE_HEIGHT + TILE_GUTTER),
+        TILES_TOP + row * (height + TILE_GUTTER),
         TILE_WIDTH,
-        VERDICT_TILE_HEIGHT,
+        height,
     )
 
 

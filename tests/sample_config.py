@@ -143,10 +143,12 @@ WITH_TELEMETRY_EVERY_MINUTE = """{
 """
 
 # A file that is not one syn published: the file of 2026-12-18 with the optional key `verdicts`, which sets the
-# boundaries between the five levels of CO2, PM2.5, the gas resistance and the light, as the tests for it need. The
-# CO2 and PM2.5 numbers differ from Miasma's own defaults, the gas resistance's, in kohm, fall from fresh to poor
-# because a lower resistance means more VOCs, and the light's, in kelvin, wait for Miasma to measure colour
-# temperature. `remote/config.example.json` shows the CO2 and PM2.5 keys at their defaults.
+# boundaries between the five levels of CO2, PM2.5, the gas resistance, the light, the humidity and the pressure, as the
+# tests for it need. The CO2 and PM2.5 numbers differ from Miasma's own defaults, and the other four readings have none.
+# The gas resistance's, in kohm, fall from fresh to poor because a lower resistance means more VOCs, and the file says so
+# with `higher_is_better`. The pressure's, in hPa, rise, and `higher_is_better` is false. The other three that rise
+# leave the key out. The humidity's are the lowest and highest percentage of each level. `remote/config.example.json`
+# shows every one of the keys, with other numbers.
 WITH_VERDICT_LIMITS = """{
   "mqtt": {
     "auth": {
@@ -187,8 +189,15 @@ WITH_VERDICT_LIMITS = """{
     "gas_kohm": {
       "fair": 30,
       "fresh": 50,
+      "higher_is_better": true,
       "poor": 8,
       "stale": 15
+    },
+    "humidity_percent": {
+      "fair": [30, 65],
+      "fresh": [40, 60],
+      "poor": [20, 85],
+      "stale": [25, 75]
     },
     "light_kelvin": {
       "fair": 3500,
@@ -201,10 +210,33 @@ WITH_VERDICT_LIMITS = """{
       "fresh": 10,
       "poor": 60,
       "stale": 40
+    },
+    "pressure_hpa": {
+      "fair": 1010,
+      "fresh": 1000,
+      "higher_is_better": false,
+      "poor": 1030,
+      "stale": 1020
     }
   }
 }
 """
+
+# The same file with the pressure turned round, so that a higher one is better and its boundaries fall.
+WITH_HIGH_PRESSURE_BETTER = WITH_VERDICT_LIMITS.replace(
+    """      "fair": 1010,
+      "fresh": 1000,
+      "higher_is_better": false,
+      "poor": 1030,
+      "stale": 1020
+""",
+    """      "fair": 1010,
+      "fresh": 1020,
+      "higher_is_better": true,
+      "poor": 990,
+      "stale": 1000
+""",
+)
 
 # A file that is not one syn published: the file of 2026-12-17, for test.mosquitto.org, which takes anyone and so no
 # credentials, with the optional top-level key `allow_commands` set to true, which lets commands reach Miasma there, as

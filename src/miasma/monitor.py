@@ -35,6 +35,18 @@ def _limits_text(limits: "tuple[tuple[str, float], ...]") -> str:
     return ", ".join(_number_text(upper) for _level, upper in limits)
 
 
+def _ranges_text(ranges: "tuple[tuple[str, tuple[float, float]], ...]") -> str:
+    return ", ".join(f"{_number_text(ends[0])}-{_number_text(ends[1])}" for _level, ends in ranges)
+
+
+def _optional_limits_line(quantity: str, limits_text: "str | None", unit: str) -> str:
+    """The log line for a reading that has a level only while the file gives its limits. `limits_text` is None once the
+    file no longer does."""
+    if limits_text is None:
+        return f"config: {quantity} limits removed; {quantity} has no level again"
+    return f"config: {quantity} limits {limits_text} {unit}, as the config file asks"
+
+
 def _limits_line(
     label: str, limits: "tuple[tuple[str, float], ...]", default: "tuple[tuple[str, float], ...]", unit: str
 ):
@@ -140,10 +152,8 @@ class Monitor:
                 lines.append(_limits_line("PM2.5", wanted.particles, PARTICLES_LIMITS_UG_PER_M3, "ug/m3"))
             if wanted.gas_kohm != before.gas_kohm:
                 self.verdict_memory.forget("gas")
-                if wanted.gas_kohm is None:
-                    lines.append("config: gas limits removed; gas has no level again")
-                else:
-                    lines.append(f"config: gas limits {_limits_text(wanted.gas_kohm)} kohm, as the config file asks")
+                gas_text = None if wanted.gas_kohm is None else _limits_text(wanted.gas_kohm)
+                lines.append(_optional_limits_line("gas", gas_text, "kohm"))
             if wanted.light_kelvin != before.light_kelvin:
                 self.verdict_memory.forget("light")
                 self.verdict_memory.forget("light page")
@@ -151,6 +161,15 @@ class Monitor:
                     lines.append("config: light limits removed; the blue share judges the light again")
                 else:
                     lines.append(f"config: light limits {_limits_text(wanted.light_kelvin)} K, as the config file asks")
+            if wanted.humidity_percent != before.humidity_percent:
+                self.verdict_memory.forget("humidity dry")
+                self.verdict_memory.forget("humidity damp")
+                humidity_text = None if wanted.humidity_percent is None else _ranges_text(wanted.humidity_percent)
+                lines.append(_optional_limits_line("humidity", humidity_text, "%RH"))
+            if wanted.pressure_hpa != before.pressure_hpa:
+                self.verdict_memory.forget("pressure")
+                pressure_text = None if wanted.pressure_hpa is None else _limits_text(wanted.pressure_hpa)
+                lines.append(_optional_limits_line("pressure", pressure_text, "hPa"))
             self.bands = wanted
             for line in lines:
                 self.report(line)

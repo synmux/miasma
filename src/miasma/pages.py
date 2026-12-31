@@ -22,6 +22,7 @@ from miasma.components import (
     draw_quantity_chip,
     draw_screen_header,
     draw_segmented_control,
+    draw_short_verdict_tile,
     draw_spectrum_chart,
     draw_tile_notice,
     draw_verdict_card,
@@ -43,7 +44,7 @@ from miasma.layout import (
     PAGE_COUNT,
     SCREEN,
     TILES_TOP,
-    VERDICT_QUANTITIES,
+    VERDICT_TILE_HEIGHT,
     history_chip_rect,
     home_light_tile_rect,
     home_tile_rect,
@@ -177,9 +178,9 @@ def page_regions(page: int, navigator: "Navigator", monitor: "Monitor") -> "list
         )
         regions.append(Region(CARD_KIND, CARD, card_view(verdicts)))
         for index, verdict in enumerate(verdicts):
-            quantity = VERDICT_QUANTITIES[index]
+            quantity = verdict.quantity
             target = (OPENS_PAGE, LIGHT) if quantity == "light" else (OPENS_HISTORY, quantity)
-            regions.append(Region(VERDICT_TILE, verdict_tile_rect(index), verdict, targets=(target,)))
+            regions.append(Region(VERDICT_TILE, verdict_tile_rect(index, len(verdicts)), verdict, targets=(target,)))
         return regions
     if page == HISTORY:
         quantity = navigator.history_quantity
@@ -268,9 +269,12 @@ def draw_region(
     elif kind == LIGHT_TILE and isinstance(view, LightTileView):
         draw_light_tile(display, pens, rect, view.state, view.kelvin, view.word, view.colour, pressed)
     elif kind == VERDICT_TILE and isinstance(view, ReadingVerdict):
-        draw_verdict_tile(
-            display, pens, rect, view.quantity, view.label, view.reading, view.level, view.advice, pressed
-        )
+        if rect[3] < VERDICT_TILE_HEIGHT:
+            draw_short_verdict_tile(display, pens, rect, view.quantity, view.label, view.reading, view.level, pressed)
+        else:
+            draw_verdict_tile(
+                display, pens, rect, view.quantity, view.label, view.reading, view.level, view.advice, pressed
+            )
     elif kind == RANGE and isinstance(view, int):
         pressed_index = None
         if pressed_target is not None and pressed_target[0] == PICKS_RANGE and pressed_target[1] in RANGES:
