@@ -7,7 +7,8 @@ stale, poor or foul, and a reading at stale or worse brings a line of advice, ex
 room can change. A reading that cannot be judged has no level: a missing sensor, the PMSA003I while it settles, the gas
 resistance, humidity and pressure unless the config file gives them boundaries, light under 10 lux, and the blue share
 outside the evening and the night. The worst level decides, and when two readings share it the first in tile order
-names it. The pressure's level stays on its own tile, because it judges the weather and not the room's air.
+names it. The verdict is for what someone in the room can change, such as by opening a window, so the pressure's
+level stays on its own tile.
 
 The rules, each from docs/Verdicts.md, which gives the sources:
 
@@ -137,7 +138,8 @@ LABELS = {
     "humidity": "Humidity",
     "pressure": "Pressure",
 }
-# Readings whose level shows on their own tile and never decides a card, which syn chose for the pressure on 2026-12-31.
+# Readings whose level shows on their own tile and never decides a card, because nobody in the room can change them. syn
+# chose that for the pressure on 2026-12-31.
 TILE_ONLY_QUANTITIES = ("pressure",)
 
 
