@@ -51,6 +51,8 @@ from miasma.telemetry import telemetry_payload
 from miasma.trust_bundle import TrustBundle
 from miasma.ui import Ui
 from miasma.wifi import WifiLink, open_station
+from miasma.wifi_events import RadioTrace
+from miasma.wifi_test import WifiTest
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -71,20 +73,22 @@ def _start_network(
     monitor: Monitor,
     log_relay: "LogRelay | None",
     on_network_time: "Callable[[int], object]",
-) -> "tuple[NetworkService, WifiLink] | None":
-    """The network service and its Wi-Fi link, or None when secrets.py names no Wi-Fi network."""
+) -> "tuple[NetworkService, WifiTest] | None":
+    """The network service and the Wi-Fi test that it reaches its link through, or None when secrets.py names no
+    Wi-Fi network."""
     if credentials is None:
         log("network: off, because secrets.py has no WIFI_SSID and WIFI_PASSWORD")
         return None
     ssid, password = credentials
     wifi = WifiLink(open_station(), ssid, password)
+    wifi_test = WifiTest(wifi, RadioTrace(wifi.wlan))
 
     def telemetry() -> bytes:
         epoch_s = monitor.now_s() if monitor.clock_set else None
         return telemetry_payload(monitor.conditions, running_ms() // 1000, epoch_s)
 
     network = NetworkService(
-        wifi,
+        wifi_test,
         clock_ready=lambda: monitor.clock_set,
         mqtt=MqttLink(_client_id(), credentials=mqtt_credentials()),
         telemetry=telemetry,
@@ -94,7 +98,7 @@ def _start_network(
         trust_bundle=TrustBundle(),
         on_config=lambda config: monitor.apply_verdict_limits(config.verdict_limits),
     )
-    return network, wifi
+    return network, wifi_test
 
 
 def _log_values(values: str):
@@ -181,10 +185,11 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     started = _start_network(credentials, monitor, log_relay, network_time_set)
     network = None
     if started is not None:
-        network, wifi = started
+        network, wifi_test = started
         started_network = network
         sources.network = network
-        sources.wifi = wifi
+        sources.wifi = wifi_test.link
+        sources.wifi_test = wifi_test
 
         def restart(command: dict):
             """The `restart` command: send what the log holds, say goodbye to the broker, save the card log, and
@@ -211,12 +216,18 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
             log(f"network: {network.status_text()}")
 
     ui.start()
-    run_live_readout(
-        readout,
-        ui.after_run,
-        duration_ms,
-        log_heartbeat,
-        _log_values,
-        idle=ui.idle,
-        background=None if network is None else network.tick,
-    )
+    try:
+        run_live_readout(
+            readout,
+            ui.after_run,
+            duration_ms,
+            log_heartbeat,
+            _log_values,
+            idle=ui.idle,
+            background=None if network is None else network.tick,
+        )
+    finally:
+        # A Wi-Fi test that is running holds a second console, which would feed the radio's lines to the REPL that
+        # `just screenshot` and mpremote talk to.
+        if sources.wifi_test is not None:
+            sources.wifi_test.trace.stop()

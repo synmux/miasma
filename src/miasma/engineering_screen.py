@@ -1,8 +1,9 @@
-"""The engineering screen: the live readout of every sensor, the network, MQTT, the system and the log, one tab each.
+"""The engineering screen: the live readout of every sensor, the network, the Wi-Fi test, MQTT, the system and the log,
+one tab each.
 
 Nothing in the main pages leads here. Three taps on a page's header strip open it, as `miasma.navigation` explains,
 and it never times out. A swipe, or a tap in the left or right third, turns the tab, and a tap in the centre third
-closes the screen. The header names the tab, and the paw dots on its right show where it sits among the five.
+closes the screen. The header names the tab, and the paw dots on its right show where it sits among the six.
 
 The sensors tab is the live readout's rows, in channel order: the name in `ok-ink` and the lines in `ink` while
 readings arrive, both in `ink-faint` while the sensor starts, and both in `fail-ink`, with the sensor check's label,
@@ -15,6 +16,10 @@ the rows below. Each row is its own opaque strip, so `refresh()`, once a second,
 or the whole tab when its rows moved. The log tab shows the console's latest lines in the prose font, newest at the
 bottom, and redraws when a line has arrived.
 
+The Wi-Fi tab has the button that starts and stops the test, the signal in large figures, to be read from across the
+room, the link's state, the access points heard, and the test's log, newest at the bottom. Each part is one opaque
+rectangle, drawn again only when what it shows has changed.
+
 As UI code, this module has only the smoke runs in tests/test_ui.py. Check its layout on the device, as AGENTS.md
 describes, with placeholder sources, because the network tab shows the network's name.
 """
@@ -24,8 +29,10 @@ import time
 from micropython import const
 
 from miasma.components import (
+    draw_button,
     draw_info_row,
     draw_log_rows,
+    draw_numeral,
     draw_paw_dots,
     draw_readout_panel,
     draw_screen_header,
@@ -35,20 +42,30 @@ from miasma.engineering_views import (
     FAINT,
     GOOD,
     HEADING,
+    NORMAL,
     WARN,
     EngineeringSources,
     log_rows,
     tab_lines,
+    wifi_test_view,
     wrap_text,
 )
+from miasma.layout import (
+    WIFI_TEST_BUTTON,
+    WIFI_TEST_HEARD,
+    WIFI_TEST_LOG,
+    WIFI_TEST_SIGNAL,
+    WIFI_TEST_STATE,
+)
 from miasma.live_readout import FAILED, LIVE
-from miasma.navigation import ENGINEERING_TAB_NAMES, ENGINEERING_TABS, LOG_TAB, SENSORS_TAB
+from miasma.navigation import ENGINEERING_TAB_NAMES, ENGINEERING_TABS, LOG_TAB, SENSORS_TAB, WIFI_TAB
 from miasma.theme import BODY_SCALE, FONT, LINE_PITCH, PROSE_FONT, PROSE_PITCH, PROSE_SCALE
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from picographics import PicoGraphics
 
+    from miasma.engineering_views import WifiTestView
     from miasma.live_readout import ReadoutRow
     from miasma.theme import Pens
 
@@ -66,11 +83,12 @@ NAME_GAP = const(12)
 # The widest label on the network, MQTT and system tabs, which sets where their values start.
 WIDEST_LABEL = "telemetry"
 LOG_TEXT_INSET = const(4)
+SIGNAL_UNIT = "dBm"
 
 
 class EngineeringScreen:
     """Where each tab's rows go, worked out from the screen width and the rows, and the drawing of the whole screen,
-    of one sensor row, or of what changed on the tab in view. `sources` feeds the network, MQTT, system and log tabs."""
+    of one sensor row, or of what changed on the tab in view. `sources` feeds every tab but the sensors'."""
 
     def __init__(
         self,
@@ -97,15 +115,16 @@ class EngineeringScreen:
         self.content_rect = (MARGIN // 2, ROWS_TOP, screen_width - MARGIN, screen_width - ROWS_TOP - MARGIN // 2)
         self.info_value_x = MARGIN + display.measure_text(WIDEST_LABEL, BODY_SCALE) + NAME_GAP
         self.info_row_limit = self.content_rect[3] // LINE_PITCH
-        self.log_row_limit = (self.content_rect[3] - 2) // PROSE_PITCH
         self._shown_rows: "list[Row]" = []
         self._shown_log_count = -1
+        self._shown_wifi_parts: "dict[tuple[int, int, int, int], object]" = {}
 
     def show(self, tab: int):
         """Make `tab` the tab in view. `draw_all()` then draws it."""
         self.tab = tab
         self._shown_rows = []
         self._shown_log_count = -1
+        self._shown_wifi_parts = {}
 
     def draw_all(self, now_ms=None):
         """Clear the screen and draw the header and the tab in view. `now_ms` is a `time.ticks_ms()` value, or None
@@ -121,6 +140,8 @@ class EngineeringScreen:
                 self.draw_row(row_index)
         elif self.tab == LOG_TAB:
             self._draw_log()
+        elif self.tab == WIFI_TAB:
+            self._draw_wifi_test(now_ms)
         else:
             self._draw_info(self._info_rows(now_ms))
 
@@ -155,6 +176,8 @@ class EngineeringScreen:
         tab redraws its rows after their runs instead, so it returns none."""
         if self.tab == SENSORS_TAB:
             return []
+        if self.tab == WIFI_TAB:
+            return self._draw_wifi_test(now_ms)
         if self.tab == LOG_TAB:
             tail = self.sources.log_tail
             if tail is None or tail.added == self._shown_log_count:
@@ -226,16 +249,75 @@ class EngineeringScreen:
             return pens.ink_faint
         return pens.ink
 
-    def _draw_log(self):
+    def _draw_wifi_test(self, now_ms) -> "list[tuple[int, int, int, int]]":
+        """Draw each part of the Wi-Fi tab that has changed since it was last drawn, and return their rectangles."""
+        view = wifi_test_view(self.sources, now_ms)
+        drawn = []
+        for rect, shows, draw in (
+            (WIFI_TEST_BUTTON, (view.button, view.running), self._draw_wifi_button),
+            (WIFI_TEST_SIGNAL, (view.signal, view.signal_tone), self._draw_wifi_signal),
+            (WIFI_TEST_STATE, (view.state, view.network), self._draw_wifi_state),
+            (WIFI_TEST_HEARD, view.heard, self._draw_wifi_heard),
+            (WIFI_TEST_LOG, view.log, self._draw_wifi_log),
+        ):
+            if self._shown_wifi_parts.get(rect) != shows:
+                draw(view)
+                self._shown_wifi_parts[rect] = shows
+                drawn.append(rect)
+        return drawn
+
+    def _draw_wifi_button(self, view: "WifiTestView"):
+        if view.button:
+            draw_button(self.display, self.pens, WIFI_TEST_BUTTON, view.button, not view.running)
+
+    def _draw_wifi_signal(self, view: "WifiTestView"):
+        draw_numeral(
+            self.display, self.pens, WIFI_TEST_SIGNAL, view.signal, SIGNAL_UNIT, self._pen_for(view.signal_tone)
+        )
+
+    def _draw_wifi_state(self, view: "WifiTestView"):
+        text, tone = view.state
+        self._draw_wifi_rows(WIFI_TEST_STATE, [("state", text, tone), ("network", view.network, NORMAL)])
+
+    def _draw_wifi_heard(self, view: "WifiTestView"):
+        self._draw_wifi_rows(WIFI_TEST_HEARD, view.heard)
+
+    def _draw_wifi_rows(self, rect: "tuple[int, int, int, int]", lines: "list[tuple[str, str, str]]"):
+        """`lines` one to a row from the top of `rect`, as many as fit, with any rows left over cleared."""
+        x, y, width, height = rect
+        self.display.set_pen(self.pens.surface)
+        self.display.rectangle(x, y, width, height)
+        for index, (label, value, tone) in enumerate(lines[: height // LINE_PITCH]):
+            row_rect = (x, y + index * LINE_PITCH, width, LINE_PITCH)
+            value_x = MARGIN if tone == HEADING else self.info_value_x
+            draw_info_row(
+                self.display,
+                self.pens,
+                row_rect,
+                MARGIN,
+                value_x,
+                label,
+                value,
+                self._pen_for(tone),
+                tone == HEADING,
+            )
+
+    def _draw_wifi_log(self, view: "WifiTestView"):
+        self._draw_log_lines(WIFI_TEST_LOG, view.log)
+
+    def _draw_log_lines(self, rect: "tuple[int, int, int, int]", lines: "list[str]"):
+        """The last of `lines` that fit in `rect`, newest at the bottom, in the prose font."""
         display = self.display
-        tail = self.sources.log_tail
-        lines = [] if tail is None else tail.lines()
-        text_x = self.content_rect[0] + LOG_TEXT_INSET
-        width = self.content_rect[2] - 2 * LOG_TEXT_INSET
+        text_x = rect[0] + LOG_TEXT_INSET
+        width = rect[2] - 2 * LOG_TEXT_INSET
+        row_limit = (rect[3] - 2) // PROSE_PITCH
         display.set_font(PROSE_FONT)
-        rows = log_rows(lines, self.log_row_limit, width, lambda text: display.measure_text(text, PROSE_SCALE))
+        rows = log_rows(lines, row_limit, width, lambda text: display.measure_text(text, PROSE_SCALE))
         display.set_font(FONT)
-        if tail is None:
-            rows = ["The log is not kept on this screen."]
-        draw_log_rows(display, self.pens, self.content_rect, text_x, rows, PROSE_PITCH)
+        draw_log_rows(display, self.pens, rect, text_x, rows, PROSE_PITCH)
+
+    def _draw_log(self):
+        tail = self.sources.log_tail
+        lines = ["The log is not kept on this screen."] if tail is None else tail.lines()
+        self._draw_log_lines(self.content_rect, lines)
         self._shown_log_count = -1 if tail is None else tail.added

@@ -2,7 +2,7 @@
 
 A labelled action, such as `Set the clock` or `Back`. Primary is lime and is the one thing a screen is for; secondary sits on `surface-tile`.
 
-**Status:** proposal; not in `src/` yet. Miasma's screens take taps and swipes, but no screen has a button.
+**Status:** in `src/miasma/components.py`, as `draw_button()`, for the engineering screen's Wi-Fi tab, the only button that Miasma has. That one keeps a fixed width while its label changes, and it has no `pressed` state, because the tab redraws as soon as the finger lifts.
 
 ## Provide
 

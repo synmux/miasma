@@ -23,7 +23,7 @@ Miasma shows four pages, after a splash screen and a check of every sensor, and 
 
 Miasma saves the history and a copy of its log to the microSD card. Over Wi-Fi it sets its clock from a network time server, and every 10 minutes it checks a config file on syn.horse. It publishes telemetry and its log to an MQTT broker, a server that relays messages, and it takes the `restart` and `check_config` commands from that broker.
 
-Three taps on a page's header open the engineering screen, with tabs for the sensors, the network, MQTT, the system, and the log.
+Three taps on a page's header open the engineering screen, with tabs for the sensors, the network, a Wi-Fi test, MQTT, the system, and the log. The Wi-Fi test joins over and over, and shows the signal and why each join fails.
 
 It keeps running when any sensor is missing, or the I2C multiplexer that connects them all.
 
@@ -89,7 +89,7 @@ The `src/miasma/` package falls into six groups:
 - `conditions` picks which sensor to trust for each quantity, `history` keeps the last hour and day, `monitor` ties them to the clock, and `verdicts` and `twilight` judge the readings.
 - `ui`, `navigation`, and `touch_gestures` handle touches, `pages`, `views`, and `layout` decide what each page shows, and `components`, `theme`, and `draw` draw it in the design system from `frontend/`.
 - `storage`, `console`, `card_log`, `log_tail`, and `restarts` write files and keep the log.
-- `network_service` runs `wifi`, `network_time`, `remote_config`, `trust_bundle`, and `mqtt_link`, each in small steps.
+- `network_service` runs `wifi`, through `wifi_test`, `network_time`, `remote_config`, `trust_bundle`, and `mqtt_link`, each in small steps.
 
 Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree.
 
@@ -100,7 +100,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 - The reset button does not free a stuck I2C bus. When every sensor row turns red, keep the log, then unplug the Presto's USB-C power and plug it back in. [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus) explains why.
 - Only one program can hold the serial port. Stop `just logger`, or disconnect MicroPico in Visual Studio Code, before you run a recipe.
 - Backups are encrypted and committed. A `just backup` that fails can leave an unencrypted copy, with `secrets.py` inside, in `backups/`. Delete it.
-- Screenshots stay out of git because the engineering screen's network tab shows the Wi-Fi network's name.
+- Screenshots stay out of git because the engineering screen's network and Wi-Fi test tabs show the Wi-Fi network's name.
 - Keep the lightning sensor away from electronics. Next to the Presto or a laptop, the AS3935 reports interference and false strikes.
 - Keep the Presto's location out of the repository, which is public.
 - Never run MicroPico's **Initialize MicroPico Project** command here. It overwrites the `.vscode` settings.

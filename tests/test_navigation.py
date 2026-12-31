@@ -6,6 +6,7 @@ from miasma.layout import (
     HEADER_HEIGHT,
     HISTORY_RANGE_CONTROL,
     SCREEN,
+    WIFI_TEST_BUTTON,
     history_chip_rect,
     home_light_tile_rect,
     home_tile_rect,
@@ -23,9 +24,11 @@ from miasma.navigation import (
     IDLE_RETURN_MS,
     LIGHT,
     LOG_TAB,
+    MQTT_TAB,
     NETWORK_TAB,
     SENSORS_TAB,
     VERDICTS,
+    WIFI_TAB,
     Navigator,
 )
 from miasma.touch_gestures import LIFT, PRESS, SLIDE, SWIPE_LEFT, SWIPE_RIGHT, TAP, TouchEvent
@@ -249,6 +252,69 @@ def test_the_engineering_screen_opens_on_the_tab_it_closed_on():
         driver.tap(HEADER_POINT)
     assert driver.navigator.engineering
     assert driver.navigator.engineering_tab == NETWORK_TAB
+
+
+def on_the_wifi_tab(wifi_test_available: bool = True) -> Driver:
+    """A driver with the engineering screen open on its Wi-Fi tab, past the spell in which gestures do not count."""
+    driver = Driver()
+    driver.navigator.engineering = True
+    driver.navigator.engineering_tab = WIFI_TAB
+    driver.navigator.wifi_test_available = wifi_test_available
+    driver.now_ms += ENGINEERING_EXIT_GRACE_MS + 100
+    return driver
+
+
+def test_the_wifi_tab_comes_straight_after_the_network_tab():
+    assert ENGINEERING_TABS.index(WIFI_TAB) == ENGINEERING_TABS.index(NETWORK_TAB) + 1
+    assert ENGINEERING_TAB_NAMES[WIFI_TAB] == "Wi-Fi test"
+
+
+def test_the_button_starts_and_stops_the_wifi_test_wherever_on_it_the_tap_lands():
+    left, top, width, height = WIFI_TEST_BUTTON
+    for point in (centre(WIFI_TEST_BUTTON), (left, top), (left + width - 1, top + height - 1)):
+        driver = on_the_wifi_tab()
+        assert driver.navigator.wifi_test_on is False
+        assert driver.tap(point) is True
+        assert driver.navigator.wifi_test_on is True
+        assert driver.navigator.engineering and driver.navigator.engineering_tab == WIFI_TAB
+        assert driver.tap(point) is True
+        assert driver.navigator.wifi_test_on is False
+        assert driver.navigator.engineering and driver.navigator.engineering_tab == WIFI_TAB
+
+
+def test_a_swipe_that_starts_on_the_button_turns_the_tab_without_pressing_it():
+    driver = on_the_wifi_tab()
+    assert driver.gesture(SWIPE_LEFT, centre(WIFI_TEST_BUTTON)) is True
+    assert driver.navigator.engineering_tab == MQTT_TAB
+    assert driver.navigator.wifi_test_on is False
+
+
+def test_leaving_the_wifi_tab_by_any_way_stops_the_test():
+    for leave in (
+        lambda driver: driver.gesture(SWIPE_LEFT, MIDDLE_BLANK),
+        lambda driver: driver.gesture(SWIPE_RIGHT, MIDDLE_BLANK),
+        lambda driver: driver.tap((10, 300)),
+        lambda driver: driver.tap((SCREEN - 10, 300)),
+        lambda driver: driver.tap(MIDDLE_BLANK),
+    ):
+        driver = on_the_wifi_tab()
+        driver.tap(centre(WIFI_TEST_BUTTON))
+        assert driver.navigator.wifi_test_on
+        assert leave(driver) is True
+        assert driver.navigator.wifi_test_on is False
+
+
+def test_the_buttons_place_is_blank_on_other_tabs_and_where_there_is_no_network():
+    left, top, width, height = WIFI_TEST_BUTTON
+    in_the_centre_third = (left + width - 5, top + height // 2)
+    driver = on_the_wifi_tab(wifi_test_available=False)
+    assert driver.tap(in_the_centre_third) is True
+    assert not driver.navigator.engineering
+    driver = on_the_wifi_tab()
+    driver.navigator.engineering_tab = NETWORK_TAB
+    assert driver.tap(in_the_centre_third) is True
+    assert not driver.navigator.engineering
+    assert driver.navigator.wifi_test_on is False
 
 
 def test_pages_other_than_home_return_home_after_a_spell_untouched():

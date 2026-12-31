@@ -1,10 +1,11 @@
 """What each tab of the engineering screen shows, worked out without a display, so the tests can check it.
 
-The screen's tabs are in `miasma.navigation`: the sensors, the network, MQTT, the system, and the log. The sensors tab
-draws the live readout's rows, as it always has. This module works out the other four. `tab_lines()` returns a tab's
-lines, each a (label, value, tone) tuple: a heading has the tone HEADING and an empty value, and a line with an empty
-label runs the whole width, for a host name or a topic. The tone picks the value's colour. `log_rows()` lays the log's
-lines out in rows that fit the screen, newest at the bottom.
+The screen's tabs are in `miasma.navigation`: the sensors, the network, the Wi-Fi test, MQTT, the system, and the log.
+The sensors tab draws the live readout's rows, as it always has. This module works out the others. `tab_lines()`
+returns the lines of the network, MQTT or system tab, each a (label, value, tone) tuple: a heading has the tone HEADING
+and an empty value, and a line with an empty label runs the whole width, for a host name or a topic. The tone picks the
+value's colour. `wifi_test_view()` gives the Wi-Fi tab's parts. `log_rows()` lays a log's lines out in rows that fit
+the screen, newest at the bottom.
 
 Everything here reads state that the network service, the link objects and the bus guard keep, and changes none of
 it. In particular it never calls `NetworkService.status_text()`, which resets the heartbeat's slowest tick. The screen
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     from miasma.monitor import Monitor
     from miasma.network_service import NetworkService
     from miasma.wifi import WifiLink
+    from miasma.wifi_test import WifiTest
 
     Line = tuple[str, str, str]
 
@@ -78,6 +80,7 @@ class EngineeringSources:
         reset_cause: "int | None" = None,
         name_server: "Callable[[], str] | None" = None,
         light_matrix_problems: "list[str] | None" = None,
+        wifi_test: "WifiTest | None" = None,
     ):
         self.readout = readout
         self.network = network
@@ -92,6 +95,7 @@ class EngineeringSources:
         self.name_server = name_server
         # A line for each matrix file that `miasma.light_matrix` passed over.
         self.light_matrix_problems = light_matrix_problems or []
+        self.wifi_test = wifi_test
 
 
 def duration_text(duration_ms: int) -> str:
@@ -245,6 +249,66 @@ def network_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
     if bundle is not None and bundle.last_problem:
         lines.append(("failed", bundle.last_problem, BAD))
     return lines
+
+
+class WifiTestView:
+    """The Wi-Fi tab: the button's words, or none where there is no network to test, whether the test runs, the signal
+    in dBm and its tone, the link's state and its tone, the network's name in quotation marks, so that a stray space
+    shows, the access points heard as lines, and the test's log."""
+
+    def __init__(self, button: str, running: bool, state: "tuple[str, str]"):
+        self.button = button
+        self.running = running
+        self.signal = UNKNOWN
+        self.signal_tone = FAINT
+        self.state = state
+        self.network = ""
+        self.heard: "list[Line]" = []
+        self.log: "list[str]" = []
+
+
+def wifi_test_view(sources: EngineeringSources, now_ms) -> WifiTestView:
+    """What the Wi-Fi tab shows. Never raises: a fault becomes the state."""
+    test = sources.wifi_test
+    if test is None:
+        return WifiTestView("", False, ("off: secrets.py has no network", BAD))
+    try:
+        return _wifi_test_view(test, now_ms)
+    except Exception as error:  # noqa: BLE001 - the screen must never stop the monitor
+        return WifiTestView("", test.running, (f"{type(error).__name__}: {error}", BAD))
+
+
+def _wifi_test_view(test: "WifiTest", now_ms) -> WifiTestView:
+    link = test.link
+    view = WifiTestView("Stop the test" if test.running else "Start the test", test.running, ("", NORMAL))
+    signal = test.signal_dbm()
+    if signal is not None:
+        view.signal = str(signal)
+        view.signal_tone = signal_tone(signal)
+    view.network = f'"{link.ssid}"'
+    trying = f"try {test.tries}" if test.running else ""
+    if link.state == UP:
+        address = link.address_and_mask()
+        view.state = ("joined" if address is None else f"joined, {address[0]}", GOOD)
+    elif link.state == JOINING:
+        joining = f"joining for {link.join_ms // 1000} s"
+        view.state = (f"{trying}, {joining}" if trying else joining, NORMAL)
+    else:
+        wait_s = link.next_join_in_s()
+        if not test.running:
+            view.state = ("down" if wait_s is None else f"down, next join in {wait_s} s", BAD)
+        elif test.tries:
+            view.state = (f"not joined, try {test.tries + 1} in {wait_s or 0} s", BAD)
+        else:
+            view.state = ("scanning", NORMAL)
+    if test.running and test.scans:
+        in_scans = f"in {test.scans_heard} of {test.scans} scans"
+        view.heard.append((f"Heard {len(test.heard) or 'none'} now, {in_scans}", "", HEADING))
+        for point in test.heard:
+            details = f"{point.dbm} dBm  {point.security}  ends {point.tail}"
+            view.heard.append((f"ch {point.channel}", details, signal_tone(point.dbm)))
+    view.log = list(test.lines)
+    return view
 
 
 def mqtt_lines(sources: EngineeringSources, now_ms) -> "list[Line]":

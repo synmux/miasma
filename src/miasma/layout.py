@@ -69,6 +69,14 @@ CHIPS_TOP = const(SCREEN - MARGIN - CHIP_HEIGHT)
 # A tap on blank space left of this x turns back a page, and right of SCREEN - SIDE_THIRD_WIDTH turns forward.
 SIDE_THIRD_WIDTH = const(SCREEN // 3)
 
+# The engineering screen's Wi-Fi tab: the button with the signal to its right, two rows for the link's state and the
+# network's name, up to six rows for the access points heard, and the test's log.
+WIFI_TEST_BUTTON = (12, 46, 200, TOUCH_MIN)
+WIFI_TEST_SIGNAL = (224, 46, 250, TOUCH_MIN)
+WIFI_TEST_STATE = (6, 102, 468, 32)
+WIFI_TEST_HEARD = (6, 138, 468, 96)
+WIFI_TEST_LOG = (6, 238, 468, 236)
+
 
 def contains(rect: "tuple[int, int, int, int]", x: int, y: int) -> bool:
     """Whether the point (x, y) lies inside `rect`."""
