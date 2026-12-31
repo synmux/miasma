@@ -19,7 +19,7 @@ Miasma shows four pages, after a splash screen and a check of every sensor, and 
 1. Home shows the time, one verdict card for the room, and six tiles of readings.
 2. Verdicts judges CO2, PM2.5, gas, and light, each on five levels from `fresh` to `foul`, with advice for the bad ones. The worst of those levels sets Home's card.
 3. History charts one quantity over the last hour or the last day.
-4. Light shows the light's own verdict and a chart of the AS7343's 12 bands.
+4. Light shows the light's own verdict, its colour temperature, and a chart of the AS7343's 12 bands.
 
 Miasma saves the history and a copy of its log to the microSD card. Over Wi-Fi it sets its clock from a network time server, and every 10 minutes it checks a config file on syn.horse. It publishes telemetry and its log to an MQTT broker, a server that relays messages, and it takes the `restart` and `check_config` commands from that broker.
 
@@ -111,7 +111,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto. These parts are designed or planned but not built:
 
 - Over-the-air updates. The finished Presto goes to Mog, so a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) has the design and the decisions that syn still has to make.
-- Colour temperature. The Light page shows `--` until Miasma has a matrix from the AS7343's bands to colour. The plan is "Light curves" in [`_human/TODO.md`](_human/TODO.md).
+- A calibration of the light. The colour temperature works, but nobody has checked it against a lamp of known colour, and the two matrices that Miasma can use disagree by about a fifth. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) explains. syn plans a calibration on the Presto, under "Light curves" in [`_human/TODO.md`](_human/TODO.md).
 - A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
 - Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
 
@@ -150,8 +150,8 @@ The MIT licence in [LICENSE](LICENSE) covers Miasma. The vendored files in `stub
 
 Miasma takes no code from GPL projects, because distributing it combined with Miasma would put the whole program under the GPL. It can use their data, kept in a folder that carries its own licence.
 
-ESPHome's table that turns the AS7343's bands into CIE XYZ colour coordinates is planned for `src/miasma/data/esphome/`, under its original GPL-3.0-only licence. The folder holds the JSON, a REUSE `.license` file beside it, a `LICENSE` with the GPL's text, and a `README.md` that says the root MIT licence does not cover the folder. `just deploy` copies the folder to the Presto with the rest of `src/`, so the licence travels with the data.
+ESPHome's table that turns the AS7343's bands into CIE XYZ colour coordinates is in `src/miasma/data/esphome/`, under its original GPL-3.0-only licence. The folder holds the JSON, a REUSE `.license` file beside it, a `LICENSE` with the GPL's text, and a `README.md` that says the root MIT licence does not cover the folder. `just deploy` copies the folder to the Presto with the rest of `src/`, so the licence travels with the data.
 
-Two rules keep the rest of Miasma under MIT: the file stays data, never imported as code or compiled in, and Miasma works without the folder, falling back to a matrix of its own in `src/miasma/data/`. Nothing in the repository works this way yet. "Light curves" in [`_human/TODO.md`](_human/TODO.md) plans the first case.
+Two rules keep the rest of Miasma under MIT: the file stays data, never imported as code or compiled in, and Miasma works without the folder, falling back to a matrix of its own, under MIT, in `src/miasma/data/`. Its numbers appear in no MIT file, test or page. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) says how Miasma chooses between the two.
 
 GitHub must keep reporting MIT alone, so that nobody takes Miasma for GPL or dual-licensed. It detects licences with licensee, which reads the licence files at the repository root, such as `LICENSE`, `COPYING`, and `LICENSE-GPL`, the root `LICENSES/` folder, and, by default, the "Licence" section of this file up to the next heading. So the repository has no other licence file at the root or in `LICENSES/`, and this file mentions other licences only under this subheading. A `LICENSE` in a subfolder does not affect the result. To check, install licensee with `gem install licensee` and run `licensee detect .` at the root. It must report MIT and nothing else.

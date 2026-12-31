@@ -77,6 +77,7 @@ class EngineeringSources:
         boot_count: "int | None" = None,
         reset_cause: "int | None" = None,
         name_server: "Callable[[], str] | None" = None,
+        light_matrix_problems: "list[str] | None" = None,
     ):
         self.readout = readout
         self.network = network
@@ -89,6 +90,8 @@ class EngineeringSources:
         self.boot_count = boot_count
         self.reset_cause = reset_cause
         self.name_server = name_server
+        # A line for each matrix file that `miasma.light_matrix` passed over.
+        self.light_matrix_problems = light_matrix_problems or []
 
 
 def duration_text(duration_ms: int) -> str:
@@ -328,9 +331,17 @@ def system_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
             ("clears", f"freed {guard.freed_count}, stuck {guard.stuck_count}", WARN if guard.stuck_count else NORMAL)
         )
 
+    monitor = sources.monitor
+    if monitor is not None:
+        matrix = monitor.conditions.light_matrix
+        lines.append(
+            ("light", "no XYZ matrix", WARN) if matrix is None else ("light", f"{matrix['name']} XYZ matrix", NORMAL)
+        )
+    for problem in sources.light_matrix_problems:
+        lines.append(("skipped", problem, BAD))
+
     lines.append(("Storage", "", HEADING))
     lines.append(("card", "mounted" if sources.card_mounted else "not mounted", GOOD if sources.card_mounted else WARN))
-    monitor = sources.monitor
     if monitor is not None:
         lines.append(("history", "saved to the card" if monitor.store.enabled else "RAM only", NORMAL))
 

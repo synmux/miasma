@@ -31,12 +31,24 @@ The rules, each from docs/Verdicts.md, which gives the sources:
 - The blue share counts only in `miasma.twilight`'s window, in the evening and at night, at 10 lux or more, against
   `miasma.light`'s limits. On Home and the Verdicts page it counts as LIGHT_LEVEL_CAP at worst, because no source sets
   a harm threshold for a blue share. The Light page keeps all five levels.
+- When the config file's `light_kelvin` gives boundaries, the light is judged on its colour temperature against them, to
+  the nearest 100 K as the screens show it, with the same window, floor and cap. A light too far from white to have a
+  temperature is still judged on its blue share.
 """
 
 from micropython import const
 
 from miasma.layout import VERDICT_QUANTITIES
-from miasma.light import BLUE_SHARE_LIMITS, blue_share, is_dark, visible_irradiance
+from miasma.light import (
+    BLUE_SHARE_LIMITS,
+    blue_share,
+    cct_colour,
+    describe_cct,
+    format_cct,
+    is_dark,
+    shown_cct,
+    visible_irradiance,
+)
 from miasma.twilight import blue_light_window, in_blue_light_window
 from miasma.views import DECIMALS, NoticeView, View, format_value
 
@@ -71,6 +83,9 @@ GAS_MARGIN_FRACTION = 0.1
 # 10 lux of daylight-like light, at about 7 mW/m2 over the visible bands per lux. Below it there is no light verdict.
 LIGHT_FLOOR_MW_PER_M2 = 70.0
 LIGHT_MARGIN = 0.01
+# The same step in mired (1e6 / kelvin), the scale on which equal steps of a lamp's temperature look equal. syn's lamp
+# goes from its warmest to its coolest in about 11 points of blue share and 220 mired, so one point is 20 mired.
+LIGHT_MARGIN_MIRED = const(20)
 LIGHT_LEVEL_CAP = "stale"
 
 ADVICE = {
@@ -92,9 +107,9 @@ class Bands:
     """The boundaries between the five levels that judging uses. `co2` and `particles` are level-limit tuples, as
     `level_for()` takes them, holding the highest value of each level, in ppm and ug/m3. `gas_kohm` is None unless the
     config file gives it, and then the gas resistance has a level. Its tuple holds the lowest value of each level in
-    kohm, the unit of `Conditions` and `History`, because a lower resistance means more VOCs. `light_kelvin` is the
-    config file's colour temperature boundaries, kept for when Miasma measures colour temperature and judged by nothing
-    yet, so it is None unless the file gives it."""
+    kohm, the unit of `Conditions` and `History`, because a lower resistance means more VOCs. `light_kelvin` is None
+    unless the config file gives it, and then the light is judged on its colour temperature instead of its blue share.
+    Its tuple holds the highest value of each level in kelvin."""
 
     def __init__(
         self,
@@ -194,7 +209,9 @@ class LightWellView(View):
 
 
 class VerdictMemory:
-    """Each reading's last level, so that a level improves only once its value is a margin inside the better limit."""
+    """Each reading's last level, so that a level improves only once its value is a margin inside the better limit. The
+    limits that gave a level are kept with it, because a level from other limits, such as the light's from its
+    temperature while its blue share is being judged, says nothing about how near this value is to improving."""
 
     def __init__(self):
         self._levels = {}
@@ -209,8 +226,8 @@ class VerdictMemory:
     ) -> str:
         """Return the level to show for `key`, given the level that `value` reaches now. `margin_for_limit(limit)`
         gives the margin below a limit that the value must reach before the level improves past it."""
-        previous = self._levels.get(key)
-        if previous is not None and _rank(level) < _rank(previous):
+        previous, previous_limits = self._levels.get(key, (None, None))
+        if previous is not None and previous_limits == limits and _rank(level) < _rank(previous):
             settled = previous
             for candidate, upper in limits:
                 if _rank(candidate) >= _rank(previous):
@@ -219,7 +236,7 @@ class VerdictMemory:
                     settled = candidate
                     break
             level = settled
-        self._levels[key] = level
+        self._levels[key] = (level, limits)
         return level
 
     def forget(self, key: str):
@@ -365,7 +382,41 @@ def _light_level(share: float, memory: VerdictMemory, key: str) -> str:
     return memory.settle(key, level, share, BLUE_SHARE_LIMITS, lambda upper: LIGHT_MARGIN)
 
 
-def _light_verdict(conditions: "Conditions", now_s: int, clock_set: bool, memory: VerdictMemory) -> ReadingVerdict:
+def _kelvin_margin(upper: float) -> float:
+    """The kelvins between `upper` and the light that is LIGHT_MARGIN_MIRED warmer."""
+    return upper - 1e6 / (1e6 / upper + LIGHT_MARGIN_MIRED)
+
+
+def _judged_kelvin(conditions: "Conditions", light_kelvin: "tuple[tuple[str, float], ...] | None") -> "int | None":
+    """The colour temperature to judge the light on, as the screens show it, or None to judge it on its blue share."""
+    light = conditions.latest_light_colour()
+    if light_kelvin is None or light is None or light.kelvin is None:
+        return None
+    return shown_cct(light.kelvin)
+
+
+def _light_level_and_reason(
+    conditions: "Conditions",
+    share: float,
+    light_kelvin: "tuple[tuple[str, float], ...] | None",
+    memory: VerdictMemory,
+    key: str,
+) -> "tuple[str, str]":
+    """The light's level, on its temperature or its blue share, and what a card says about it. `key` is the memory's."""
+    kelvin = _judged_kelvin(conditions, light_kelvin)
+    if light_kelvin is None or kelvin is None:
+        return _light_level(share, memory, key), f"Blue light {_share_text(share)}"
+    level = memory.settle(key, level_for(kelvin, light_kelvin), kelvin, light_kelvin, _kelvin_margin)
+    return level, f"Light {kelvin} K"
+
+
+def _light_verdict(
+    conditions: "Conditions",
+    now_s: int,
+    clock_set: bool,
+    memory: VerdictMemory,
+    light_kelvin: "tuple[tuple[str, float], ...] | None",
+) -> ReadingVerdict:
     reading = conditions.latest_light()
     if reading is None:
         memory.forget("light")
@@ -378,14 +429,15 @@ def _light_verdict(conditions: "Conditions", now_s: int, clock_set: bool, memory
     if total is None or total < LIGHT_FLOOR_MW_PER_M2 or share is None:
         memory.forget("light")
         return ReadingVerdict("light", "too dark")
-    text = f"{_share_text(share)} blue"
+    kelvin = _judged_kelvin(conditions, light_kelvin)
+    text = f"{_share_text(share)} blue" if kelvin is None else f"{kelvin} K"
     if not in_blue_light_window(now_s if clock_set else None):
         memory.forget("light")
         return ReadingVerdict("light", text)
-    level = _light_level(share, memory, "light")
+    level, reason = _light_level_and_reason(conditions, share, light_kelvin, memory, "light")
     if _rank(level) > _rank(LIGHT_LEVEL_CAP):
         level = LIGHT_LEVEL_CAP
-    return ReadingVerdict("light", text, level, _advice("light", level), f"Blue light {_share_text(share)}")
+    return ReadingVerdict("light", text, level, _advice("light", level), reason)
 
 
 def reading_verdicts(
@@ -403,7 +455,7 @@ def reading_verdicts(
         "co2": _co2_verdict(conditions, history, now_s, memory, bands.co2),
         "particles": _particles_verdict(conditions, history, now_s, memory, bands.particles),
         "gas": _gas_verdict(conditions, history, now_s, memory, bands.gas_kohm),
-        "light": _light_verdict(conditions, now_s, clock_set, memory),
+        "light": _light_verdict(conditions, now_s, clock_set, memory, bands.light_kelvin),
     }
     return [verdicts[quantity] for quantity in VERDICT_QUANTITIES]
 
@@ -437,9 +489,11 @@ def _window_opens_text(now_s: int, clock_set: bool) -> str:
     return f"Counts from {opens // 60:02d}:{opens % 60:02d}"
 
 
-def light_card(conditions: "Conditions", now_s: int, clock_set: bool, memory: VerdictMemory) -> "CardView | NoticeView":
-    """The Light page's card: the blue share's own level, all five of them, at any hour, or a notice when the light
-    cannot be judged. Outside the blue-light window, the advice says when the share starts to count."""
+def light_card(
+    conditions: "Conditions", now_s: int, clock_set: bool, memory: VerdictMemory, bands: Bands = DEFAULT_BANDS
+) -> "CardView | NoticeView":
+    """The Light page's card: the light's own level, all five of them, at any hour, or a notice when the light cannot
+    be judged. Outside the blue-light window, the advice says when the light starts to count."""
     reading = conditions.latest_light()
     if reading is None:
         return NoticeView("No light reading. The AS7343 is not answering.", False, "cat-asleep")
@@ -449,16 +503,17 @@ def light_card(conditions: "Conditions", now_s: int, clock_set: bool, memory: Ve
     share = blue_share(irradiance)
     if is_dark(irradiance) or share is None:
         return NoticeView("Too dark to judge the light.", False, "cat-asleep")
-    level = _light_level(share, memory, "light page")
+    level, reason = _light_level_and_reason(conditions, share, bands.light_kelvin, memory, "light page")
     if in_blue_light_window(now_s if clock_set else None):
         advice = LIGHT_CARD_ADVICE.get(level) or _advice("light", level)
     else:
         advice = _window_opens_text(now_s, clock_set)
-    return CardView(level, f"Blue light {_share_text(share)}", advice)
+    return CardView(level, reason, advice)
 
 
 def light_well(conditions: "Conditions") -> LightWellView:
-    """The Light page's well. The colour temperature waits for a matrix from the bands to CIE XYZ, so it is `--`."""
+    """The Light page's well: the temperature in its own colour above the spectrum. It is `--` when the light is
+    coloured, dark or too bright, and when Miasma has no matrix from the bands to CIE XYZ."""
     reading = conditions.latest_light()
     if reading is None:
         return LightWellView(message="No light sensor")
@@ -468,4 +523,10 @@ def light_well(conditions: "Conditions") -> LightWellView:
     frozen = tuple(sorted(irradiance.items()))
     if is_dark(irradiance):
         return LightWellView(word="dark", irradiance=frozen, message="Too dark to read")
-    return LightWellView(irradiance=frozen)
+    light = conditions.latest_light_colour()
+    if light is None:
+        return LightWellView(irradiance=frozen)
+    if light.kelvin is None:
+        return LightWellView(colour=light.rgb, word="coloured", irradiance=frozen)
+    kelvin = shown_cct(light.kelvin)
+    return LightWellView(format_cct(kelvin), cct_colour(kelvin), describe_cct(kelvin), irradiance=frozen)

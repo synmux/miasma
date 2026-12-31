@@ -6,40 +6,20 @@ copies the light constants from src/miasma/light.py, so the previews judge light
     uv run --no-project python frontend/tools/build_bundle.py
 """
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
+
+from device_modules import import_device_module
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIRECTORY = REPOSITORY_ROOT / "frontend" / "tools"
 DESIGN_SYSTEM_DIRECTORY = REPOSITORY_ROOT / "frontend" / "design-system"
-LIGHT_MODULE_PATH = REPOSITORY_ROOT / "src" / "miasma" / "light.py"
 DATA_MARKER = "__MIASMA_DATA__"
-
-
-def load_light_module():
-    """Load src/miasma/light.py under CPython, with a stand-in for MicroPython's const().
-
-    It loads the file by path and not as `miasma.light`, so that nothing else in the `miasma` package is imported.
-    """
-    import types
-
-    if "micropython" not in sys.modules:
-        stand_in = types.ModuleType("micropython")
-        stand_in.const = lambda value: value
-        sys.modules["micropython"] = stand_in
-    spec = importlib.util.spec_from_file_location("miasma_light_source", LIGHT_MODULE_PATH)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {LIGHT_MODULE_PATH}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def light_constants():
     """The constants that the previews' light functions share with the Presto's."""
-    light = load_light_module()
+    light = import_device_module("miasma.light")
     return {
         "bands": [list(band) for band in light.BANDS],
         "blueChannels": list(light.BLUE_CHANNELS),

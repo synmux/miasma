@@ -211,7 +211,7 @@ def page_regions(page: int, navigator: "Navigator", monitor: "Monitor") -> "list
             )
         return regions
     regions = [Region(HEADER, HEADER_RECT, PageHeaderView("Light", None, "light", LIGHT))]
-    card = light_card(conditions, now_s, monitor.clock_set, monitor.verdict_memory)
+    card = light_card(conditions, now_s, monitor.clock_set, monitor.verdict_memory, monitor.bands)
     regions.append(Region(NOTICE_KIND if isinstance(card, NoticeView) else CARD_KIND, CARD, card))
     regions.append(Region(LIGHT_WELL, LIGHT_WELL_RECT, light_well(conditions)))
     return regions
@@ -266,7 +266,7 @@ def draw_region(
         icon_pen = pens.series_lightning if view.icon == "lightning" else None
         draw_tile_notice(display, pens, rect, view.label or "", view.text, view.warn, view.icon, icon_pen)
     elif kind == LIGHT_TILE and isinstance(view, LightTileView):
-        draw_light_tile(display, pens, rect, view.state, view.kelvin, view.word, pressed=pressed)
+        draw_light_tile(display, pens, rect, view.state, view.kelvin, view.word, view.colour, pressed)
     elif kind == VERDICT_TILE and isinstance(view, ReadingVerdict):
         draw_verdict_tile(
             display, pens, rect, view.quantity, view.label, view.reading, view.level, view.advice, pressed

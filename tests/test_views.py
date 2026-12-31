@@ -2,6 +2,7 @@
 history, with no display."""
 
 import fake_clock
+from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 
 from miasma.conditions import MISSING_AFTER_MS, Conditions
 from miasma.history import History
@@ -124,6 +125,28 @@ def test_settling_particles_show_a_countdown_in_place_of_a_value():
     tile = metric_tile("particles", conditions, History(), NOW_S)
     assert tile.settling is None
     assert (tile.value, tile.unit) == ("7", "ug/m3")
+
+
+def test_the_light_tile_shows_the_temperature_to_the_nearest_hundred_with_its_word():
+    conditions = Conditions()
+    conditions.light_matrix = ONE_BAND_EACH
+    for kelvin, shown_kelvin, word in ((2720, 2700, "warm"), (4180, 4200, "neutral"), (6460, 6500, "cool")):
+        conditions.note_as7343(reading_at(kelvin))
+        view = light_tile(conditions)
+        assert (view.state, view.kelvin, view.word) == ("reading", shown_kelvin, word), (kelvin, view.kelvin, view.word)
+    conditions.note_as7343(reading_at(2690))
+    warm_view = light_tile(conditions)
+    conditions.note_as7343(reading_at(2720))
+    assert light_tile(conditions) == warm_view, "the same pixels, so no redraw"
+
+
+def test_the_light_tile_shows_a_coloured_light_in_its_own_colour():
+    conditions = Conditions()
+    conditions.light_matrix = ONE_BAND_EACH
+    conditions.note_as7343(reading_of_colour(0.30, 0.60))
+    view = light_tile(conditions)
+    assert view.state == "coloured" and view.kelvin is None
+    assert view.colour is not None and view.colour[1] == 255
 
 
 def test_the_light_tile_names_its_state():

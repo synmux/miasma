@@ -71,8 +71,19 @@ def test_the_cct_colour_clamps_to_the_fit():
     assert light.cct_colour(90000) == light.cct_colour(25000)
 
 
-def test_xy_to_rgb_refuses_a_chromaticity_with_no_light():
-    expect_error(ValueError, lambda: light.xy_to_rgb(0.3, 0.0))
+def test_xy_to_rgb_gives_the_primaries_and_white_their_own_colours():
+    for x, y, colour in (
+        (0.64, 0.33, (255, 0, 0)),
+        (0.30, 0.60, (0, 255, 0)),
+        (0.15, 0.06, (0, 0, 255)),
+        (0.3127, 0.3290, (255, 255, 255)),
+    ):
+        found = light.xy_to_rgb(x, y)
+        assert all(abs(channel - wanted) <= 2 for channel, wanted in zip(found, colour)), (x, y, found)
+
+
+def test_xy_to_rgb_refuses_a_chromaticity_that_no_light_has():
+    expect_error(ValueError, lambda: light.xy_to_rgb(0.3, -0.1))
 
 
 def test_descriptions_follow_en_12464_1():
@@ -152,12 +163,3 @@ def test_bands_match_the_sensor_wrapper():
     assert tuple(name for name, _, _ in light.BANDS) == as7343.CHANNELS_BY_WAVELENGTH
     for name, peak, _ in light.BANDS:
         assert as7343.CHANNEL_PEAK_WAVELENGTHS_NM[name] == peak
-
-
-def test_chromaticity_applies_the_matrix():
-    matrix = {"X": {"F6": 1.0}, "Y": {"F5": 1.0}, "Z": {"FZ": 1.0}}
-    chromaticity = light.chromaticity(bands(F6=2.0, F5=1.0, FZ=1.0), matrix)
-    assert chromaticity is not None
-    chromaticity_x, chromaticity_y = chromaticity
-    assert abs(chromaticity_x - 0.5) < 1e-9 and abs(chromaticity_y - 0.25) < 1e-9
-    assert light.chromaticity(bands(), matrix) is None

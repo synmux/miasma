@@ -2,12 +2,12 @@
 
 Page 4 of 4: what the room's light is like, and how much of it is blue.
 
-**Status:** in `src/miasma/pages.py`, as the Light page, with `miasma.verdicts.light_card()` and `light_well()` working out what it shows. The colour temperature needs the band-to-XYZ matrix that Miasma has not chosen, so the well shows `--` in its place. The blue share, the verdict and the bars need only what the AS7343 wrapper reports today.
+**Status:** in `src/miasma/pages.py`, as the Light page, with `miasma.verdicts.light_card()` and `light_well()` working out what it shows. The colour temperature comes from `miasma.light_matrix`, and the well shows `--` in its place when no matrix file loads. The blue share, the verdict and the bars need only what the AS7343 wrapper reports.
 
 ## What it shows
 
 - A `ScreenHeader` with `light` in `series-light`, the title `Light`, and `PawDots` for 4 pages, with page 3 current.
-- The light's own `VerdictCard` at (24, 60), 432 by 90. Its level comes from `light_level(blue_share(irradiance))`, its reason is the share (`Blue light 7%`), and its advice is one of `Warm light, little blue`, `Some blue in the light`, `Use a warmer lamp`, `Switch to a warm lamp`, `Dim or warm the lights` and, outside the window when blue light counts, `Counts from 20:30`, or `Counts in the evening` while the clock is not set. The time is when the window opens that day.
+- The light's own `VerdictCard` at (24, 60), 432 by 90. Its level comes from `light_level(blue_share(irradiance))`, its reason is the share (`Blue light 7%`), or the temperature (`Light 4200 K`) when the config file's `light_kelvin` judges the light, and its advice is one of `Warm light, little blue`, `Some blue in the light`, `Use a warmer lamp`, `Switch to a warm lamp`, `Dim or warm the lights` and, outside the window when blue light counts, `Counts from 20:30`, or `Counts in the evening` while the clock is not set. The time is when the window opens that day.
 - The spectrum well, on `spectrum-well` with `radius-md`, from y 162 to the bottom margin. Inside it are the colour temperature in `display` (scale 10) and the light's own colour, with `K` in `heading`, then `describe_cct()`'s word at the top right in `heading` and `spectrum-ink`, and a `SpectrumChart` below them.
 - When the room is too dark, a `Notice` replaces the card, 90 px tall, with `cat-asleep` in `ink-muted`, and the text `Too dark to judge the light.` The number becomes `--` and the chart says `Too dark to read`. When the light is too bright for the sensor, a warning `Notice` with `cat-alert` replaces the card instead, and the chart says `Too bright to read`.
 

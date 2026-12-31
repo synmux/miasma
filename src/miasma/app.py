@@ -32,6 +32,7 @@ from miasma.dns import name_server
 from miasma.engineering_views import EngineeringSources
 from miasma.heap import CollectionSchedule
 from miasma.history import HistoryStore
+from miasma.light_matrix import load_light_matrix
 from miasma.live_readout import LiveReadout, run_live_readout
 from miasma.log_relay import LogRelay
 from miasma.log_tail import LogTail
@@ -143,6 +144,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     show_sensor_check(presto, sensor_checks(i2c, multiplexer))
 
     monitor = Monitor(HistoryStore(enabled=card_mounted), card_log=card_log)
+    monitor.conditions.light_matrix, light_matrix_problems = load_light_matrix()
     if not card_mounted:
         log("history: kept in RAM only, because no microSD card is mounted")
 
@@ -165,6 +167,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
         boot_count=boot_count,
         reset_cause=reset_cause,
         name_server=name_server,
+        light_matrix_problems=light_matrix_problems,
     )
     ui = Ui(presto, readout, monitor, sources=sources)
 

@@ -274,21 +274,16 @@ def test_limits_equal_to_the_defaults_in_the_file_count_as_going_back_to_them():
     assert messages.lines == ["config: CO2 limits back to the default, 800, 1000, 1500, 2000 ppm"]
 
 
-def test_the_light_limits_are_kept_for_later_and_the_log_says_they_wait():
+def test_new_light_limits_apply_at_once_and_say_so_in_kelvin():
     messages = Messages()
     monitor = verdict_monitor(messages)
     monitor.apply_verdict_limits(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
     assert monitor.bands.light_kelvin == (("fresh", 2700), ("fair", 3500), ("stale", 4500), ("poor", 5500))
     assert monitor.bands.co2 == CO2_LIMITS_PPM and monitor.bands.particles == PARTICLES_LIMITS_UG_PER_M3
-    assert messages.lines == [
-        (
-            "config: light limits 2700, 3500, 4500, 5500 K kept; they wait for colour temperature, "
-            "which Miasma does not measure yet"
-        )
-    ]
+    assert messages.lines == ["config: light limits 2700, 3500, 4500, 5500 K, as the config file asks"]
     monitor.apply_verdict_limits(VerdictLimits())
     assert monitor.bands.light_kelvin is None
-    assert messages.lines[-1] == "config: light limits removed"
+    assert messages.lines[-1] == "config: light limits removed; the blue share judges the light again"
     assert len(messages.lines) == 2
 
 
@@ -307,14 +302,16 @@ def test_changed_limits_make_their_reading_improve_at_once_and_leave_the_others_
     assert memory.settle("particles", "fair", 48, PARTICLES_LIMITS_UG_PER_M3, lambda upper: upper * 0.1) == "fair"
 
 
-def test_the_light_limits_leave_every_verdict_memory_alone():
+def test_changed_light_limits_make_the_light_improve_at_once_and_leave_the_others_alone():
     monitor = verdict_monitor(Messages())
     memory = monitor.verdict_memory
     for key in ("co2", "particles", "gas", "light", "light page"):
         memory.settle(key, "stale", 1100, CO2_LIMITS_PPM, lambda upper: 50)
     monitor.apply_verdict_limits(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
-    for key in ("co2", "particles", "gas", "light", "light page"):
+    for key in ("co2", "particles", "gas"):
         assert memory.settle(key, "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "stale", key
+    for key in ("light", "light page"):
+        assert memory.settle(key, "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "fair", key
 
 
 def test_new_gas_limits_apply_at_once_and_say_so_in_kohm():

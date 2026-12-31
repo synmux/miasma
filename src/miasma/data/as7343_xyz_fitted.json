@@ -1,0 +1,55 @@
+{
+  "basis": "basic_counts",
+  "description": "CIE 1931 XYZ from the AS7343's basic counts, fitted to the datasheet's responsivity curves.",
+  "licence": "MIT",
+  "name": "fitted",
+  "provenance": {
+    "made_by": "frontend/tools/fit_xyz_matrix.py",
+    "made_on": "2026-12-31",
+    "ridge_sigma": 0.02,
+    "source": "The AS7343 datasheet, ams OSRAM DS001046 v6-00, Figures 8 and 11",
+    "training_set": "Planckian 1700-10000 K, CIE D series 4000-25000 K, and CIE FL, FL3, HP and LED lamps"
+  },
+  "schema": 1,
+  "tristimulus": {
+    "X": {
+      "F1": 0.0018204,
+      "F2": 0.024867,
+      "F3": -0.037013,
+      "F4": -0.10936,
+      "F5": -0.053503,
+      "F6": 0.016062,
+      "F7": -0.001667,
+      "F8": -0.05179,
+      "FXL": 0.32464,
+      "FY": 0.19618,
+      "FZ": 0.17396
+    },
+    "Y": {
+      "F1": -0.014172,
+      "F2": -0.0085552,
+      "F3": -0.035139,
+      "F4": 0.16889,
+      "F5": 0.12908,
+      "F6": -0.077502,
+      "F7": 0.040684,
+      "F8": -0.15468,
+      "FXL": 0.18829,
+      "FY": 0.24748,
+      "FZ": 0.057901
+    },
+    "Z": {
+      "F1": -0.025091,
+      "F2": 0.14112,
+      "F3": 0.18544,
+      "F4": -0.0297,
+      "F5": -0.010717,
+      "F6": -0.020496,
+      "F7": 0.0068206,
+      "F8": -0.20619,
+      "FXL": -0.031271,
+      "FY": 0.035053,
+      "FZ": 1.0
+    }
+  }
+}

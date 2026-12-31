@@ -145,13 +145,12 @@ class Monitor:
                 else:
                     lines.append(f"config: gas limits {_limits_text(wanted.gas_kohm)} kohm, as the config file asks")
             if wanted.light_kelvin != before.light_kelvin:
+                self.verdict_memory.forget("light")
+                self.verdict_memory.forget("light page")
                 if wanted.light_kelvin is None:
-                    lines.append("config: light limits removed")
+                    lines.append("config: light limits removed; the blue share judges the light again")
                 else:
-                    lines.append(
-                        f"config: light limits {_limits_text(wanted.light_kelvin)} K kept; they wait for colour "
-                        "temperature, which Miasma does not measure yet"
-                    )
+                    lines.append(f"config: light limits {_limits_text(wanted.light_kelvin)} K, as the config file asks")
             self.bands = wanted
             for line in lines:
                 self.report(line)

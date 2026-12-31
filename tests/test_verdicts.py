@@ -1,9 +1,11 @@
 """Tests for miasma.verdicts: each reading's level and advice, the worst of them, and the light's own card."""
 
 import fake_clock
+from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 
 from miasma.conditions import Conditions
 from miasma.history import MINUTE_S, History
+from miasma.light import cct_colour
 from miasma.local_time import epoch_from_civil
 from miasma.remote_config import BOUNDARY_LEVELS, VerdictLimits, parse_config
 from miasma.sensors import as7343, bme690, pmsa003i, scd41
@@ -351,7 +353,7 @@ def test_bands_from_config_pairs_each_boundary_with_its_level_and_keeps_a_defaul
     assert bands.particles == (("fresh", 10), ("fair", 20), ("stale", 40), ("poor", 60))
 
 
-def test_the_light_boundaries_are_kept_for_later_and_judge_nothing():
+def test_the_light_boundaries_pair_each_with_its_level_and_leave_the_others():
     bands = bands_from_config(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
     assert bands.light_kelvin == (("fresh", 2700), ("fair", 3500), ("stale", 4500), ("poor", 5500))
     assert bands.co2 == CO2_LIMITS_PPM and bands.particles == PARTICLES_LIMITS_UG_PER_M3
@@ -449,7 +451,89 @@ def test_bands_for_one_reading_leave_the_other_alone():
     assert verdicts["particles"].level == "fair"
 
 
-def test_the_light_boundaries_do_not_change_the_blue_light_verdict():
+KELVIN_BANDS = bands_from_config(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
+
+
+def lit_room(reading: as7343.As7343Reading, now_s: int = EVENING_S) -> Room:
+    """A room with a matrix, so that `reading` has a colour temperature."""
+    room = Room(now_s)
+    room.conditions.light_matrix = ONE_BAND_EACH
+    room.conditions.note_as7343(reading)
+    return room
+
+
+def test_the_light_is_judged_on_its_temperature_when_the_config_gives_boundaries():
+    # Every reading is 30% blue, which is poor by the share, so the level can only come from the temperature.
+    for kelvin, level in ((2600, "fresh"), (3400, "fair"), (4400, "stale")):
+        verdict = lit_room(reading_at(kelvin, blue_share=0.30)).verdicts(bands=KELVIN_BANDS)["light"]
+        assert (verdict.level, verdict.reading, verdict.reason) == (level, f"{kelvin} K", f"Light {kelvin} K"), kelvin
+    capped = lit_room(reading_at(6500, blue_share=0.1)).verdicts(bands=KELVIN_BANDS)["light"]
+    assert capped.level == LIGHT_LEVEL_CAP and capped.advice == ADVICE["light"][LIGHT_LEVEL_CAP]
+
+
+def test_the_shown_temperature_is_the_one_judged():
+    assert lit_room(reading_at(2740)).verdicts(bands=KELVIN_BANDS)["light"].level == "fresh"
+    assert lit_room(reading_at(2760)).verdicts(bands=KELVIN_BANDS)["light"].level == "fair"
+
+
+def test_the_temperature_keeps_the_evening_window_and_the_ten_lux_floor():
+    by_day = lit_room(reading_at(6500), now_s=NOON_S).verdicts(bands=KELVIN_BANDS)["light"]
+    assert by_day.level is None and by_day.reading == "6500 K"
+    dim = lit_room(reading_at(6500, total=LIGHT_FLOOR_MW_PER_M2 - 1)).verdicts(bands=KELVIN_BANDS)["light"]
+    assert dim.level is None and dim.reading == "too dark"
+
+
+def test_a_warmer_light_improves_the_level_only_once_it_is_twenty_mired_inside():
+    room = lit_room(reading_at(3600))
+    assert room.verdicts(bands=KELVIN_BANDS)["light"].level == "stale"
+    # 3500 K is 286 mired, and 20 mired warmer is 3271 K.
+    room.conditions.note_as7343(reading_at(3300))
+    assert room.verdicts(bands=KELVIN_BANDS)["light"].level == "stale"
+    room.conditions.note_as7343(reading_at(3200))
+    assert room.verdicts(bands=KELVIN_BANDS)["light"].level == "fair"
+
+
+def test_a_light_with_no_temperature_is_still_judged_on_its_blue_share():
+    coloured = lit_room(reading_of_colour(0.30, 0.60, blue_share=0.25)).verdicts(bands=KELVIN_BANDS)["light"]
+    assert (coloured.level, coloured.reading) == ("fair", "25% blue")
+
+
+def test_a_level_from_the_temperature_never_holds_one_from_the_blue_share_or_the_other_way_round():
+    # 27% blue is fair and 2700 K is fresh, but each is too near its limit to improve on a worse level of its own kind.
+    coloured = reading_of_colour(0.30, 0.60, blue_share=0.27)
+    warm = reading_at(2700, blue_share=0.30)
+    room = Room(EVENING_S)
+    room.conditions.light_matrix = ONE_BAND_EACH
+    for reading, level in ((reading_at(4400), "stale"), (coloured, "fair"), (warm, "fresh")):
+        room.conditions.note_as7343(reading)
+        card = light_card(room.conditions, EVENING_S, True, room.memory, KELVIN_BANDS)
+        assert not isinstance(card, NoticeView)
+        assert (room.verdicts(bands=KELVIN_BANDS)["light"].level, card.level) == (level, level)
+
+
+def test_the_light_card_judges_as_home_does_but_keeps_all_five_levels():
+    conditions = lit_room(reading_at(6500, blue_share=0.1)).conditions
+    card = light_card(conditions, EVENING_S, True, VerdictMemory(), KELVIN_BANDS)
+    assert not isinstance(card, NoticeView)
+    assert (card.level, card.reason, card.advice) == ("foul", "Light 6500 K", ADVICE["light"]["foul"])
+    by_share = light_card(conditions, EVENING_S, True, VerdictMemory())
+    assert not isinstance(by_share, NoticeView)
+    assert (by_share.level, by_share.reason) == ("fresh", "Blue light 10%")
+
+
+def test_the_light_well_shows_the_temperature_in_its_own_colour():
+    well = light_well(lit_room(reading_at(2720)).conditions)
+    assert (well.value, well.word, well.colour) == ("2700", "warm", cct_colour(2700))
+    assert well.irradiance is not None and well.message is None
+
+
+def test_the_light_well_shows_a_coloured_light_without_a_temperature():
+    well = light_well(lit_room(reading_of_colour(0.30, 0.60)).conditions)
+    assert (well.value, well.word) == ("--", "coloured")
+    assert well.colour is not None and well.colour[1] == 255
+
+
+def test_the_light_boundaries_do_not_change_the_verdict_without_a_temperature():
     plain = Room(EVENING_S)
     plain.conditions.note_as7343(light_reading(0.30))
     with_kelvin = Room(EVENING_S)

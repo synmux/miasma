@@ -125,3 +125,5 @@ banned-module-level-imports = ["__future__", "abc", "enum", "types", "typing", "
 "tests/typecheck_environment.py" = ["E402", "F401", "I001"]
 # host/ runs on the computer under CPython, which has the typing module that the Presto lacks.
 "host/**" = ["TID253"]
+# So do the design system's and the light matrix's build tools.
+"frontend/tools/**" = ["TID253"]
