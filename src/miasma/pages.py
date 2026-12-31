@@ -211,7 +211,7 @@ def page_regions(page: int, navigator: "Navigator", monitor: "Monitor") -> "list
             )
         return regions
     regions = [Region(HEADER, HEADER_RECT, PageHeaderView("Light", None, "light", LIGHT))]
-    card = light_card(conditions, now_s, monitor.clock_set, monitor.verdict_memory)
+    card = light_card(conditions, now_s, monitor.clock_set, monitor.verdict_memory, monitor.bands)
     regions.append(Region(NOTICE_KIND if isinstance(card, NoticeView) else CARD_KIND, CARD, card))
     regions.append(Region(LIGHT_WELL, LIGHT_WELL_RECT, light_well(conditions)))
     return regions

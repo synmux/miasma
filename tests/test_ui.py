@@ -229,6 +229,16 @@ def test_the_temperature_and_a_coloured_light_both_draw():
                 assert word in screen.presto.display.texts, (page, word, screen.presto.display.texts)
 
 
+def test_the_config_files_light_limits_reach_the_light_page():
+    screen = Screen()
+    screen.monitor.conditions.light_matrix = ONE_BAND_EACH
+    screen.monitor.conditions.note_as7343(reading_at(4400, blue_share=0.1))
+    screen.monitor.apply_verdict_limits(VerdictLimits(light_kelvin=(2700, 3500, 4500, 5500)))
+    screen.ui.navigator.page = LIGHT
+    screen.ui.start()
+    assert "Light 4400 K" in screen.presto.display.texts, screen.presto.display.texts
+
+
 def test_a_tap_on_the_verdict_card_opens_verdicts():
     screen = Screen()
     screen.tap(*centre(CARD))

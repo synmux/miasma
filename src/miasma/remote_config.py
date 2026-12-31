@@ -44,8 +44,8 @@ level, and must rise strictly from `fresh` to `poor`. `gas_kohm` gives the lowes
 a lower gas resistance means more VOCs, and must fall strictly. A reading that the file leaves out keeps the limits that
 `miasma.verdicts` holds in code, and the gas resistance has none, so without `gas_kohm` it has no level.
 `RemoteConfig.verdict_limits` keeps what the file says, and `miasma.verdicts.bands_from_config()` turns it into what the
-judging uses. `light_kelvin` is read and kept but nothing uses it yet, because Miasma does not measure colour
-temperature.
+judging uses. The light has limits in code for its blue share alone, so `light_kelvin` also decides that the light is
+judged on its colour temperature instead.
 """
 
 import json
