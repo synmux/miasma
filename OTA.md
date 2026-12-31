@@ -43,7 +43,7 @@ sequenceDiagram
     Host-->>Presto: New signed manifest
     Note over Presto: Signature good and sequence newer:<br/>show a notice, then restart
     Presto->>Host: Fetch the pack, before the display starts
-    Host-->>Presto: One file, about 295 KB
+    Host-->>Presto: One file, about 300 KB
     Note over Presto: Check, unpack, read back, rename, restart
     Note over Presto: New release runs on trial
     Presto->>Broker: On trial, then proven
@@ -60,7 +60,7 @@ sequenceDiagram
 /releases/1798848000.partial/   one that is still being unpacked
 ```
 
-A release is everything Miasma needs: the `miasma` package, the images and the four third-party drivers. Today that is 76 files and 866 KB. The Presto's file system is 14 MB, so it can hold the factory release and several others with room to spare.
+A release is everything Miasma needs: the `miasma` package, the images, the four third-party drivers, and the licence texts of Miasma and those drivers, because the MIT licence has to travel with every copy. Today that is 81 files and 885 KB. The Presto's file system is 14 MB, so it can hold the factory release and several others with room to spare.
 
 Nothing ever changes a finished release. A new one is built under a `.partial` name and gets its real name in one rename at the end, so a power cut leaves either the old state or the new one.
 
@@ -70,12 +70,12 @@ Nothing ever changes a finished release. A new one is built under a `.partial` n
 
 There are two files for each release:
 
-- **The pack**: all 76 files joined end to end and gzipped, which comes to 295 KB. The firmware can already unpack gzip.
-- **The manifest**: a 9 KB text file. Its first line is an HMAC-SHA256 signature, and the rest is JSON with the sequence number, version, commit, the firmware it was tested on, and the size and SHA-256 of the pack and of every file.
+- **The pack**: all 81 files joined end to end and gzipped, which comes to 300 KB. The firmware can already unpack gzip.
+- **The manifest**: a 10 KB text file. Its first line is an HMAC-SHA256 signature, and the rest is JSON with the sequence number, version, commit, the firmware it was tested on, and a list of packs. Each pack has its size, its SHA-256, and the size and SHA-256 of every file in it. There is only one pack today, but it is a list from the start, because the format freezes once a Presto leaves and a co-processor would need a pack of its own.
 
-The first design stored every file separately and fetched only those that had changed. One pack is simpler: one request, one TLS handshake, and one hash to check before anything touches the flash. The cost is 295 KB for a one-line fix, which is fine for something this rare.
+The first design stored every file separately and fetched only those that had changed. One pack is simpler: one request, one TLS handshake, and one hash to check before anything touches the flash. The cost is 300 KB for a one-line fix, which is fine for something this rare.
 
-**The sequence number is the Unix time of the build.** It always goes up, nobody has to keep a counter, and `just deploy` stamps the same number on USB builds. So a Presto that has just been deployed to won't "update" itself back to an older published release. The one danger is a computer with a wrong clock: a release dated 2040 would block every later one. So `just release` checks the time against a network clock first, and the Presto refuses anything dated more than a day ahead.
+**The sequence number is the Unix time of the build.** It always goes up, nobody has to keep a counter, and `just deploy` stamps the same number on USB builds. So a Presto that has just been deployed to won't "update" itself back to an older published release. The one danger is a computer with a wrong clock: a release dated 2040 would block every later one. So `just release` and `just deploy` both check the time against a network clock first, and stop if it is wrong or can't be checked. The Presto also refuses any published release dated more than a day ahead. It can't refuse the one that arrives over USB, which is why `just deploy` needs the check too.
 
 ### How the Presto finds out
 
@@ -219,14 +219,14 @@ A Raspberry Pi on the Presto's USB port would solve everything, firmware include
 
 ## The workflow
 
-| Recipe                            | Change                                                                                                     |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `just deploy`, `just cycle`       | Same command. They write the boot stage and `/factory/`, and make that release the one that runs           |
-| `just run`                        | None. No boot stage, no watchdog and no update checks                                                      |
-| `just release`                    | New. Runs the checks, refuses uncommitted changes, then builds, signs and uploads for the bench Presto     |
-| `just promote`                    | New. Signs the _same_ pack for Mog's Presto, and refuses unless the bench one has reported it as confirmed |
-| `just zero-restarts`, `just soak` | Need a small change, because the boot stage takes over the boot count                                      |
-| `just mip`                        | No longer needed to set up a device, because each release carries its drivers                              |
+| Recipe                            | Change                                                                                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `just deploy`, `just cycle`       | Same command. They check the clock, write the boot stage and `/factory/`, and make that release the one that runs |
+| `just run`                        | None. No boot stage, no watchdog and no update checks                                                             |
+| `just release`                    | New. Runs the checks, refuses uncommitted changes, then builds, signs and uploads for the bench Presto            |
+| `just promote`                    | New. Signs the _same_ pack for Mog's Presto, and refuses unless the bench one has reported it as confirmed        |
+| `just zero-restarts`, `just soak` | Need a small change, because the boot stage takes over the boot count                                             |
+| `just mip`                        | No longer needed to set up a device, because each release carries its drivers                                     |
 
 ## Order of work
 
@@ -275,7 +275,7 @@ Still to settle:
 
 **Tested on a desktop build of MicroPython 1.29.0, not on the Presto:**
 
-- The current release was packed, then unpacked with the firmware's own `deflate` module. All 76 files matched their hashes.
+- The current release was packed, then unpacked with the firmware's own `deflate` module. All 81 files matched their hashes.
 - An HMAC-SHA256 written with `hashlib` alone passed two of the published test vectors ([RFC 4231](https://www.rfc-editor.org/rfc/rfc4231), cases 2 and 6).
 - On a simulated littlefs flash holding two releases of 76 small files each, the power was cut at every flash operation of a directory rename and of a state file replacement, both cleanly and half-way through a write. Every cut left either the old version or the new one, complete. The first design listed the directory rename as untested.
 
