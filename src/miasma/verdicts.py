@@ -209,7 +209,9 @@ class LightWellView(View):
 
 
 class VerdictMemory:
-    """Each reading's last level, so that a level improves only once its value is a margin inside the better limit."""
+    """Each reading's last level, so that a level improves only once its value is a margin inside the better limit. The
+    limits that gave a level are kept with it, because a level from other limits, such as the light's from its
+    temperature while its blue share is being judged, says nothing about how near this value is to improving."""
 
     def __init__(self):
         self._levels = {}
@@ -224,8 +226,8 @@ class VerdictMemory:
     ) -> str:
         """Return the level to show for `key`, given the level that `value` reaches now. `margin_for_limit(limit)`
         gives the margin below a limit that the value must reach before the level improves past it."""
-        previous = self._levels.get(key)
-        if previous is not None and _rank(level) < _rank(previous):
+        previous, previous_limits = self._levels.get(key, (None, None))
+        if previous is not None and previous_limits == limits and _rank(level) < _rank(previous):
             settled = previous
             for candidate, upper in limits:
                 if _rank(candidate) >= _rank(previous):
@@ -234,7 +236,7 @@ class VerdictMemory:
                     settled = candidate
                     break
             level = settled
-        self._levels[key] = level
+        self._levels[key] = (level, limits)
         return level
 
     def forget(self, key: str):

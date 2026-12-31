@@ -498,6 +498,19 @@ def test_a_light_with_no_temperature_is_still_judged_on_its_blue_share():
     assert (coloured.level, coloured.reading) == ("fair", "25% blue")
 
 
+def test_a_level_from_the_temperature_never_holds_one_from_the_blue_share_or_the_other_way_round():
+    # 27% blue is fair and 2700 K is fresh, but each is too near its limit to improve on a worse level of its own kind.
+    coloured = reading_of_colour(0.30, 0.60, blue_share=0.27)
+    warm = reading_at(2700, blue_share=0.30)
+    room = Room(EVENING_S)
+    room.conditions.light_matrix = ONE_BAND_EACH
+    for reading, level in ((reading_at(4400), "stale"), (coloured, "fair"), (warm, "fresh")):
+        room.conditions.note_as7343(reading)
+        card = light_card(room.conditions, EVENING_S, True, room.memory, KELVIN_BANDS)
+        assert not isinstance(card, NoticeView)
+        assert (room.verdicts(bands=KELVIN_BANDS)["light"].level, card.level) == (level, level)
+
+
 def test_the_light_card_judges_as_home_does_but_keeps_all_five_levels():
     conditions = lit_room(reading_at(6500, blue_share=0.1)).conditions
     card = light_card(conditions, EVENING_S, True, VerdictMemory(), KELVIN_BANDS)
