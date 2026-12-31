@@ -18,6 +18,8 @@ The AS7343 always reads at 256× gain, which suits neither end. When my lamp was
 
 It's done when a lamp across the room gets a colour temperature in the evening, daylight never stays clipped for more than a few seconds, and the temperature doesn't jump when the gain changes.
 
+Show the currently active AGC gain in the engineering UI.
+
 ## VOC data
 
 Currently we use bands for VOCs. There might be an alternative.
