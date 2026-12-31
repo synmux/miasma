@@ -152,12 +152,3 @@ def test_bands_match_the_sensor_wrapper():
     assert tuple(name for name, _, _ in light.BANDS) == as7343.CHANNELS_BY_WAVELENGTH
     for name, peak, _ in light.BANDS:
         assert as7343.CHANNEL_PEAK_WAVELENGTHS_NM[name] == peak
-
-
-def test_chromaticity_applies_the_matrix():
-    matrix = {"X": {"F6": 1.0}, "Y": {"F5": 1.0}, "Z": {"FZ": 1.0}}
-    chromaticity = light.chromaticity(bands(F6=2.0, F5=1.0, FZ=1.0), matrix)
-    assert chromaticity is not None
-    chromaticity_x, chromaticity_y = chromaticity
-    assert abs(chromaticity_x - 0.5) < 1e-9 and abs(chromaticity_y - 0.25) < 1e-9
-    assert light.chromaticity(bands(), matrix) is None

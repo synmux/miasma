@@ -4,9 +4,8 @@ Hand-written, not generated. The design system's LightTile, SpectrumChart and Li
 frontend/tools/build_bundle.py copies the constants into the previews' bundle, and frontend/tools/bundle/miasma.js
 mirrors the functions that the previews draw with.
 
-Two steps lie outside this module. The AS7343 wrapper reports an irradiance estimate for each band, and colour
-temperature needs CIE XYZ, which needs a matrix from those bands to X, Y and Z. `chromaticity()` takes that matrix as an
-argument because Miasma has not chosen one yet. The blue share and its verdict need no matrix.
+The AS7343 wrapper reports what each band counts, and `miasma.light_matrix` turns that into a CIE 1931 chromaticity with
+a matrix that it reads from a file. This module takes it from there. The blue share and its verdict need no matrix.
 """
 
 from micropython import const
@@ -173,21 +172,6 @@ def cct_and_duv(x: float, y: float) -> "tuple[float | None, float]":
         duv = -duv
     at_an_end = best_mired - lowest_mired < 0.01 or highest_mired - best_mired < 0.01
     return (None if at_an_end else kelvin), duv
-
-
-def chromaticity(irradiance: "dict[str, float]", matrix: "dict[str, dict[str, float]]") -> "tuple[float, float] | None":
-    """Return CIE 1931 (x, y) from the bands' irradiance estimates and a matrix of weights for X, Y and Z.
-
-    `matrix` maps "X", "Y" and "Z" to a weight for each band name. Returns None when X + Y + Z is not above 0.
-    """
-    tristimulus = [
-        sum(weight * irradiance.get(channel_name, 0.0) for channel_name, weight in matrix[axis].items())
-        for axis in ("X", "Y", "Z")
-    ]
-    total = sum(tristimulus)
-    if total <= 0:
-        return None
-    return tristimulus[0] / total, tristimulus[1] / total
 
 
 def visible_irradiance(irradiance: "dict[str, float] | None") -> "float | None":
