@@ -1,6 +1,7 @@
 """Tests for miasma.conditions: the latest reading of each quantity, from the best sensor that has a fresh one."""
 
 import fake_clock
+from sample_light import ONE_BAND_EACH, reading_at, saturated_reading
 from sample_readings import bme690_reading, icp10125_reading, pmsa003i_reading
 
 from miasma.conditions import MISSING_AFTER_MS, SOURCES, STALE_AFTER_MS, Conditions
@@ -105,6 +106,28 @@ def test_changes_name_each_quantity_once_until_taken():
     assert "co2" in changes
     assert "temperature" in changes
     assert conditions.take_changes() == set()
+
+
+def test_the_light_has_a_colour_only_with_a_matrix_and_enough_light():
+    conditions = Conditions()
+    conditions.note_as7343(reading_at(2700))
+    assert conditions.latest_light_colour() is None, "no matrix yet"
+    conditions.light_matrix = ONE_BAND_EACH
+    conditions.note_as7343(reading_at(2700))
+    colour = conditions.latest_light_colour()
+    assert colour is not None and colour.kelvin is not None and abs(colour.kelvin - 2700) < 10
+    conditions.note_as7343(reading_at(2700, total=10.0))
+    assert conditions.latest_light_colour() is None, "too dark for a colour"
+    conditions.note_as7343(saturated_reading())
+    assert conditions.latest_light_colour() is None, "saturated"
+
+
+def test_the_lights_colour_goes_when_its_reading_does():
+    conditions = Conditions()
+    conditions.light_matrix = ONE_BAND_EACH
+    conditions.note_as7343(reading_at(4000))
+    fake_clock.advance(MISSING_AFTER_MS + 1)
+    assert conditions.latest_light_colour() is None
 
 
 def test_light_keeps_the_latest_spectral_reading():

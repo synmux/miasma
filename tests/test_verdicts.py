@@ -1,9 +1,11 @@
 """Tests for miasma.verdicts: each reading's level and advice, the worst of them, and the light's own card."""
 
 import fake_clock
+from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 
 from miasma.conditions import Conditions
 from miasma.history import MINUTE_S, History
+from miasma.light import cct_colour
 from miasma.local_time import epoch_from_civil
 from miasma.remote_config import BOUNDARY_LEVELS, VerdictLimits, parse_config
 from miasma.sensors import as7343, bme690, pmsa003i, scd41
@@ -447,6 +449,26 @@ def test_bands_for_one_reading_leave_the_other_alone():
     verdicts = room.verdicts(bands=only_co2)
     assert verdicts["co2"].level == "stale"
     assert verdicts["particles"].level == "fair"
+
+
+def lit_room(reading: as7343.As7343Reading, now_s: int = EVENING_S) -> Room:
+    """A room with a matrix, so that `reading` has a colour temperature."""
+    room = Room(now_s)
+    room.conditions.light_matrix = ONE_BAND_EACH
+    room.conditions.note_as7343(reading)
+    return room
+
+
+def test_the_light_well_shows_the_temperature_in_its_own_colour():
+    well = light_well(lit_room(reading_at(2720)).conditions)
+    assert (well.value, well.word, well.colour) == ("2700", "warm", cct_colour(2700))
+    assert well.irradiance is not None and well.message is None
+
+
+def test_the_light_well_shows_a_coloured_light_without_a_temperature():
+    well = light_well(lit_room(reading_of_colour(0.30, 0.60)).conditions)
+    assert (well.value, well.word) == ("--", "coloured")
+    assert well.colour is not None and well.colour[1] == 255
 
 
 def test_the_light_boundaries_do_not_change_the_blue_light_verdict():

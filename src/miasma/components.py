@@ -235,7 +235,7 @@ def draw_light_tile(
     pressed: bool = False,
 ):
     """The room's light on a well that stays dark in both themes: its colour temperature in its own colour. `state` is
-    `reading`, `dark`, `bright`, `coloured`, `missing`, or `unmeasured` while Miasma has no matrix for the temperature.
+    `reading`, `dark`, `bright`, `coloured`, `missing`, or `unmeasured` without a matrix for the temperature.
     """
     x, y, width, height = rect
     display.set_pen(pens.spectrum_pressed if pressed else pens.spectrum_well)

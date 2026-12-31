@@ -3,6 +3,7 @@
 import json
 
 import fake_clock
+from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 from sample_readings import bme690_reading, icp10125_reading, pmsa003i_reading
 
 from miasma import VERSION
@@ -88,6 +89,21 @@ def test_the_light_reports_the_visible_total_and_the_blue_share():
     assert light["saturated"] is True
     assert light["visible_mw_per_m2"] is None
     assert light["irradiance_mw_per_m2"] is None
+
+
+def test_the_light_reports_its_colour_temperature():
+    conditions = Conditions()
+    conditions.note_as7343(reading_at(2700))
+    light = telemetry_document(conditions, 0, NOW_S)["light"]
+    assert (light["colour_temperature_k"], light["duv"]) == (None, None)
+    conditions.light_matrix = ONE_BAND_EACH
+    conditions.note_as7343(reading_at(2700))
+    light = telemetry_document(conditions, 0, NOW_S)["light"]
+    assert isinstance(light["colour_temperature_k"], int) and abs(light["colour_temperature_k"] - 2700) < 10
+    assert abs(light["duv"]) < 0.001
+    conditions.note_as7343(reading_of_colour(0.30, 0.60))
+    light = telemetry_document(conditions, 0, NOW_S)["light"]
+    assert light["colour_temperature_k"] is None and light["duv"] > 0.05
 
 
 def test_lightning_reports_the_last_strike_and_the_disturbers():

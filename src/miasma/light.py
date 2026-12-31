@@ -123,9 +123,14 @@ def describe_cct(kelvin: float) -> str:
     return "cool"
 
 
+def shown_cct(kelvin: float) -> int:
+    """Return a colour temperature to the nearest 100 K, which is how the screens show it and the verdict judges it."""
+    return round(kelvin / 100) * 100
+
+
 def format_cct(kelvin: float) -> str:
-    """Return a colour temperature to the nearest 100 K, as the screens show it: "4200"."""
-    return str(round(kelvin / 100) * 100)
+    """Return a colour temperature as the screens show it: "4200"."""
+    return str(shown_cct(kelvin))
 
 
 def _uv(x: float, y: float) -> "tuple[float, float]":

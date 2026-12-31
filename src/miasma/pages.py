@@ -266,7 +266,7 @@ def draw_region(
         icon_pen = pens.series_lightning if view.icon == "lightning" else None
         draw_tile_notice(display, pens, rect, view.label or "", view.text, view.warn, view.icon, icon_pen)
     elif kind == LIGHT_TILE and isinstance(view, LightTileView):
-        draw_light_tile(display, pens, rect, view.state, view.kelvin, view.word, pressed=pressed)
+        draw_light_tile(display, pens, rect, view.state, view.kelvin, view.word, view.colour, pressed)
     elif kind == VERDICT_TILE and isinstance(view, ReadingVerdict):
         draw_verdict_tile(
             display, pens, rect, view.quantity, view.label, view.reading, view.level, view.advice, pressed

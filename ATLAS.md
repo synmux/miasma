@@ -172,7 +172,7 @@ Last updated: 2026-12-28
 - `RETRY_DELAYS_MS` is defined separately in `network_time.py`, `remote_config.py`, `trust_bundle.py` and `wifi.py`.
 - `connection.py` imports `dns` inside `shared_addresses()`, because `dns` imports `connection`.
 - `trust.py` is mostly PEM text; its functions start near line 360.
-- Defined but not used on the device: the `LATTE` theme, `UTC_OFFSET` in `secrets.example.py`, and `cct_and_duv()`, `chromaticity()`, `describe_cct()` and `format_cct()` in `light.py`. The config's `verdicts.light_kelvin` is parsed and kept, but no verdict uses it.
+- Defined but not used on the device: the `LATTE` theme and `UTC_OFFSET` in `secrets.example.py`. The config's `verdicts.light_kelvin` is parsed and kept, but no verdict uses it.
 - `docs/` is empty until `git submodule update --init`, and `.gitmodules` uses an SSH URL.
 - `CLAUDE.md` is a symlink to `AGENTS.md`, which holds the rules for agents; this file holds only the map.
 

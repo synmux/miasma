@@ -2,7 +2,7 @@
 
 Page 4 of 4: what the room's light is like, and how much of it is blue.
 
-**Status:** in `src/miasma/pages.py`, as the Light page, with `miasma.verdicts.light_card()` and `light_well()` working out what it shows. The colour temperature needs the band-to-XYZ matrix that Miasma has not chosen, so the well shows `--` in its place. The blue share, the verdict and the bars need only what the AS7343 wrapper reports today.
+**Status:** in `src/miasma/pages.py`, as the Light page, with `miasma.verdicts.light_card()` and `light_well()` working out what it shows. The colour temperature comes from `miasma.light_matrix`, and the well shows `--` in its place when no matrix file loads. The blue share, the verdict and the bars need only what the AS7343 wrapper reports.
 
 ## What it shows
 

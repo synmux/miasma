@@ -36,7 +36,16 @@ The rules, each from docs/Verdicts.md, which gives the sources:
 from micropython import const
 
 from miasma.layout import VERDICT_QUANTITIES
-from miasma.light import BLUE_SHARE_LIMITS, blue_share, is_dark, visible_irradiance
+from miasma.light import (
+    BLUE_SHARE_LIMITS,
+    blue_share,
+    cct_colour,
+    describe_cct,
+    format_cct,
+    is_dark,
+    shown_cct,
+    visible_irradiance,
+)
 from miasma.twilight import blue_light_window, in_blue_light_window
 from miasma.views import DECIMALS, NoticeView, View, format_value
 
@@ -458,7 +467,8 @@ def light_card(conditions: "Conditions", now_s: int, clock_set: bool, memory: Ve
 
 
 def light_well(conditions: "Conditions") -> LightWellView:
-    """The Light page's well. The colour temperature waits for a matrix from the bands to CIE XYZ, so it is `--`."""
+    """The Light page's well: the temperature in its own colour above the spectrum. It is `--` when the light is
+    coloured, dark or too bright, and when Miasma has no matrix from the bands to CIE XYZ."""
     reading = conditions.latest_light()
     if reading is None:
         return LightWellView(message="No light sensor")
@@ -468,4 +478,10 @@ def light_well(conditions: "Conditions") -> LightWellView:
     frozen = tuple(sorted(irradiance.items()))
     if is_dark(irradiance):
         return LightWellView(word="dark", irradiance=frozen, message="Too dark to read")
-    return LightWellView(irradiance=frozen)
+    light = conditions.latest_light_colour()
+    if light is None:
+        return LightWellView(irradiance=frozen)
+    if light.kelvin is None:
+        return LightWellView(colour=light.rgb, word="coloured", irradiance=frozen)
+    kelvin = shown_cct(light.kelvin)
+    return LightWellView(format_cct(kelvin), cct_colour(kelvin), describe_cct(kelvin), irradiance=frozen)

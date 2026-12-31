@@ -12,7 +12,7 @@ with the minute fifteen minutes ago, and stay flat inside a dead band a little w
 
 from micropython import const
 
-from miasma.light import is_dark
+from miasma.light import describe_cct, is_dark, shown_cct
 from miasma.local_time import date_text, time_text, uk_local
 from miasma.sensors import pmsa003i
 
@@ -122,10 +122,20 @@ class TileView(View):
 
 
 class LightTileView(View):
-    def __init__(self, state: str, kelvin: "float | None" = None, word: str = ""):
+    """Home's light tile. `kelvin` is the temperature as shown, to the nearest 100 K, and `colour` is the light's own
+    when it is too far from white to have one."""
+
+    def __init__(
+        self,
+        state: str,
+        kelvin: "int | None" = None,
+        word: str = "",
+        colour: "tuple[int, int, int] | None" = None,
+    ):
         self.state = state
         self.kelvin = kelvin
         self.word = word
+        self.colour = colour
 
 
 class NoticeView(View):
@@ -222,8 +232,8 @@ def metric_tile(quantity: str, conditions: "Conditions", history: "History", now
 
 
 def light_tile(conditions: "Conditions") -> LightTileView:
-    """The light's tile: missing with no sensor, bright when saturated, dark under about 5 lux, and otherwise
-    unmeasured, because Miasma has no matrix from the bands to a colour temperature yet."""
+    """The light's tile: missing with no sensor, bright when saturated, dark under about 5 lux, unmeasured without a
+    matrix, coloured when the light has no temperature, and otherwise its temperature."""
     reading = conditions.latest_light()
     if reading is None:
         return LightTileView("missing")
@@ -232,7 +242,13 @@ def light_tile(conditions: "Conditions") -> LightTileView:
         return LightTileView("bright")
     if is_dark(irradiance):
         return LightTileView("dark")
-    return LightTileView("unmeasured")
+    light = conditions.latest_light_colour()
+    if light is None:
+        return LightTileView("unmeasured")
+    if light.kelvin is None:
+        return LightTileView("coloured", colour=light.rgb)
+    kelvin = shown_cct(light.kelvin)
+    return LightTileView("reading", kelvin, describe_cct(kelvin))
 
 
 def home_notice(conditions: "Conditions", now_s: int) -> "NoticeView | None":

@@ -62,7 +62,7 @@ prettier --write frontend/tools/generated
 - On 2026-12-16, `miasma.light` matched the colour-science library's implementation of Ohno's 2013 method within 10 K of colour temperature and 0.0001 of Duv for illuminants A, D50, D65, FL2, FL11 and LED-B3. Its colour for each temperature matched Planck's law through the CIE 1931 observer within one step in 255.
 - The canvas renderer in `bundle.js` and `miasma.draw` filled the same pixels for every icon and seven rounded rectangles when compared on 2026-12-16.
 
-On 2026-12-16 the four pages and the engineering screen were drawn on the development Presto, in both themes, and checked in screenshots taken with the method on the wiki's [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation#screenshots-and-tests) page. `tests/test_ui.py` also draws every page in every state on a fake display. On 2026-12-17 syn tested the gestures on the glass, and checked the final build's pages by eye. The previews are copies of what the code draws, not screenshots from the device. Since 2026-12-17 they draw the waiting `VerdictCard` and the `SettlingMeter` in `ink-muted`, the `LightTile`'s `unmeasured` state, and Home's tile-sized notice through `tileNotice()`, as the Presto does, and every component and screen in `bundle.js` runs under Node with a stub canvas.
+On 2026-12-16 the four pages and the engineering screen were drawn on the development Presto, in both themes, and checked in screenshots taken with the method on the wiki's [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation#screenshots-and-tests) page. `tests/test_ui.py` also draws every page in every state on a fake display. On 2026-12-17 syn tested the gestures on the glass, and checked the final build's pages by eye. The previews are copies of what the code draws, not screenshots from the device. Since 2026-12-17 they draw the waiting `VerdictCard` and the `SettlingMeter` in `ink-muted`, the `LightTile`'s `unmeasured` state, which now shows only when no matrix loads, and Home's tile-sized notice through `tileNotice()`, as the Presto does, and every component and screen in `bundle.js` runs under Node with a stub canvas.
 
 ## Adoption
 
@@ -80,13 +80,13 @@ What is left is under "Open decisions" below. syn confirmed the touch behaviour 
 - The live readout is a hidden engineering screen, not a page. Three taps on a page's header strip open it, the next tap leaves it, and it never times out.
 - Home's temperature tile writes `°C`. On 2026-12-16 `°` (UTF-8 `C2 B0`) drew a degree glyph in bitmap6 at scale 2 on the Presto. The engineering screen keeps its ASCII `C`.
 - Which readings set the verdict, at what thresholds and over which hours the blue light counts: see the wiki's [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts) page.
+- The colour temperature uses the first valid matrix of a calibration, which nothing makes yet, ESPHome's table and Miasma's own fit. syn chose the order on 2026-12-16. The matrix that loaded shows only on the engineering screen.
 - The history is saved to the microSD card every 15 minutes, as `/sd/miasma-history.json`. It first went to the flash, and the first save hung the Presto on 2026-12-17, so nothing writes to the flash while the display runs. Without a card the history lives in RAM.
 
 ## Open decisions
 
 These are syn's to make. The design system names a placeholder for each and says so.
 
-- Which matrix turns the AS7343's bands into CIE XYZ, which the colour temperature needs. The candidates are the ams golden-device table that ESPHome uses, which comes with ESPHome's GPLv3 licence; a matrix of Miasma's own, fitted to the datasheet's band curves; and a calibration of this sensor against a reference meter or known lamps.
 - Where the dark limit for the Light page should sit. 35 mW/m² over the visible bands is about 5 lux, and Home's verdict uses a floor of its own, 70 mW/m², about 10 lux. At the wrapper's default gain the blue bands count very little near 35 mW/m², so the app may need to raise the gain or the integration time in dim light.
 - The AS7343 light levels where Auto switches between Latte and Mocha. Until they exist, Auto means Mocha.
 - Whether the splash, which stays dark, needs a Latte version. That needs a wordmark source, and only the PNG exists.

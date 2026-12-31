@@ -38,6 +38,7 @@ TELEMETRY_INTERVAL_MS = const(30_000)
 # Decimal places in the telemetry, about each sensor's resolution. 0 sends a whole number.
 TELEMETRY_DECIMALS = {"pressure": 2, "temperature": 2, "humidity": 1, "co2": 0, "particles": 0, "gas": 2}
 LIGHT_DECIMALS = const(3)
+DUV_DECIMALS = const(4)
 DISTURBER_WINDOW_MS = const(60_000)
 
 
@@ -73,11 +74,14 @@ def _light(conditions: "Conditions") -> "dict | None":
     if reading is None:
         return None
     irradiance = reading.irradiance_mw_per_m2
+    colour = conditions.latest_light_colour()
     return {
         "saturated": reading.saturated,
         "stale": conditions.light_is_stale(),
         "visible_mw_per_m2": _number(visible_irradiance(irradiance), LIGHT_DECIMALS),
         "blue_share": _number(blue_share(irradiance), LIGHT_DECIMALS + 1),
+        "colour_temperature_k": None if colour is None else _number(colour.kelvin, 0),
+        "duv": None if colour is None else _number(colour.duv, DUV_DECIMALS),
         "irradiance_mw_per_m2": None
         if irradiance is None
         else {channel: _number(value, LIGHT_DECIMALS) for channel, value in irradiance.items()},

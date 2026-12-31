@@ -234,6 +234,17 @@ def test_the_system_tab_shows_the_version_the_rows_and_storage():
     assert shown["running"][0] == "nothing"
 
 
+def test_the_system_tab_names_the_light_matrix_and_every_file_passed_over():
+    sources = sources_with()
+    assert sources.monitor is not None
+    assert values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))["light"] == ("no XYZ matrix", WARN)
+    sources.monitor.conditions.light_matrix = {"name": "esphome", "licence": "GPL-3.0-only"}
+    assert values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))["light"] == ("esphome XYZ matrix", NORMAL)
+    sources.light_matrix_problems = ["as7343_xyz_calibrated.json: schema is 3, not 1"]
+    lines = tab_lines(SYSTEM_TAB, sources, time.ticks_ms())
+    assert ("skipped", "as7343_xyz_calibrated.json: schema is 3, not 1", BAD) in lines, lines
+
+
 def measured_schedule(free_bytes: int) -> CollectionSchedule:
     """Return a collection schedule that has collected and then found `free_bytes` free."""
     schedule = CollectionSchedule(collect=lambda: None, mem_free=lambda: free_bytes)

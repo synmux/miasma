@@ -19,7 +19,7 @@ Miasma shows four pages, after a splash screen and a check of every sensor, and 
 1. Home shows the time, one verdict card for the room, and six tiles of readings.
 2. Verdicts judges CO2, PM2.5, gas, and light, each on five levels from `fresh` to `foul`, with advice for the bad ones. The worst of those levels sets Home's card.
 3. History charts one quantity over the last hour or the last day.
-4. Light shows the light's own verdict and a chart of the AS7343's 12 bands.
+4. Light shows the light's own verdict, its colour temperature, and a chart of the AS7343's 12 bands.
 
 Miasma saves the history and a copy of its log to the microSD card. Over Wi-Fi it sets its clock from a network time server, and every 10 minutes it checks a config file on syn.horse. It publishes telemetry and its log to an MQTT broker, a server that relays messages, and it takes the `restart` and `check_config` commands from that broker.
 
@@ -111,7 +111,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto. These parts are designed or planned but not built:
 
 - Over-the-air updates. The finished Presto goes to Mog, so a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) has the design and the decisions that syn still has to make.
-- Colour temperature. The Light page shows `--` until Miasma has a matrix from the AS7343's bands to colour. The plan is "Light curves" in [`_human/TODO.md`](_human/TODO.md).
+- A calibration of the light. The colour temperature works, but nobody has checked it against a lamp of known colour, and the two matrices that Miasma can use disagree by about a fifth. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) explains. syn plans a calibration on the Presto, under "Light curves" in [`_human/TODO.md`](_human/TODO.md).
 - A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
 - Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
 

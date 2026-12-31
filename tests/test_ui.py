@@ -7,6 +7,7 @@ import time
 import fake_clock
 import scratch_files
 from fake_canvas import FakePresto
+from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 
 from miasma.conditions import Conditions
 from miasma.engineering_views import EngineeringSources
@@ -212,6 +213,20 @@ def test_settling_particles_dark_and_saturated_light_and_a_notice_all_draw():
     draw_every_page(screen)
     screen.monitor.conditions.note_as7343(as7343.As7343Reading({}, None, None, True, as7343.DEFAULT_GAIN, 100.0))
     draw_every_page(screen)
+
+
+def test_the_temperature_and_a_coloured_light_both_draw():
+    screen = Screen()
+    feed_everything(screen.monitor.conditions)
+    screen.monitor.conditions.light_matrix = ONE_BAND_EACH
+    for reading, words in ((reading_at(2720), ("2700", "warm")), (reading_of_colour(0.30, 0.60), ("--", "coloured"))):
+        screen.monitor.conditions.note_as7343(reading)
+        for page in (HOME, LIGHT):
+            screen.presto.display.texts.clear()
+            screen.ui.navigator.page = page
+            screen.ui.start()
+            for word in words:
+                assert word in screen.presto.display.texts, (page, word, screen.presto.display.texts)
 
 
 def test_a_tap_on_the_verdict_card_opens_verdicts():

@@ -23,6 +23,9 @@ Each value from the best source also goes to `record(quantity, value)`, which th
 so the history of one quantity never mixes two sensors while both work. The PMSA003I's readings stay out of it while
 the sensor settles, for 30 s after it starts.
 
+The AS7343's reading keeps the colour of its light beside it, worked out once as the reading arrives, because finding
+the temperature is slow. It takes `light_matrix`, which the application loads at start-up, and enough light to judge.
+
 Nothing here touches the bus or the display. The logic tests feed it readings built by hand on the fake clock.
 """
 
@@ -30,12 +33,15 @@ import time
 
 from micropython import const
 
+from miasma.light import is_dark
+from miasma.light_matrix import light_colour
 from miasma.sensors import as3935, bme690, icp10125, pmsa003i, scd41
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
 
+    from miasma.light_matrix import LightColour
     from miasma.sensors.as7343 import As7343Reading
 
 SOURCES = {
@@ -88,6 +94,9 @@ class Conditions:
         self._particles_settled_at_ms = None
         self._light: "As7343Reading | None" = None
         self._light_received_ms = 0
+        self._light_colour: "LightColour | None" = None
+        # What `miasma.light_matrix` loaded, or None, which leaves the light without a colour.
+        self.light_matrix: "dict | None" = None
         self._strike: "as3935.As3935Event | None" = None
         self._strike_received_ms = 0
         self._disturber_times_ms = []
@@ -133,6 +142,10 @@ class Conditions:
 
     def note_as7343(self, reading: "As7343Reading"):
         self._light = reading
+        if self.light_matrix is None or is_dark(reading.irradiance_mw_per_m2):
+            self._light_colour = None
+        else:
+            self._light_colour = light_colour(reading, self.light_matrix)
         self._light_received_ms = time.ticks_ms()
         self._changes.add(LIGHT)
 
@@ -211,6 +224,11 @@ class Conditions:
         if self._light is None or time.ticks_diff(time.ticks_ms(), self._light_received_ms) > MISSING_AFTER_MS:
             return None
         return self._light
+
+    def latest_light_colour(self) -> "LightColour | None":
+        """The colour of the latest AS7343 reading's light, or None when that reading is missing, saturated or dark, or
+        Miasma has no matrix."""
+        return None if self.latest_light() is None else self._light_colour
 
     def light_is_stale(self) -> bool:
         return time.ticks_diff(time.ticks_ms(), self._light_received_ms) > LIGHT_STALE_AFTER_MS
