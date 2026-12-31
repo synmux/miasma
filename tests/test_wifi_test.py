@@ -14,10 +14,10 @@ from fake_wlan import (
     FakeWlan,
 )
 
-from miasma.wifi import DOWN, JOINING, RETRY_DELAYS_MS, UP, WifiLink
+from miasma.wifi import DOWN, JOIN_TIMEOUT_MS, JOINING, RETRY_DELAYS_MS, UP, WifiLink
 from miasma.wifi_events import RadioTrace
 from miasma.wifi_scan import SCAN_LIMIT_MS
-from miasma.wifi_test import KEPT_LINES, TEST_JOIN_TIMEOUT_MS, TEST_RETRY_DELAY_MS, WifiTest
+from miasma.wifi_test import KEPT_LINES, TEST_RETRY_DELAY_MS, WifiTest
 
 SSID = "Mog's network"
 PASSWORD = "correct horse battery staple"
@@ -152,6 +152,17 @@ def test_the_signal_is_the_strongest_heard_until_the_link_is_up():
     assert rig.test.signal_dbm() is None
 
 
+def test_a_stopped_test_shows_no_signal_from_its_last_scan():
+    rig = Rig()
+    fail_join(rig.wlan)
+    rig.start()
+    rig.poll_for(TRY_MS)
+    assert rig.test.signal_dbm() == -48
+    rig.stop()
+    assert rig.link.state != UP
+    assert rig.test.signal_dbm() is None
+
+
 def test_it_keeps_trying_without_ever_backing_off():
     rig = Rig()
     for _ in range(8):
@@ -259,6 +270,19 @@ def test_a_lost_link_is_logged_and_joined_again():
     assert len(rig.wlan.connect_calls) == 2
 
 
+def test_an_event_that_repeats_after_a_join_leaves_the_joins_line_alone():
+    rig = Rig()
+    rig.wlan.script_join((26, STAT_CONNECTING), (2_000, STAT_GOT_IP), events=((40, "51,0,0"), (1_000, "51,0,0")))
+    rig.start()
+    rig.poll_for(SCAN_MS + 2_500)
+    rig.wlan.terminal.print_line(b"[1] ASYNC(0000,51,0,0,0)")
+    rig.poll_for(100)
+    log = rig.lines()
+    assert log[-3].endswith(" x2"), log
+    assert log[-2].startswith("joined in 2."), log
+    assert log[-1] == log[-3][: -len(" x2")], log
+
+
 def test_a_loss_that_the_radio_explains_takes_one_line():
     rig = Rig()
     # A failure on the way to a join that works must not stand in for the reason of a later loss.
@@ -278,15 +302,24 @@ def test_a_loss_that_the_radio_explains_takes_one_line():
     assert rig.lines()[-1] == "link lost: the access point's beacons stopped arriving (1)"
 
 
-def test_a_join_that_hangs_is_given_up_sooner_than_usual():
+def test_a_slow_address_does_not_fail_a_join_that_the_usual_link_would_make():
+    rig = Rig()
+    rig.wlan.script_join((26, STAT_CONNECTING), (900, LINK_NO_ADDRESS), (33_000, STAT_GOT_IP))
+    rig.start()
+    rig.poll_for(SCAN_MS + 34_000)
+    assert rig.link.state == UP, rig.lines()
+    assert rig.test.tries == 1
+
+
+def test_a_join_that_hangs_is_given_up_when_the_usual_link_would_give_it_up():
     rig = Rig()
     rig.wlan.script_join((26, STAT_CONNECTING))
     rig.start()
-    rig.poll_for(TEST_JOIN_TIMEOUT_MS)
+    rig.poll_for(JOIN_TIMEOUT_MS)
     assert rig.link.state == JOINING
     rig.poll_for(SCAN_MS + 500)
     assert rig.link.state == DOWN
-    assert rig.lines()[-1] == "try 1 failed after 30.0 s: timed out after 30 s at status 1"
+    assert rig.lines()[-1] == "try 1 failed after 60.0 s: timed out after 60 s at status 1"
 
 
 def test_a_join_the_driver_refuses_to_start_is_a_failed_try_too():

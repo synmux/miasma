@@ -3,7 +3,17 @@
 import time
 
 from fake_clock import advance
-from fake_wlan import OPEN, WPA2, WPA2_AND_WPA3, WPA3, WPA_AND_WPA2, FakeAccessPoint, FakeWlan, scan_results
+from fake_wlan import (
+    OPEN,
+    WPA2,
+    WPA2_AND_WPA3,
+    WPA3,
+    WPA_AND_WPA2,
+    FakeAccessPoint,
+    FakeWlan,
+    rsn_with_keys,
+    scan_results,
+)
 
 from miasma.wifi_scan import SCAN_LIMIT_MS, NameScan, parse_results, scan_request, security_of
 
@@ -56,6 +66,23 @@ def test_the_security_tells_wpa3_from_wpa2():
     assert security(WPA2_AND_WPA3) == "WPA2/WPA3"
     assert security(WPA3) == "WPA3 only"
     assert security(OPEN) == "open"
+
+
+def test_a_password_the_presto_joins_with_hides_the_other_kinds_of_key():
+    assert security(rsn_with_keys(2, 4)) == "WPA2"
+    assert security(rsn_with_keys(1, 6)) == "WPA2"
+    assert security(rsn_with_keys(8, 9)) == "WPA3 only"
+
+
+def test_security_without_such_a_password_is_named_for_what_it_asks():
+    assert security(rsn_with_keys(4)) == "WPA2-FT"
+    assert security(rsn_with_keys(9)) == "WPA3-FT"
+    assert security(rsn_with_keys(25)) == "WPA3-FT"
+    for enterprise in (1, 3, 5, 11, 12, 13):
+        assert security(rsn_with_keys(enterprise)) == "802.1X", enterprise
+    assert security(rsn_with_keys(18)) == "no password"
+    assert security(rsn_with_keys(99)) == "key type 99"
+    assert security(rsn_with_keys()) == "unknown"
 
 
 def test_elements_cut_short_never_raise():

@@ -58,9 +58,12 @@ RSN_ELEMENT = const(48)
 VENDOR_ELEMENT = const(221)
 WPA_VENDOR = b"\x00\x50\xf2\x01"
 RSN_VENDOR = b"\x00\x0f\xac"
-# The kinds of key in an RSN element, from IEEE 802.11: a password for WPA2, plain or with SHA-256, and for WPA3.
-WPA2_KEYS = (2, 6)
-WPA3_KEYS = (8, 24)
+# The kinds of key in an RSN element, by their numbers in IEEE 802.11. First the passwords that the Presto joins with:
+# WPA2's, plain or with SHA-256, and WPA3's.
+PASSWORD_KEYS = (("WPA2", (2, 6)), ("WPA3", (8, 24)))
+# Then those that it does not ask for: the same passwords for fast roaming (802.11r) only, a login for each person, and
+# encryption without a password.
+OTHER_KEYS = (("WPA2-FT", (4,)), ("WPA3-FT", (9, 25)), ("802.1X", (1, 3, 5, 11, 12, 13)), ("no password", (18,)))
 
 
 class AccessPoint:
@@ -110,6 +113,18 @@ def _key_kinds(rsn) -> "list[int]":
     return [suite[3] for suite in suites if len(suite) == 4 and bytes(suite[:3]) == RSN_VENDOR]
 
 
+def _names_of(kinds: "list[int]", names) -> "list[str]":
+    return [name for name, numbers in names if any(kind in numbers for kind in kinds)]
+
+
+def _rsn_security(kinds: "list[int]") -> "list[str]":
+    """The passwords that the Presto joins with, or, where there is none of those, what the access point asks for."""
+    known = _names_of(kinds, PASSWORD_KEYS) or _names_of(kinds, OTHER_KEYS)
+    if known:
+        return known
+    return [f"key type {kinds[0]}" if kinds else "unknown"]
+
+
 def security_of(elements, private: bool) -> str:
     """The security that a beacon offers. `private` is its privacy flag, which any encryption sets."""
     offers = []
@@ -117,13 +132,7 @@ def security_of(elements, private: bool) -> str:
         if number == VENDOR_ELEMENT and bytes(content[:4]) == WPA_VENDOR:
             offers.insert(0, "WPA")
         elif number == RSN_ELEMENT:
-            kinds = _key_kinds(content)
-            if any(kind in WPA2_KEYS for kind in kinds):
-                offers.append("WPA2")
-            if any(kind in WPA3_KEYS for kind in kinds):
-                offers.append("WPA3")
-            if not any(kind in WPA2_KEYS or kind in WPA3_KEYS for kind in kinds):
-                offers.append("no password")
+            offers.extend(_rsn_security(_key_kinds(content)))
     if offers == ["WPA3"]:
         return "WPA3 only"
     if offers:

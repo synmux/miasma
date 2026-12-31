@@ -73,9 +73,8 @@ class WifiLink:
         self.joins = 0
         self.drops = 0
         self.last_failure = ""
-        # The Wi-Fi test on the engineering screen shortens both while it runs, as `miasma.wifi_test` explains.
+        # The Wi-Fi test on the engineering screen shortens them while it runs, as `miasma.wifi_test` explains.
         self.retry_delays_ms: "tuple[int, ...]" = RETRY_DELAYS_MS
-        self.join_timeout_ms = JOIN_TIMEOUT_MS
         self._failures_in_a_row = 0
         self._next_attempt_ms = None
         self._next_status_ms = 0
@@ -201,7 +200,7 @@ class WifiLink:
             self.report(f"wifi: joined in {elapsed_ms} ms at {self.wlan.status('rssi')} dBm, address {address}")
             return
         reason = FAILURE_REASONS.get(status)
-        if reason is None and elapsed_ms >= self.join_timeout_ms:
+        if reason is None and elapsed_ms >= JOIN_TIMEOUT_MS:
             reason = f"timed out after {elapsed_ms // 1000} s at status {status}"
         if reason is not None:
             self._fail(now_ms, reason)
