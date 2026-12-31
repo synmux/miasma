@@ -6,7 +6,7 @@ import time
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
-from fake_wlan import STAT_CONNECTING, STAT_GOT_IP, STAT_NO_AP_FOUND, FakeWlan
+from fake_wlan import STAT_CONNECT_FAIL, STAT_CONNECTING, STAT_GOT_IP, STAT_NO_AP_FOUND, FakeAccessPoint, FakeWlan
 from sample_config import PUBLISHED_WITH_AUTH
 
 from miasma import VERSION
@@ -25,6 +25,7 @@ from miasma.engineering_views import (
     log_rows,
     prefix_length,
     tab_lines,
+    wifi_test_view,
     wrap_text,
 )
 from miasma.heap import CollectionSchedule
@@ -41,6 +42,9 @@ from miasma.network_time import NetworkTime
 from miasma.remote_config import ConfigPoller, parse_config
 from miasma.trust_bundle import TrustBundle
 from miasma.wifi import WifiLink
+from miasma.wifi_events import RadioTrace
+from miasma.wifi_scan import SCAN_LIMIT_MS
+from miasma.wifi_test import WifiTest
 
 SSID = "Mog's network"
 ACCEPTED = b"\x20\x02\x00\x00" + b"\x90\x03\x00\x01\x00"
@@ -137,6 +141,86 @@ def test_a_link_that_is_down_says_when_it_joins_again_and_shows_no_network_name(
     shown = values(tab_lines(NETWORK_TAB, sources_with(wifi), time.ticks_ms()))
     assert shown["state"] == ("down, next join in 5 s", BAD), shown["state"]
     assert "network" not in shown
+
+
+IN_ROOM = FakeAccessPoint(SSID.encode(), tail=(0x3A, 0x7F), channel=6, dbm=-48)
+UPSTAIRS = FakeAccessPoint(SSID.encode(), tail=(0x11, 0x02), channel=11, dbm=-83)
+NEIGHBOUR = FakeAccessPoint(b"next door", tail=(0x99, 0x99), channel=1, dbm=-70)
+
+
+def wifi_test_on(wlan: FakeWlan) -> "tuple[WifiTest, EngineeringSources]":
+    wlan.access_points = [UPSTAIRS, NEIGHBOUR, IN_ROOM]
+    link = WifiLink(wlan, SSID, "correct horse battery staple", report=quiet)
+    test = WifiTest(link, RadioTrace(wlan, dupterm=wlan.terminal.dupterm), report=quiet)
+    return test, EngineeringSources(wifi=link, wifi_test=test)
+
+
+def poll_test(test: WifiTest, duration_ms: int):
+    for _ in range(duration_ms // 20):
+        test.poll(time.ticks_ms())
+        advance(20)
+
+
+def test_the_wifi_tab_waits_for_the_button_and_still_shows_the_link():
+    wlan = FakeWlan(rssi=-71)
+    wlan.script_join((26, STAT_CONNECTING), (500, STAT_GOT_IP))
+    test, sources = wifi_test_on(wlan)
+    poll_test(test, 2_000)
+    view = wifi_test_view(sources, time.ticks_ms())
+    assert view.button == "Start the test" and not view.running
+    assert (view.signal, view.signal_tone) == ("-71", NORMAL)
+    assert view.state == ("joined, 192.0.2.195", GOOD)
+    assert view.network == f'"{SSID}"'
+    assert view.heard == [] and view.log == []
+
+
+def test_the_wifi_tab_shows_the_access_points_heard_and_the_log_while_the_test_runs():
+    wlan = FakeWlan()
+    wlan.script_join((26, STAT_CONNECTING), (3_200, STAT_CONNECT_FAIL), events=((40, "AUTH,2,0"),))
+    test, sources = wifi_test_on(wlan)
+    test.start(time.ticks_ms())
+    view = wifi_test_view(sources, time.ticks_ms())
+    assert view.state == ("scanning", NORMAL) and view.heard == []
+    poll_test(test, 3_000)
+    view = wifi_test_view(sources, time.ticks_ms())
+    assert view.button == "Stop the test" and view.running
+    assert (view.signal, view.signal_tone) == ("-48", GOOD)
+    assert view.state == ("try 1, joining for 1 s", NORMAL), view.state
+    assert view.heard == [
+        ("Heard 2 now, in 1 of 1 scans", "", HEADING),
+        ("ch 6", "-48 dBm  WPA/WPA2  ends 3a:7f", GOOD),
+        ("ch 11", "-83 dBm  WPA/WPA2  ends 11:02", WARN),
+    ], view.heard
+    assert view.log[-1] == "2 authentication failed: no reply in time", view.log
+    poll_test(test, 2_500)
+    view = wifi_test_view(sources, time.ticks_ms())
+    assert view.state[0].startswith("not joined, try 2 in "), view.state
+    assert view.state[1] == BAD
+
+
+def test_the_wifi_tab_with_nothing_heard_shows_no_signal():
+    wlan = FakeWlan()
+    test, sources = wifi_test_on(wlan)
+    wlan.access_points = [NEIGHBOUR]
+    test.start(time.ticks_ms())
+    poll_test(test, SCAN_LIMIT_MS + 200)
+    view = wifi_test_view(sources, time.ticks_ms())
+    assert (view.signal, view.signal_tone) == ("--", FAINT)
+    assert view.heard == [("Heard none now, in 0 of 1 scans", "", HEADING)]
+
+
+def test_the_wifi_tab_without_a_network_says_so_and_offers_no_button():
+    view = wifi_test_view(EngineeringSources(), time.ticks_ms())
+    assert view.button == ""
+    assert view.state == ("off: secrets.py has no network", BAD)
+
+
+def test_a_fault_on_the_wifi_tab_shows_instead_of_stopping_the_monitor():
+    test, sources = wifi_test_on(FakeWlan())
+    test.link = None  # pyright: ignore[reportAttributeAccessIssue] - a fault on purpose
+    view = wifi_test_view(sources, time.ticks_ms())
+    assert view.state[1] == BAD
+    assert "AttributeError" in view.state[0]
 
 
 def test_without_a_network_each_tab_says_so():

@@ -8,12 +8,16 @@ on blank space below the header in the left or right third of the screen turns t
 
 Three taps on the header strip, each lifting within HEADER_TAP_GAP_MS of the one before, with no other gesture between
 them, open the engineering screen, which nothing else leads to. It has the tabs in ENGINEERING_TABS: the live readout
-of every sensor, the network, MQTT, the system, and the log. syn chose on 2026-12-18 that the tabs turn as the pages do:
-a swipe moves one tab, left forward and right back, and a tap in the left or right third moves one tab too, with no
-wrap. A tap in the centre third closes the screen and goes back to the page it was opened from. A lift that is neither
-a tap nor a swipe does nothing. A gesture that ends within ENGINEERING_EXIT_GRACE_MS of the third header tap does not
-count, so a fourth tap of an eager finger does not act as soon as the screen opens. The screen opens on the tab it
-closed on, and never times out. Any other page goes back to Home after IDLE_RETURN_MS untouched.
+of every sensor, the network, the Wi-Fi test, MQTT, the system, and the log. syn chose on 2026-12-18 that the tabs turn
+as the pages do: a swipe moves one tab, left forward and right back, and a tap in the left or right third moves one tab
+too, with no wrap. A tap in the centre third closes the screen and goes back to the page it was opened from. A lift
+that is neither a tap nor a swipe does nothing. A gesture that ends within ENGINEERING_EXIT_GRACE_MS of the third
+header tap does not count, so a fourth tap of an eager finger does not act as soon as the screen opens. The screen
+opens on the tab it closed on, and never times out. Any other page goes back to Home after IDLE_RETURN_MS untouched.
+
+The Wi-Fi tab has the engineering screen's only button, WIFI_TEST_BUTTON. A tap on it starts the Wi-Fi test or stops
+it, in place of what a tap there does on the other tabs. Any way off the tab stops the test too, so it never runs
+unseen. `Ui` starts and stops the test itself as `wifi_test_on` says.
 
 `miasma.touch_gestures` turns the panel's polls into the gestures that `handle()` takes. Nothing here draws, so the
 logic tests drive it with scripted gestures and a plain millisecond clock.
@@ -32,6 +36,7 @@ from miasma.layout import (
     SCREEN,
     SIDE_THIRD_WIDTH,
     VERDICT_QUANTITIES,
+    WIFI_TEST_BUTTON,
     contains,
     history_chip_rect,
     home_light_tile_rect,
@@ -55,11 +60,12 @@ PAGE_NAMES = ("Home", "Verdicts", "History", "Light")
 # The engineering screen's tabs, in order.
 SENSORS_TAB = const(0)
 NETWORK_TAB = const(1)
-MQTT_TAB = const(2)
-SYSTEM_TAB = const(3)
-LOG_TAB = const(4)
-ENGINEERING_TABS = (SENSORS_TAB, NETWORK_TAB, MQTT_TAB, SYSTEM_TAB, LOG_TAB)
-ENGINEERING_TAB_NAMES = ("Sensors", "Network", "MQTT", "System", "Log")
+WIFI_TAB = const(2)
+MQTT_TAB = const(3)
+SYSTEM_TAB = const(4)
+LOG_TAB = const(5)
+ENGINEERING_TABS = (SENSORS_TAB, NETWORK_TAB, WIFI_TAB, MQTT_TAB, SYSTEM_TAB, LOG_TAB)
+ENGINEERING_TAB_NAMES = ("Sensors", "Network", "Wi-Fi test", "MQTT", "System", "Log")
 
 HOUR = "hour"
 DAY = "day"
@@ -111,7 +117,9 @@ def _in_header(y: int) -> bool:
 
 
 class Navigator:
-    """The page on show, History's quantity and range, and whether the engineering screen covers the page.
+    """The page on show, History's quantity and range, whether the engineering screen covers the page, and whether the
+    Wi-Fi test should run. `wifi_test_available` is False where there is no network to test, and the button then does
+    not count.
     `started_ms` is the `time.ticks_ms()` value at creation, from which the first spell untouched counts. Every time
     the navigator takes is a `time.ticks_ms()` value."""
 
@@ -119,6 +127,8 @@ class Navigator:
         self.page = HOME
         self.engineering = False
         self.engineering_tab = SENSORS_TAB
+        self.wifi_test_available = False
+        self.wifi_test_on = False
         self.history_quantity = HISTORY_QUANTITIES[0]
         self.history_range = HOUR
         self._last_touch_ms = started_ms
@@ -165,17 +175,25 @@ class Navigator:
             return self._go_to_tab(self.engineering_tab + 1)
         if kind == SWIPE_RIGHT:
             return self._go_to_tab(self.engineering_tab - 1)
+        if self._on_wifi_test_button(event.x, event.y):
+            self.wifi_test_on = not self.wifi_test_on
+            return True
         if event.x < SIDE_THIRD_WIDTH:
             return self._go_to_tab(self.engineering_tab - 1)
         if event.x >= SCREEN - SIDE_THIRD_WIDTH:
             return self._go_to_tab(self.engineering_tab + 1)
         self.engineering = False
+        self.wifi_test_on = False
         return True
+
+    def _on_wifi_test_button(self, x: int, y: int) -> bool:
+        return self.wifi_test_available and self.engineering_tab == WIFI_TAB and contains(WIFI_TEST_BUTTON, x, y)
 
     def _go_to_tab(self, tab: int) -> bool:
         if tab < ENGINEERING_TABS[0] or tab > ENGINEERING_TABS[-1] or tab == self.engineering_tab:
             return False
         self.engineering_tab = tab
+        self.wifi_test_on = False
         return True
 
     def _on_range_control(self, x: int, y: int) -> bool:

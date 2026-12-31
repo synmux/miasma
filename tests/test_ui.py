@@ -7,17 +7,35 @@ import time
 import fake_clock
 import scratch_files
 from fake_canvas import FakePresto
+from fake_wlan import FakeWlan
 from sample_light import ONE_BAND_EACH, reading_at, reading_of_colour
 
 from miasma.conditions import LIGHT_AVERAGE_MS, Conditions
 from miasma.engineering_views import EngineeringSources
 from miasma.history import QUARTER_S, History, HistoryStore
-from miasma.layout import CARD, HEADER_HEIGHT, home_light_tile_rect, home_tile_rect
+from miasma.layout import (
+    CARD,
+    HEADER_HEIGHT,
+    WIFI_TEST_BUTTON,
+    WIFI_TEST_STATE,
+    home_light_tile_rect,
+    home_tile_rect,
+)
 from miasma.live_readout import IDLE_HOOK_INTERVAL_MS, LiveReadout, ReadoutRow
 from miasma.local_time import epoch_from_civil
 from miasma.log_tail import LogTail
 from miasma.monitor import Monitor
-from miasma.navigation import HISTORY, HOME, IDLE_RETURN_MS, LIGHT, PAGES, VERDICTS
+from miasma.navigation import (
+    HISTORY,
+    HOME,
+    IDLE_RETURN_MS,
+    LIGHT,
+    LOG_TAB,
+    MQTT_TAB,
+    PAGES,
+    VERDICTS,
+    WIFI_TAB,
+)
 from miasma.pages import VERDICT_TILE, page_regions
 from miasma.remote_config import VerdictLimits
 from miasma.sensors import as3935, as7343, bme690, icp10125, pmsa003i, scd41
@@ -25,6 +43,7 @@ from miasma.theme import LATTE, MOCHA
 from miasma.touch_gestures import CONTACT_SETTLE_MS
 from miasma.ui import REFRESH_INTERVAL_MS, Ui
 from miasma.verdicts import GAS_SETTLE_MS
+from miasma.wifi_test import WifiTest
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 21, 5, 0)
 
@@ -438,7 +457,7 @@ def test_swipes_and_side_taps_turn_the_engineering_tabs_and_each_draws_on_the_sc
     sources.log_tail.add("Miasma [     12.345] wifi: joined in 518 ms at -84 dBm, address 192.0.2.195")
     screen = Screen(sources=sources)
     open_engineering(screen)
-    for expected in ("Network", "MQTT", "System", "Log"):
+    for expected in ("Network", "Wi-Fi test", "MQTT", "System", "Log"):
         screen.swipe(400, 200, 300)
         assert f"screen: engineering, {expected} tab" in screen.reports, screen.reports
         assert expected in screen.presto.display.texts
@@ -473,13 +492,88 @@ def test_the_network_tab_redraws_only_the_rows_that_changed():
     assert "-60 dBm" in screen.presto.display.texts
 
 
+def wifi_tab_screen() -> "tuple[Screen, WifiTest, FakeWlan]":
+    """A screen open on the Wi-Fi tab, on a fake radio that hears the network but never joins it."""
+    from test_engineering_views import wifi_test_on
+
+    wlan = FakeWlan()
+    test, sources = wifi_test_on(wlan)
+    screen = Screen(sources=sources)
+    open_engineering(screen)
+    for _ in range(2):
+        screen.swipe(400, 200, 300)
+    assert screen.ui.navigator.engineering_tab == WIFI_TAB
+    return screen, test, wlan
+
+
+def poll_for(test: "WifiTest", duration_ms: int):
+    """What the network service does for the Wi-Fi test on every turn of the loop."""
+    for _ in range(duration_ms // 20):
+        test.poll(time.ticks_ms())
+        fake_clock.advance(20)
+
+
+def test_a_tap_on_the_button_starts_the_wifi_test_and_another_stops_it():
+    screen, test, wlan = wifi_tab_screen()
+    assert "Start the test" in screen.presto.display.texts
+    assert not test.running
+    screen.tap(*centre(WIFI_TEST_BUTTON))
+    assert test.running and wlan.trace == 1
+    assert "Stop the test" in screen.presto.display.texts
+    poll_for(test, 1_700)
+    screen.wait(REFRESH_INTERVAL_MS + 100)
+    texts = screen.presto.display.texts
+    assert "-48" in texts and "Heard 2 now, in 1 of 1 scans" in texts, texts
+    assert "1 try 1" in texts
+    screen.tap(*centre(WIFI_TEST_BUTTON))
+    assert not test.running and wlan.trace == 0
+    assert "Start the test" in screen.presto.display.texts
+
+
+def test_leaving_the_wifi_tab_stops_the_test():
+    screen, test, wlan = wifi_tab_screen()
+    screen.tap(*centre(WIFI_TEST_BUTTON))
+    assert test.running
+    screen.swipe(400, 200, 300)
+    assert not test.running and wlan.trace == 0
+    assert screen.ui.navigator.engineering_tab == MQTT_TAB
+
+
+def test_the_wifi_tab_redraws_only_the_parts_that_changed():
+    screen, test, _wlan = wifi_tab_screen()
+    screen.tap(*centre(WIFI_TEST_BUTTON))
+    poll_for(test, 1_700)
+    screen.wait(REFRESH_INTERVAL_MS + 100)
+    updates_before = screen.presto.updates
+    partial_count = len(screen.presto.partial_updates)
+    screen.wait(REFRESH_INTERVAL_MS + 100)
+    assert screen.presto.partial_updates[partial_count:] == [], "nothing new, nothing drawn"
+    # A second into the join, only the state's row has moved on.
+    fake_clock.advance(1_000)
+    test.poll(time.ticks_ms())
+    screen.wait(REFRESH_INTERVAL_MS + 100)
+    assert screen.presto.partial_updates[partial_count:] == [WIFI_TEST_STATE]
+    assert screen.presto.updates == updates_before
+
+
+def test_the_wifi_tab_without_a_network_draws_no_button_and_a_tap_there_closes_the_screen():
+    screen = Screen(sources=EngineeringSources())
+    open_engineering(screen)
+    for _ in range(2):
+        screen.swipe(400, 200, 300)
+    assert "off: secrets.py has no network" in screen.presto.display.texts
+    assert "Start the test" not in screen.presto.display.texts
+    screen.tap(200, WIFI_TEST_BUTTON[1] + 10)
+    assert not screen.ui.navigator.engineering
+
+
 def test_the_log_tab_redraws_when_a_line_arrives():
     tail = LogTail()
     screen = Screen(sources=EngineeringSources(log_tail=tail))
     open_engineering(screen)
-    for _ in range(4):
+    for _ in range(5):
         screen.swipe(400, 200, 300)
-    assert screen.ui.navigator.engineering_tab == 4
+    assert screen.ui.navigator.engineering_tab == LOG_TAB
     screen.wait(2_100)
     partial_count = len(screen.presto.partial_updates)
     screen.wait(1_100)

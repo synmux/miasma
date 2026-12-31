@@ -570,6 +570,35 @@ def draw_status_badge(display: "PicoGraphics", pens: "Pens", x: int, y: int, lab
     display.text(label, label_x, y + (BADGE_HEIGHT - BODY_SCALE * CAPITAL_ROWS) // 2, NO_WRAP_WIDTH, BODY_SCALE)
 
 
+def draw_button(display: "PicoGraphics", pens: "Pens", rect: "tuple[int, int, int, int]", label: str, primary: bool):
+    """A labelled action. A primary button is the lime one, the thing that its screen is for."""
+    x, y, width, height = rect
+    display.set_pen(pens.lime if primary else pens.surface_tile)
+    rounded_rectangle(display, x, y, width, height, RADIUS_MD)
+    display.set_pen(pens.on_lime if primary else pens.ink)
+    label_x = x + (width - display.measure_text(label, BODY_SCALE)) // 2
+    display.text(label, label_x, capitals_top(y + height // 2, BODY_SCALE), NO_WRAP_WIDTH, BODY_SCALE)
+
+
+def draw_numeral(
+    display: "PicoGraphics", pens: "Pens", rect: "tuple[int, int, int, int]", value: str, unit: str, value_pen: int
+):
+    """A large number and its unit on `surface`, centred on the height of `rect`, with the bottoms of their capitals
+    level."""
+    x, y, width, height = rect
+    display.set_clip(x, y, width, height)
+    display.set_pen(pens.surface)
+    display.rectangle(x, y, width, height)
+    value_y = capitals_top(y + height // 2, NUMERAL_SCALE)
+    display.set_pen(value_pen)
+    display.text(value, x, value_y, NO_WRAP_WIDTH, NUMERAL_SCALE)
+    display.set_pen(pens.ink_muted)
+    unit_x = x + display.measure_text(value, NUMERAL_SCALE) + 8
+    unit_y = value_y + CAPITAL_ROWS * NUMERAL_SCALE - CAPITAL_ROWS * BODY_SCALE
+    display.text(unit, unit_x, unit_y, NO_WRAP_WIDTH, BODY_SCALE)
+    display.remove_clip()
+
+
 def draw_readout_panel(
     display: "PicoGraphics",
     pens: "Pens",

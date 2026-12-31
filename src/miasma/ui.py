@@ -179,7 +179,14 @@ class Ui:
         kind = event.kind
         if kind == PRESS and not self.navigator.engineering:
             self._press(target_at(self.navigator.page, event.x, event.y, self._notice_shown()))
+        wifi_test = self.engineering.sources.wifi_test
+        self.navigator.wifi_test_available = wifi_test is not None
         changed = self.navigator.handle(event, now_ms, self._notice_shown())
+        if wifi_test is not None and wifi_test.running != self.navigator.wifi_test_on:
+            if self.navigator.wifi_test_on:
+                wifi_test.start(now_ms)
+            else:
+                wifi_test.stop(now_ms)
         if kind == PRESS:
             return False
         if changed:

@@ -37,7 +37,7 @@ STAT_NO_AP_FOUND = const(-2)
 STAT_WRONG_PASSWORD = const(-3)
 
 FAILURE_REASONS = {
-    STAT_CONNECT_FAIL: "the access point refused the join",
+    STAT_CONNECT_FAIL: "the access point refused the join or did not answer it",
     STAT_NO_AP_FOUND: "no access point answered",
     STAT_WRONG_PASSWORD: "wrong password",
 }
@@ -68,13 +68,20 @@ class WifiLink:
         self.password = password
         self.report = report
         self.state = DOWN
+        # The joins started, the joins that worked, and the links lost.
+        self.tries = 0
         self.joins = 0
         self.drops = 0
         self.last_failure = ""
+        # The Wi-Fi test on the engineering screen shortens both while it runs, as `miasma.wifi_test` explains.
+        self.retry_delays_ms: "tuple[int, ...]" = RETRY_DELAYS_MS
+        self.join_timeout_ms = JOIN_TIMEOUT_MS
         self._failures_in_a_row = 0
         self._next_attempt_ms = None
         self._next_status_ms = 0
         self._join_started_ms = 0
+        # How long the latest join has taken, or took before it worked or failed.
+        self.join_ms = 0
         self._now_ms = 0
         # When the link last came up, as a `time.ticks_ms()` value.
         self.joined_ms = 0
@@ -100,8 +107,20 @@ class WifiLink:
         elif status != STAT_GOT_IP:
             self.drops += 1
             self.state = DOWN
-            self._next_attempt_ms = time.ticks_add(now_ms, RETRY_DELAYS_MS[0])
-            self.report(f"wifi: lost the link, status {status}; joining again in {RETRY_DELAYS_MS[0] // 1000} s")
+            delay_ms = self.retry_delays_ms[0]
+            self._next_attempt_ms = time.ticks_add(now_ms, delay_ms)
+            self.report(f"wifi: lost the link, status {status}; joining again in {delay_ms // 1000} s")
+
+    def join_afresh(self, now_ms):
+        """Give up any join under way and any wait for the next one, and join at the next `poll()`, with the waits
+        between tries starting again from the first. Does nothing while the link is up."""
+        if self.state == UP:
+            return
+        if self.state == JOINING:
+            self._disconnect()
+        self.state = DOWN
+        self._failures_in_a_row = 0
+        self._next_attempt_ms = now_ms
 
     def status_text(self) -> str:
         """One phrase for the heartbeat: the state, and the signal strength while the link is up."""
@@ -159,7 +178,9 @@ class WifiLink:
 
     def _start_join(self, now_ms):
         self.state = JOINING
+        self.tries += 1
         self._join_started_ms = now_ms
+        self.join_ms = 0
         self._next_status_ms = time.ticks_add(now_ms, STATUS_POLL_INTERVAL_MS)
         try:
             self.wlan.active(True)
@@ -169,6 +190,7 @@ class WifiLink:
 
     def _follow_join(self, now_ms, status: int):
         elapsed_ms = time.ticks_diff(now_ms, self._join_started_ms)
+        self.join_ms = elapsed_ms
         if status == STAT_GOT_IP:
             self.state = UP
             self.joined_ms = now_ms
@@ -179,17 +201,20 @@ class WifiLink:
             self.report(f"wifi: joined in {elapsed_ms} ms at {self.wlan.status('rssi')} dBm, address {address}")
             return
         reason = FAILURE_REASONS.get(status)
-        if reason is None and elapsed_ms >= JOIN_TIMEOUT_MS:
+        if reason is None and elapsed_ms >= self.join_timeout_ms:
             reason = f"timed out after {elapsed_ms // 1000} s at status {status}"
         if reason is not None:
             self._fail(now_ms, reason)
 
-    def _fail(self, now_ms, reason: str):
+    def _disconnect(self):
         try:
             self.wlan.disconnect()
         except OSError:
             pass
-        delay_ms = RETRY_DELAYS_MS[min(self._failures_in_a_row, len(RETRY_DELAYS_MS) - 1)]
+
+    def _fail(self, now_ms, reason: str):
+        self._disconnect()
+        delay_ms = self.retry_delays_ms[min(self._failures_in_a_row, len(self.retry_delays_ms) - 1)]
         self._failures_in_a_row += 1
         self.state = DOWN
         self.last_failure = reason
