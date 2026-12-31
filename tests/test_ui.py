@@ -230,7 +230,7 @@ def test_the_verdicts_page_judges_the_gas_only_with_the_bands_the_config_file_ga
 
 
 WEATHER_LIMITS = VerdictLimits(
-    humidity_percent=((40, 60), (30, 65), (25, 75), (20, 85)), pressure_hpa=(1020, 1000, 980, 960)
+    humidity_percent=((40, 60), (30, 65), (25, 75), (20, 85)), pressure_hpa=(1000, 1020, 1030, 1040)
 )
 
 

@@ -37,12 +37,14 @@
   },
   "verdicts": {
     "co2_ppm": {
+      "higher_is_better": false,
       "fresh": 800,
       "fair": 1000,
       "stale": 1500,
       "poor": 2000
     },
     "gas_kohm": {
+      "higher_is_better": true,
       "fresh": 40,
       "fair": 28,
       "stale": 20,
@@ -55,22 +57,25 @@
       "poor": [20, 85]
     },
     "light_kelvin": {
+      "higher_is_better": false,
       "fresh": 3300,
       "fair": 5300,
       "stale": 6500,
       "poor": 10000
     },
     "pm2_5_ug_per_m3": {
+      "higher_is_better": false,
       "fresh": 15,
       "fair": 49,
       "stale": 73,
       "poor": 100
     },
     "pressure_hpa": {
-      "fresh": 1016,
-      "fair": 999,
-      "stale": 982,
-      "poor": 965
+      "higher_is_better": false,
+      "fresh": 999,
+      "fair": 1016,
+      "stale": 1033,
+      "poor": 1050
     }
   }
 }

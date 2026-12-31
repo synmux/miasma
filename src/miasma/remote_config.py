@@ -39,11 +39,12 @@ describes.
 
 `verdicts`, beside `mqtt`, sets the boundaries between the five levels of the readings that the Verdicts page judges.
 Each reading in it, `co2_ppm`, `pm2_5_ug_per_m3`, `gas_kohm`, `light_kelvin`, `humidity_percent` and `pressure_hpa`, is
-optional, and holds all four of `fresh`, `fair`, `stale` and `poor`. `co2_ppm`, `pm2_5_ug_per_m3` and `light_kelvin`
-give the highest value of each level, and must rise strictly from `fresh` to `poor`. `gas_kohm` and `pressure_hpa` give
-the lowest value of each level, because a lower gas resistance means more VOCs and low pressure brings the weather, and
-must fall strictly. `humidity_percent` gives each level its lowest and highest value, as `[40, 60]`, because air can be
-too dry and too damp, and each level's range must hold the better one's and reach past it on one side at least.
+optional, and holds all four of `fresh`, `fair`, `stale` and `poor`. Its `higher_is_better`, true or false, says which
+way the reading goes, as syn asked on 2026-12-31. When it is false, the four are the highest value of each level and
+must rise strictly from `fresh` to `poor`. When it is true, they are the lowest value of each level and must fall
+strictly. A reading without the key goes the way that HIGHER_IS_BETTER gives. `humidity_percent` takes no such key,
+because air can be too dry and too damp. It gives each level its lowest and highest value, as `[40, 60]`, and each
+level's range must hold the better one's and reach past it on one side at least.
 
 A reading that the file leaves out keeps the limits that `miasma.verdicts` holds in code. The gas resistance, the
 humidity and the pressure have none, so without their keys they have no level. `RemoteConfig.verdict_limits` keeps what
@@ -80,6 +81,15 @@ MAX_TELEMETRY_INTERVAL_S = const(3_600)
 # The levels whose boundaries `verdicts` gives, in order. A reading above its last boundary is foul. Keep them the same
 # as the first four of `miasma.verdicts.LEVELS`, which this module must not import, and which a test checks.
 BOUNDARY_LEVELS = ("fresh", "fair", "stale", "poor")
+# Which way each reading of `verdicts` with one boundary a level goes when the file does not say. A lower gas resistance
+# means more VOCs. syn said on 2026-12-31 that a higher pressure is worse.
+HIGHER_IS_BETTER = {
+    "co2_ppm": False,
+    "pm2_5_ug_per_m3": False,
+    "gas_kohm": True,
+    "light_kelvin": False,
+    "pressure_hpa": False,
+}
 INFINITY = float("inf")
 
 # Characters that a topic Miasma publishes to must not hold: MQTT's wildcards, and the NUL that ends a C string.
@@ -137,11 +147,12 @@ class MqttSettings:
 class VerdictLimits:
     """The boundaries between the five levels that the config file's `verdicts` gives, for each reading. A reading is
     None when the file does not give it, and then `miasma.verdicts` keeps its own limits for it. Otherwise it is four
-    boundaries, in the order fresh, fair, stale, poor. `co2_ppm`, `pm2_5_ug_per_m3` and `light_kelvin` hold the highest
-    value of each level, and rise. `gas_kohm` and `pressure_hpa` hold the lowest value of each level, and fall, because
-    a lower gas resistance means more VOCs and low pressure brings the weather. `humidity_percent` holds each level's
-    (lowest, highest) pair, and the pairs widen. Every number is in the unit that the key names, which is the unit the
-    screen shows, so the gas resistance is in kohm, as `miasma.conditions` and `miasma.history` keep it."""
+    boundaries, in the order fresh, fair, stale, poor. They rise when a lower reading is better, and hold the highest
+    value of each level. They fall when a higher one is better, and hold the lowest. `parse_config()` accepts them only
+    in the order that the file's `higher_is_better` asks for, so their order carries it. `humidity_percent` holds each
+    level's (lowest, highest) pair instead, and the pairs widen. Every number is in the unit that the key names, which
+    is the unit the screen shows, so the gas resistance is in kohm, as `miasma.conditions` and `miasma.history` keep
+    it."""
 
     def __init__(
         self,
@@ -332,28 +343,35 @@ def _verdict_limits(verdicts: dict) -> VerdictLimits:
     """The `verdicts` object: each reading in it is optional, and one that is there must hold every boundary. The
     reading's key must hold an object when it is there, as the firmware's `json` drops a key left without a value."""
     return VerdictLimits(
-        co2_ppm=_boundaries(verdicts, "co2_ppm", "verdicts.co2_ppm", rising=True),
-        pm2_5_ug_per_m3=_boundaries(verdicts, "pm2_5_ug_per_m3", "verdicts.pm2_5_ug_per_m3", rising=True),
-        gas_kohm=_boundaries(verdicts, "gas_kohm", "verdicts.gas_kohm", rising=False),
-        light_kelvin=_boundaries(verdicts, "light_kelvin", "verdicts.light_kelvin", rising=True),
+        co2_ppm=_boundaries(verdicts, "co2_ppm", "verdicts.co2_ppm"),
+        pm2_5_ug_per_m3=_boundaries(verdicts, "pm2_5_ug_per_m3", "verdicts.pm2_5_ug_per_m3"),
+        gas_kohm=_boundaries(verdicts, "gas_kohm", "verdicts.gas_kohm"),
+        light_kelvin=_boundaries(verdicts, "light_kelvin", "verdicts.light_kelvin"),
         humidity_percent=_percent_ranges(verdicts, "humidity_percent", "verdicts.humidity_percent"),
-        pressure_hpa=_boundaries(verdicts, "pressure_hpa", "verdicts.pressure_hpa", rising=False),
+        pressure_hpa=_boundaries(verdicts, "pressure_hpa", "verdicts.pressure_hpa"),
     )
 
 
-def _boundaries(verdicts: dict, key: str, path: str, rising: bool) -> "tuple | None":
+def _boundaries(verdicts: dict, key: str, path: str) -> "tuple | None":
     """One reading's four boundaries in level order, or None when the file leaves the reading out. Each is a number
     above 0 that is not infinite, so a number too large for a float, which arrives as inf, does not pass. The boundaries
-    must rise strictly from fresh to poor, or fall strictly when `rising` is False."""
+    must fall strictly from fresh to poor when the reading's `higher_is_better` is true, and rise strictly when it is
+    false."""
     if key not in verdicts:
         return None
     section = _child_object(verdicts, key, path)
+    higher_is_better = section.get("higher_is_better", HIGHER_IS_BETTER[key])
+    if not isinstance(higher_is_better, bool):
+        raise ConfigError(f"{path}.higher_is_better must be true or false")
     boundaries = tuple(_boundary(section, level, path) for level in BOUNDARY_LEVELS)
     for index in range(len(boundaries) - 1):
-        lower, upper = boundaries[index], boundaries[index + 1]
-        if not (lower < upper if rising else lower > upper):
-            direction = "rise" if rising else "fall"
-            raise ConfigError(f"{path} must {direction} from {BOUNDARY_LEVELS[0]} to {BOUNDARY_LEVELS[-1]}")
+        better, worse = boundaries[index], boundaries[index + 1]
+        if not (better > worse if higher_is_better else better < worse):
+            direction, word = ("fall", "true") if higher_is_better else ("rise", "false")
+            raise ConfigError(
+                f"{path} must {direction} from {BOUNDARY_LEVELS[0]} to {BOUNDARY_LEVELS[-1]}"
+                f" while higher_is_better is {word}"
+            )
     return boundaries
 
 
@@ -378,6 +396,8 @@ def _percent_ranges(verdicts: dict, key: str, path: str) -> "tuple | None":
     if key not in verdicts:
         return None
     section = _child_object(verdicts, key, path)
+    if "higher_is_better" in section:
+        raise ConfigError(f"{path} takes no higher_is_better, because each level has a lowest and a highest value")
     ranges = tuple(_percent_range(section, level, path) for level in BOUNDARY_LEVELS)
     for index in range(len(ranges) - 1):
         better, worse = ranges[index], ranges[index + 1]

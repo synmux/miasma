@@ -10,6 +10,7 @@ from sample_config import (
     PUBLISHED,
     PUBLISHED_WITH_AUTH,
     WITH_COMMANDS_ALLOWED,
+    WITH_HIGH_PRESSURE_BETTER,
     WITH_LOGS_OFF,
     WITH_TELEMETRY_EVERY_MINUTE,
     WITH_VERDICT_LIMITS,
@@ -350,7 +351,7 @@ def test_verdicts_gives_the_boundaries_between_the_levels_in_level_order():
     assert config.verdict_limits.light_kelvin == (2700, 3500, 4500, 5500)
     assert config.verdict_limits.gas_kohm == (50, 30, 15, 8)
     assert config.verdict_limits.humidity_percent == SAMPLE_HUMIDITY
-    assert config.verdict_limits.pressure_hpa == (1020, 1000, 980, 960)
+    assert config.verdict_limits.pressure_hpa == (1000, 1010, 1020, 1030)
     assert config.relay_logs is True and config.telemetry_interval_s is None
     assert config.mqtt.auth_required is True
 
@@ -488,7 +489,7 @@ def test_a_boundary_that_is_not_a_finite_number_is_rejected():
 
 
 def test_the_boundaries_of_a_rising_reading_must_rise_from_fresh_to_poor():
-    for key in ("co2_ppm", "pm2_5_ug_per_m3", "light_kelvin"):
+    for key in ("co2_ppm", "pm2_5_ug_per_m3", "light_kelvin", "pressure_hpa"):
         for fresh, fair, stale, poor in (
             (5, 5, 7, 9),
             (5, 6, 6, 9),
@@ -508,28 +509,89 @@ def test_the_boundaries_of_a_rising_reading_must_rise_from_fresh_to_poor():
     assert parse_config(config_text(document)).verdict_limits.co2_ppm == (1, 2, 3, 3.5)
 
 
-def test_the_boundaries_of_the_gas_resistance_and_the_pressure_must_fall_from_fresh_to_poor():
-    for key in ("gas_kohm", "pressure_hpa"):
-        for boundaries in (
-            (50, 50, 15, 8),
-            (50, 30, 30, 8),
-            (50, 30, 15, 15),
-            (8, 15, 30, 50),
-            (50, 15, 30, 8),
-            (1, 9, 7, 8),
-        ):
-            check_verdicts_rejected(
-                lambda verdicts, key=key, boundaries=boundaries: verdicts.update(
-                    {key: dict(zip(("fresh", "fair", "stale", "poor"), boundaries))}
-                ),
-                f"verdicts.{key} must fall from fresh to poor",
-            )
+def test_the_boundaries_of_the_gas_resistance_must_fall_from_fresh_to_poor():
+    for boundaries in (
+        (50, 50, 15, 8),
+        (50, 30, 30, 8),
+        (50, 30, 15, 15),
+        (8, 15, 30, 50),
+        (50, 15, 30, 8),
+        (1, 9, 7, 8),
+    ):
+        check_verdicts_rejected(
+            lambda verdicts, boundaries=boundaries: verdicts.update({"gas_kohm": section(boundaries)}),
+            "verdicts.gas_kohm must fall from fresh to poor while higher_is_better is true",
+        )
     document = published()
-    document["verdicts"] = {"gas_kohm": {"fresh": 50, "fair": 30, "stale": 15, "poor": 7.5}}
+    document["verdicts"] = {"gas_kohm": section((50, 30, 15, 7.5))}
     assert parse_config(config_text(document)).verdict_limits.gas_kohm == (50, 30, 15, 7.5)
-    document["verdicts"] = {"gas_kohm": {"fresh": 1, "fair": 2, "stale": 3, "poor": 4}}
+    document["verdicts"] = {"gas_kohm": section((1, 2, 3, 4))}
     error = expect_error(ConfigError, lambda: parse_config(config_text(document)))
     assert "verdicts.gas_kohm must fall from fresh to poor" in str(error), str(error)
+
+
+ONE_WAY_READINGS = ("co2_ppm", "pm2_5_ug_per_m3", "gas_kohm", "light_kelvin", "pressure_hpa")
+
+
+def section(boundaries: tuple, higher_is_better: "bool | None" = None) -> dict:
+    """One reading's object in `verdicts`, with `higher_is_better` unless it is None."""
+    levels: dict = dict(zip(("fresh", "fair", "stale", "poor"), boundaries))
+    if higher_is_better is not None:
+        levels["higher_is_better"] = higher_is_better
+    return levels
+
+
+def test_higher_is_better_turns_any_reading_with_one_boundary_a_level_either_way():
+    for key in ONE_WAY_READINGS:
+        for higher_is_better, right, wrong, direction, word in (
+            (True, (40, 30, 20, 10), (10, 20, 30, 40), "fall", "true"),
+            (False, (10, 20, 30, 40), (40, 30, 20, 10), "rise", "false"),
+        ):
+            document = published()
+            document["verdicts"] = {key: section(right, higher_is_better)}
+            assert getattr(parse_config(config_text(document)).verdict_limits, key) == right, (key, higher_is_better)
+            check_verdicts_rejected(
+                lambda verdicts, key=key, wrong=wrong, higher_is_better=higher_is_better: verdicts.update(
+                    {key: section(wrong, higher_is_better)}
+                ),
+                f"verdicts.{key} must {direction} from fresh to poor while higher_is_better is {word}",
+            )
+
+
+def test_a_file_can_turn_the_pressure_round_alone():
+    usual, turned = parse_config(WITH_VERDICT_LIMITS), parse_config(WITH_HIGH_PRESSURE_BETTER)
+    assert turned.verdict_limits.pressure_hpa == (1020, 1010, 1000, 990)
+    assert usual != turned and usual.mqtt == turned.mqtt
+    for reading in VERDICT_READINGS:
+        if reading != "pressure_hpa":
+            assert getattr(usual.verdict_limits, reading) == getattr(turned.verdict_limits, reading), reading
+
+
+def test_without_higher_is_better_only_the_gas_resistance_is_better_when_higher():
+    for key in ONE_WAY_READINGS:
+        document = published()
+        falling, rising = (40, 30, 20, 10), (10, 20, 30, 40)
+        right, wrong = (falling, rising) if key == "gas_kohm" else (rising, falling)
+        document["verdicts"] = {key: section(right)}
+        assert getattr(parse_config(config_text(document)).verdict_limits, key) == right, key
+        document["verdicts"] = {key: section(wrong)}
+        expect_error(ConfigError, lambda document=document: parse_config(config_text(document)))
+
+
+def test_higher_is_better_must_be_true_or_false():
+    for bad in (1, 0, "true", None, [], {}):
+        check_verdicts_rejected(
+            lambda verdicts, bad=bad: verdicts["pressure_hpa"].update({"higher_is_better": bad}),
+            "verdicts.pressure_hpa.higher_is_better must be true or false",
+        )
+
+
+def test_the_humidity_takes_no_higher_is_better():
+    for value in (True, False):
+        check_verdicts_rejected(
+            lambda verdicts, value=value: verdicts["humidity_percent"].update({"higher_is_better": value}),
+            "verdicts.humidity_percent takes no higher_is_better, because each level has a lowest and a highest value",
+        )
 
 
 def test_a_boundary_so_large_that_it_overflows_a_float_still_leaves_the_file_parsing():

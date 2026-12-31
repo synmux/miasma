@@ -373,12 +373,12 @@ def test_new_humidity_limits_apply_at_once_and_say_so_as_ranges():
 def test_new_pressure_limits_apply_at_once_and_say_so_in_hpa():
     messages = Messages()
     monitor = verdict_monitor(messages)
-    monitor.apply_verdict_limits(VerdictLimits(pressure_hpa=(1020, 1000, 980, 960)))
-    assert monitor.bands.pressure_hpa == (("fresh", 1020), ("fair", 1000), ("stale", 980), ("poor", 960))
+    monitor.apply_verdict_limits(VerdictLimits(pressure_hpa=(1000, 1010, 1020, 1030)))
+    assert monitor.bands.pressure_hpa == (("fresh", 1000), ("fair", 1010), ("stale", 1020), ("poor", 1030))
     monitor.apply_verdict_limits(None)
     assert monitor.bands == DEFAULT_BANDS
     assert messages.lines == [
-        "config: pressure limits 1020, 1000, 980, 960 hPa, as the config file asks",
+        "config: pressure limits 1000, 1010, 1020, 1030 hPa, as the config file asks",
         "config: pressure limits removed; pressure has no level again",
     ]
 
@@ -387,7 +387,7 @@ def test_changed_humidity_and_pressure_limits_drop_only_their_own_levels():
     both = ("humidity dry", "humidity damp")
     for limits, dropped in (
         (VerdictLimits(humidity_percent=HUMIDITY_PERCENT), both),
-        (VerdictLimits(pressure_hpa=(1020, 1000, 980, 960)), ("pressure",)),
+        (VerdictLimits(pressure_hpa=(1000, 1010, 1020, 1030)), ("pressure",)),
     ):
         monitor = verdict_monitor(Messages())
         memory = monitor.verdict_memory
@@ -409,7 +409,7 @@ def test_every_limit_that_changes_at_once_says_so_in_tile_order():
             gas_kohm=(50, 30, 15, 8),
             light_kelvin=(2700, 3500, 4500, 5500),
             humidity_percent=HUMIDITY_PERCENT,
-            pressure_hpa=(1020, 1000, 980, 960),
+            pressure_hpa=(1000, 1010, 1020, 1030),
         )
     )
     assert [line.split(" limits")[0] for line in messages.lines] == [
