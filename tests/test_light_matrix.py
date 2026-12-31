@@ -329,11 +329,23 @@ def test_a_negative_axis_counts_as_no_light_of_that_kind():
     assert close_to(chromaticity[0], 2 / 3) and close_to(chromaticity[1], 1 / 3), chromaticity
 
 
-def test_light_with_no_brightness_has_no_chromaticity():
+def test_light_with_no_xyz_above_zero_has_no_chromaticity():
     matrix = fitted_matrix()
-    for bright_weight in (-0.5, 0.0):
-        matrix["tristimulus"] = {"X": {"FXL": 1.0}, "Y": {"FXL": bright_weight}, "Z": {"FXL": 1.0}}
+    for weight in (-0.5, 0.0):
+        matrix["tristimulus"] = {axis: {"FXL": weight} for axis in "XYZ"}
         assert chromaticity_from_reading(reading_with(irradiance={"FXL": 3.0}), matrix) is None
+
+
+def test_violet_light_is_coloured_even_when_the_weights_put_its_brightness_under_zero():
+    # Real violet has a little X, almost no Y and a lot of Z, and weights below 0 can take that Y under 0.
+    matrix = fitted_matrix()
+    for bright_weight in (-0.05, 0.0):
+        matrix["tristimulus"] = {"X": {"F1": 0.2}, "Y": {"F1": bright_weight}, "Z": {"F1": 1.0}}
+        colour = light_colour(reading_with(irradiance={"F1": 3.0}), matrix)
+        assert colour is not None
+        assert colour.kelvin is None, colour.kelvin
+        red, green, blue = colour.rgb
+        assert blue == 255 and blue > red > green, colour.rgb
 
 
 def test_white_light_has_a_temperature_and_the_colour_of_that_temperature():

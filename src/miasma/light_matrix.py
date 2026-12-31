@@ -156,16 +156,16 @@ def tristimulus_from_reading(reading: "As7343Reading", matrix: dict) -> "tuple[f
 
 
 def chromaticity_from_reading(reading: "As7343Reading", matrix: dict) -> "tuple[float, float] | None":
-    """CIE 1931 (x, y) for a reading, or None when it has no XYZ or no brightness. No real light has an X, Y or Z under
-    0, but weights under 0 can put a strongly coloured one there, so those count as 0. Then x and y are never negative
-    and y is above 0, which `cct_and_duv()` and `xy_to_rgb()` need."""
+    """CIE 1931 (x, y) for a reading, or None when it has no XYZ or none of the three is above 0. No real light has an
+    X, Y or Z under 0, but weights under 0 can put a strongly coloured one there, such as a violet lamp's Y, so those
+    count as 0. Then x and y are never negative, which `cct_and_duv()` and `xy_to_rgb()` need."""
     tristimulus = tristimulus_from_reading(reading, matrix)
-    if tristimulus is None or tristimulus[1] <= 0:
+    if tristimulus is None:
         return None
     x_level, y_level, z_level = (max(0.0, value) for value in tristimulus)
     total = x_level + y_level + z_level
     # Weights near a float's limit overflow to infinity, and nothing past here takes that.
-    if not math.isfinite(total):
+    if total <= 0 or not math.isfinite(total):
         return None
     return x_level / total, y_level / total
 

@@ -99,9 +99,9 @@ def _encode(channel: float) -> int:
 
 def xy_to_rgb(x: float, y: float) -> "tuple[int, int, int]":
     """Return the brightest sRGB colour with this chromaticity's hue: negatives clipped, the largest channel full."""
-    if y <= 0:
-        raise ValueError(f"y is above 0 for any light, not {y}")
-    xyz = (x / y, 1.0, (1.0 - x - y) / y)
+    if y < 0:
+        raise ValueError(f"y is never below 0 for any light, not {y}")
+    xyz = (x, y, 1.0 - x - y)
     linear = [max(0.0, sum(weight * value for weight, value in zip(row, xyz))) for row in _XYZ_TO_SRGB]
     brightest = max(linear)
     if brightest <= 0:

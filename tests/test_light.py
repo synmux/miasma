@@ -71,8 +71,19 @@ def test_the_cct_colour_clamps_to_the_fit():
     assert light.cct_colour(90000) == light.cct_colour(25000)
 
 
-def test_xy_to_rgb_refuses_a_chromaticity_with_no_light():
-    expect_error(ValueError, lambda: light.xy_to_rgb(0.3, 0.0))
+def test_xy_to_rgb_gives_the_primaries_and_white_their_own_colours():
+    for x, y, colour in (
+        (0.64, 0.33, (255, 0, 0)),
+        (0.30, 0.60, (0, 255, 0)),
+        (0.15, 0.06, (0, 0, 255)),
+        (0.3127, 0.3290, (255, 255, 255)),
+    ):
+        found = light.xy_to_rgb(x, y)
+        assert all(abs(channel - wanted) <= 2 for channel, wanted in zip(found, colour)), (x, y, found)
+
+
+def test_xy_to_rgb_refuses_a_chromaticity_that_no_light_has():
+    expect_error(ValueError, lambda: light.xy_to_rgb(0.3, -0.1))
 
 
 def test_descriptions_follow_en_12464_1():
