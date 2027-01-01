@@ -77,6 +77,11 @@ class ChoosePortTest(unittest.TestCase):
         self.assertIn("0abb01 on /dev/cu.usbmodem1101, mog (0abb02) on", message)
         self.assertIn("`just repl 0abb01`", message)
 
+    def test_a_name_with_spaces_is_quoted_in_the_example(self):
+        with self.assertRaises(UnclearPrestoError) as caught:
+            choose_port(AUTO_PORT, [BENCH, MOG], {"0abb01": "a third one"})
+        self.assertIn("`just repl 'a third one'`", str(caught.exception))
+
     def test_a_presto_without_a_unique_id_is_chosen_by_its_port(self):
         nameless = FakePort("/dev/cu.usbmodem0001", serial_number=None)
         with self.assertRaises(UnclearPrestoError) as caught:

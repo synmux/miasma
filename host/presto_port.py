@@ -23,6 +23,7 @@ held by the serial logger, or is restarting.
 """
 
 import os
+import shlex
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -100,7 +101,7 @@ def _only_presto(ports: "Sequence[Port]", names: "Mapping[str, str]") -> Port:
     example = prestos[0].device if first is None else names.get(first, first)
     raise UnclearPrestoError(
         f"more than one Presto is plugged in: {', '.join(describe(port, names) for port in prestos)}. Say which one you "
-        f"mean after the recipe's name, as in `just repl {example}`"
+        f"mean after the recipe's name, as in `just repl {shlex.quote(example)}`"
     )
 
 
