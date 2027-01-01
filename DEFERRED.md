@@ -19,12 +19,6 @@ syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. 
 
 ## Before Mog's Presto leaves
 
-### Take the old config file off syn.horse
-
-**Waits for:** syn.
-
-Both Prestos have read their config file from the bucket since 2027-01-01, as [Tested](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested) says. Only a build from before that change still asks for `https://syn.horse/miasma/config.json`, and a `just cycle` put a newer one on each Presto that day. So syn can remove the file.
-
 ### Try two Prestos side by side
 
 **Waits for:** both Prestos on one computer.
@@ -171,7 +165,6 @@ Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the
 - **The `ticks_ms()` wrap.** The tick counter wraps after about 12.4 days, and no soak test has run that long. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console), R12.
 - **A real hang and `drain()`.** The 5 ms wait gets lines out before a C driver blocks, but the bus has not stuck since that wait went in. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console).
 - **Characters outside ASCII.** `°` draws in bitmap6 at scale 2, `µ` draws blank, and nobody has checked the rest. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout).
-- **A changed config file in the bucket.** Each Presto has loaded its file from there once, at its start, and a check that found nothing new has worked too. Nobody has seen one take a changed file while it runs. After the next `just config` that changes a setting, look for `config: new settings` in the log within ten minutes. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file).
 - **Telemetry timings.** Nobody has timed a telemetry build on the Presto. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R8.
 - **A real card that stays busy.** Only the simulated card has stayed busy for longer than `WAIT_LIMIT_MS`, 600 ms. Two real cards came back every time, but neither went that far. No test can make one do it, so look for `microSD card lost: the microSD card was still busy` in the logs. Nobody has tried a card that isn't FAT32 in a real Presto, either: Miasma should say so in the log and run without it. Sources: [A card that fails](https://github.com/synmux/miasma/wiki/Storage#a-card-that-fails).
 - **More than two access points in a scan.** The Wi-Fi test's scan buffer holds about two access points of one name, and nobody has seen what the radio returns when more are in range. Sources: [Scanning without a wait](https://github.com/synmux/miasma/wiki/Network#scanning-without-a-wait).
@@ -289,7 +282,7 @@ What the dev Presto's card logs from 2026-12-17 to 2027-01-01 showed, over 14.2 
 
 The design accepts these as they stand. They are here so that nobody reports them as new.
 
-- **TLS handshakes block.** mbedtls does each step of a handshake in one call, which took up to about 0.7 s, past `RUN_BUDGET_MS`, and the longest network tick seen was 1.3 s, during a CA fetch or a handshake. syn accepted a stall of about 2 s every 10 minutes on 2026-12-17, and an AS3935 poll can wait behind it. Sources: [How it shares the loop](https://github.com/synmux/miasma/wiki/Network#how-it-shares-the-loop), R13.
+- **TLS handshakes block.** mbedtls does each step of a handshake in one call, which takes up to about 0.9 s, past `RUN_BUDGET_MS`, and the longest network tick seen was 1.3 s, during a CA fetch or a handshake. syn accepted a stall of about 2 s every 10 minutes on 2026-12-17, and an AS3935 poll can wait behind it. Sources: [How it shares the loop](https://github.com/synmux/miasma/wiki/Network#how-it-shares-the-loop), R13.
 - **Long runs that delay the AS3935.** An AS7343 read that never gets a result holds the loop for about 1150 ms. After a failure, a rebuild can push an AS3935 poll to about 830 ms after the last one. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout).
 - **Lost commands.** Commands travel at QoS 0, so one sent while the Presto has no MQTT session is lost. A Presto with no config file loaded takes no command at all, `check_config` included, until a routine check loads the file. Sources: [Commands](https://github.com/synmux/miasma/wiki/Network#commands), R16.
 - **History in RAM.** While no microSD card works, the history lives in RAM and a restart loses it. Sources: [Storage](https://github.com/synmux/miasma/wiki/Storage).
