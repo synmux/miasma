@@ -2,8 +2,9 @@
 
 A write to the Presto's flash hangs it while the display runs, as docs/Storage.md explains. The helpers in
 `miasma.storage` refuse such a write, but they cannot see one that another module makes itself. So these tests read the
-source of everything that runs on the Presto, the third-party drivers included, and list each call that could write to
-the flash. They read the code without running it, so they miss a write that hides behind `getattr()` or `exec()`.
+source of everything that runs on the Presto, the third-party drivers and the firmware's frozen modules included, and
+list each call that could write to the flash. They read the code without running it, so they miss a write that hides
+behind `getattr()` or `exec()`, and one inside the firmware's C code.
 
 Run on the computer with `just test-host`, never on the Presto.
 """
@@ -15,14 +16,21 @@ from typing import NamedTuple
 
 PROJECT_DIRECTORY = Path(__file__).resolve().parents[1]
 STORAGE_MODULE = PROJECT_DIRECTORY / "src" / "miasma" / "storage.py"
-# `just mip` installs the drivers in stubs/drivers on the Presto.
-DEVICE_CODE_DIRECTORIES = (PROJECT_DIRECTORY / "src", PROJECT_DIRECTORY / "stubs" / "drivers")
+# `just mip` installs the drivers in stubs/drivers on the Presto, and the firmware holds the modules in stubs/frozen.
+DEVICE_CODE_DIRECTORIES = (
+    PROJECT_DIRECTORY / "src",
+    PROJECT_DIRECTORY / "stubs" / "drivers",
+    PROJECT_DIRECTORY / "stubs" / "frozen",
+)
+# The firmware's module that mounts a file system in PSRAM, which is not the flash. Miasma never imports it.
+PSRAM_MODULE = PROJECT_DIRECTORY / "stubs" / "frozen" / "psram.py"
 # syn's credentials, which only a checkout that deploys has. Nothing here may read them.
 SECRETS_MODULE = PROJECT_DIRECTORY / "src" / "secrets.py"
 
 # The names in MicroPython's modules that write to a file system, change what is mounted, or reach the flash itself.
 # `rp2.bootsel_button()` and `machine.freq()` write nothing, but they pause the display's core just as a write does.
 GUARDED_NAMES = {
+    "builtins": {"open"},
     "io": {"open"},
     "machine": {"freq"},
     "os": {"VfsFat", "VfsLfs2", "mkdir", "mount", "remove", "rename", "rmdir", "umount", "unlink"},
@@ -75,7 +83,7 @@ def guarded_uses(source: str) -> "list[GuardedUse]":
             uses.extend(
                 GuardedUse(node.lineno, f"{module}.{alias.name}")
                 for alias in node.names
-                if alias.name in GUARDED_NAMES.get(module, ())
+                if alias.name in GUARDED_NAMES.get(module, ()) or (module and alias.name == "*")
             )
     reading_functions = {node.func for node in nodes if isinstance(node, ast.Call) and only_reads(node)}
     for node in nodes:
@@ -91,12 +99,12 @@ def guarded_uses(source: str) -> "list[GuardedUse]":
 
 
 def device_source_paths() -> "list[Path]":
-    """Every Python file that runs on the Presto, except `miasma.storage` and syn's credentials."""
+    """Every Python file that runs on the Presto, except `miasma.storage`, syn's credentials and the PSRAM module."""
     return sorted(
         path
         for directory in DEVICE_CODE_DIRECTORIES
         for path in directory.rglob("*.py")
-        if path not in (STORAGE_MODULE, SECRETS_MODULE)
+        if path not in (STORAGE_MODULE, SECRETS_MODULE, PSRAM_MODULE)
     )
 
 
@@ -112,9 +120,11 @@ class GuardedUsesTest(unittest.TestCase):
             ('open("/log.txt", chosen_mode)', "open"),
             ("write_with(open)", "open"),
             ('import io\nio.open("/log.txt", "w")', "io.open"),
+            ('import builtins\nbuiltins.open("/log.txt", "w")', "builtins.open"),
             ('import os\nos.mkdir("/logs")', "os.mkdir"),
             ('import uos as files\nfiles.remove("/log.txt")', "os.remove"),
             ("from os import rename as move", "os.rename"),
+            ('from uos import *\nmkdir("/logs")', "os.*"),
             ('import vfs\nvfs.umount("/sd")', "vfs.umount"),
             ("import rp2\nrp2.Flash().writeblocks(0, block)", "rp2.Flash"),
             ("import rp2\nrp2.bootsel_button()", "rp2.bootsel_button"),
@@ -137,15 +147,17 @@ class GuardedUsesTest(unittest.TestCase):
             "probe.open(route)",
             "display.remove(tile)",
             "from miasma.storage import replace_file_text",
+            "from micropython import *",
         ):
             with self.subTest(source):
                 self.assertEqual(self.names_in(source), [])
 
 
 class DeviceCodeTest(unittest.TestCase):
-    def test_the_check_reads_the_application_and_the_drivers(self):
+    def test_the_check_reads_the_application_the_drivers_and_the_frozen_modules(self):
         names = {path.relative_to(PROJECT_DIRECTORY).as_posix() for path in device_source_paths()}
-        self.assertLessEqual({"src/main.py", "src/miasma/app.py", "stubs/drivers/ds3231_gen.py"}, names)
+        expected = {"src/main.py", "src/miasma/app.py", "stubs/drivers/ds3231_gen.py", "stubs/frozen/presto.py"}
+        self.assertLessEqual(expected, names)
 
     def test_only_miasma_storage_writes_files_on_the_presto(self):
         found = [
