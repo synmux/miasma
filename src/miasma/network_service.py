@@ -61,7 +61,6 @@ from miasma.connection import describe_error
 from miasma.console import log
 from miasma.http_client import http_request
 from miasma.local_time import utc_stamp
-from miasma.remote_config import ConfigPoller
 from miasma.telemetry import TELEMETRY_INTERVAL_MS
 
 TYPE_CHECKING = False
@@ -75,7 +74,7 @@ if TYPE_CHECKING:
     from miasma.mqtt import InboundMessage
     from miasma.mqtt_link import MqttLink
     from miasma.network_time import NetworkTime
-    from miasma.remote_config import RemoteConfig
+    from miasma.remote_config import ConfigPoller, RemoteConfig
     from miasma.trust_bundle import TrustBundle
     from miasma.update_check import UpdateCheck
 
@@ -128,17 +127,17 @@ def _clock_error(offset_s: int) -> str:
 class NetworkService:
     """Runs the network's work from the loop. `clock_ready()` says whether the clock holds the real time, as
     `Monitor.clock_set` does. `device` is this Presto's identity, which takes its name from the config file and goes with
-    every log line. `on_config(config)` gets each new set of settings from the config file, after `mqtt`,
-    the MqttLink, and the service itself have taken what they use. `telemetry()` returns the telemetry message's bytes,
-    and `log_relay` holds the console's lines for MQTT. `on_update(reason, words)` restarts the Presto when
-    `update_check` says that it should. Without an `update_check`, updates are off."""
+    every log line. `poller` checks the config file. `on_config(config)` gets each new set of settings from that file,
+    after `mqtt`, the MqttLink, and the service itself have taken what they use. `telemetry()` returns the telemetry
+    message's bytes, and `log_relay` holds the console's lines for MQTT. `on_update(reason, words)` restarts the Presto
+    when `update_check` says that it should. Without an `update_check`, updates are off."""
 
     def __init__(
         self,
         wifi: "Link",
         clock_ready: "Callable[[], bool]",
         device: "DeviceIdentity",
-        poller: "ConfigPoller | None" = None,
+        poller: "ConfigPoller",
         request: "Callable[..., Generator[None, None, HttpResponse]]" = http_request,
         on_config: "Callable[[RemoteConfig], object] | None" = None,
         report: "Callable[[str], object]" = log,
@@ -155,7 +154,7 @@ class NetworkService:
         self.wifi = wifi
         self.clock_ready = clock_ready
         self.device = device
-        self.poller = ConfigPoller(report=report) if poller is None else poller
+        self.poller = poller
         self.request = request
         self.on_config = on_config
         self.report = report
@@ -557,6 +556,10 @@ class NetworkService:
             self.report(f"config: telemetry every {wanted_s} s, as the config file asks")
 
     def _config_failed(self, problem: str):
+        """Take in a config check that failed. The log and the engineering screen get `problem` without the address,
+        which is a value from secrets.py."""
+        if self.poller.url is not None:
+            problem = problem.replace(self.poller.url, "the config file")
         self._config_check_requested = False
         delay_ms = self.poller.check_failed()
         self.config_problem = problem

@@ -2,7 +2,7 @@
 
 syn asked on 2026-12-18 that anything a browser trusts should work without a code change: a config file that names a
 new broker, a CA file on another site, or a broker whose certificate a public authority issued. The built-in anchors in
-`miasma.trust` cover only syn.horse's authorities and the CA file of the broker of 2026-12-18. So once the clock is
+`miasma.trust` cover only the update bucket's authorities and the CA file of the broker of 2026-12-18. So once the clock is
 set, the network service fetches TRUST_BUNDLE_URL, curl's extract of the root certificates that Mozilla trusts for
 websites, over HTTPS that the built-in anchors verify: curl.se's certificate chains to ISRG Root X1. It builds a new
 context from the built-in anchors, adds the bundle's certificates CERTIFICATES_PER_STEP at a time, one batch a step, so
@@ -10,7 +10,7 @@ that no step holds the loop for long, and then makes it the web context. On the 
 up to 92 ms, all 113 took about 1 s, and the context kept about 248 KB of heap. Every later HTTPS request, and every broker
 without a CA of its own, uses it.
 
-The bundle only adds trust. The built-in anchors come first in every context, so syn.horse stays reachable whatever the
+The bundle only adds trust. The built-in anchors come first in every context, so the bucket stays reachable whatever the
 bundle holds, and a bundle that fails to download or parse leaves the built-in context in use. A certificate that
 mbedtls cannot parse is skipped and counted, rather than losing the rest. A daily HEAD compares the ETag, and only a
 new one brings the file again, as for the config file.

@@ -6,7 +6,7 @@ from fake_boot_link import FakeBootLink
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
-from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_COMMANDS_ALLOWED, WITH_DEVICE_NAMES
+from sample_config import CONFIG_URL, PUBLISHED, PUBLISHED_WITH_AUTH, WITH_COMMANDS_ALLOWED, WITH_DEVICE_NAMES
 from sample_release import FIRMWARE, KEY, SEQUENCE, manifest_fields, signed
 
 from miasma.boot_link import UPDATE
@@ -20,7 +20,7 @@ from miasma.mqtt_link import MqttLink
 from miasma.network_service import FAULT_PAUSE_MS, LOG_LINES_PER_TICK, OPERATION_TIMEOUT_MS, NetworkService
 from miasma.network_time import NTP_SERVERS, NetworkTime, NtpError
 from miasma.network_time import RETRY_DELAYS_MS as TIME_RETRY_DELAYS_MS
-from miasma.remote_config import CHECK_INTERVAL_MS, CONFIG_URL, RETRY_DELAYS_MS, ConfigPoller
+from miasma.remote_config import CHECK_INTERVAL_MS, RETRY_DELAYS_MS, ConfigPoller
 from miasma.telemetry import TELEMETRY_INTERVAL_MS
 from miasma.trust import built_in_tls_context, use_web_context, web_tls_context
 from miasma.trust_bundle import TRUST_BUNDLE_URL, TrustBundle
@@ -76,7 +76,7 @@ def service_with(server: FakeHttpServer, link: "StubLink | None" = None, clock: 
         StubLink() if link is None else link,
         Clock() if clock is None else clock,
         presto(),
-        poller=ConfigPoller(report=messages),
+        poller=ConfigPoller(CONFIG_URL, report=messages),
         request=server,
         on_config=configs.append,
         report=messages,
@@ -140,7 +140,7 @@ def test_the_next_check_is_a_head_after_the_interval():
 
 
 def test_a_failed_check_is_reported_and_retried_later():
-    server = FakeHttpServer(("GET", NetworkError("timed out connecting to syn.horse:443")))
+    server = FakeHttpServer(("GET", NetworkError("timed out connecting to updates.example.org:443")))
     service, messages, configs = service_with(server)
     tick_times(service, 5)
     failures = messages.containing("config: check failed")
@@ -152,6 +152,16 @@ def test_a_failed_check_is_reported_and_retried_later():
     advance(RETRY_DELAYS_MS[0])
     tick_times(service, 5)
     assert len(configs) == 1
+
+
+def test_a_failed_check_leaves_the_address_out_of_the_log_and_the_report():
+    """The address comes from secrets.py, and the log reaches a public broker until the config file loads."""
+    service, messages, _ = service_with(FakeHttpServer(("GET", response(status=404, body="nothing"))))
+    tick_times(service, 5)
+    assert "the config file answered 404" in service.config_problem, service.config_problem
+    assert len(messages.containing("the config file answered 404")) == 1, messages.lines
+    assert not messages.containing(CONFIG_URL), messages.lines
+    assert CONFIG_URL not in service.status_text()
 
 
 def test_a_lost_link_abandons_the_running_operation():
@@ -234,7 +244,7 @@ def mqtt_service_with_server(
         StubLink() if link is None else link,
         Clock(),
         presto(),
-        poller=ConfigPoller(report=messages),
+        poller=ConfigPoller(CONFIG_URL, report=messages),
         request=server,
         mqtt=mqtt,
         telemetry=telemetry,
@@ -564,7 +574,7 @@ def timed_service(answers: TimeAnswers, clock: Clock, server: "FakeHttpServer | 
         StubLink(),
         clock,
         presto(),
-        poller=ConfigPoller(report=messages),
+        poller=ConfigPoller(CONFIG_URL, report=messages),
         request=FakeHttpServer() if server is None else server,
         report=messages,
         network_time=NetworkTime(query=answers, addresses=object(), report=messages),
@@ -705,7 +715,7 @@ def bundle_service(*bundle_answers):
         StubLink(),
         Clock(),
         presto(),
-        poller=ConfigPoller(report=messages),
+        poller=ConfigPoller(CONFIG_URL, report=messages),
         request=server,
         mqtt=mqtt,
         report=messages,
@@ -760,7 +770,7 @@ def update_service(*answers, link: "StubLink | None" = None, clock: "Clock | Non
         StubLink() if link is None else link,
         Clock() if clock is None else clock,
         presto(),
-        poller=ConfigPoller(report=messages),
+        poller=ConfigPoller(CONFIG_URL, report=messages),
         request=server,
         report=messages,
         update_check=UpdateCheck(
@@ -1178,7 +1188,7 @@ def test_a_commanded_check_that_finds_new_settings_applies_them_and_adds_no_curr
     tick_times(service, 6)
     assert [request[0] for request in server.requests] == ["GET", "HEAD", "GET"]
     assert len(configs) == 2 and configs[1].mqtt.host == "broker.example.org"
-    assert len(messages.containing("config: new settings from")) == 1, messages.lines
+    assert len(messages.containing("config: new settings")) == 1, messages.lines
     assert not messages.containing("settings in use are current"), messages.lines
 
 
@@ -1195,7 +1205,7 @@ def test_a_commanded_check_that_finds_a_new_etag_with_the_same_settings_logs_bot
 
 def test_a_failed_commanded_check_logs_its_failure_and_the_request_does_not_linger():
     service, server, messages, _ = checked_service(
-        ("HEAD", NetworkError("timed out connecting to syn.horse:443")), ("HEAD", response())
+        ("HEAD", NetworkError("timed out connecting to updates.example.org:443")), ("HEAD", response())
     )
     service.request_config_check()
     tick_times(service, 5)

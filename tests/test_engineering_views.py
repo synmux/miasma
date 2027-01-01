@@ -8,7 +8,7 @@ from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
 from fake_wlan import STAT_CONNECT_FAIL, STAT_CONNECTING, STAT_GOT_IP, STAT_NO_AP_FOUND, FakeAccessPoint, FakeWlan
-from sample_config import PUBLISHED_WITH_AUTH
+from sample_config import CONFIG_URL, PUBLISHED_WITH_AUTH
 
 from miasma import VERSION
 from miasma.commands import RESTART, CommandHandler
@@ -83,7 +83,7 @@ def sources_with(
         wifi,
         lambda: True,
         presto(),
-        poller=ConfigPoller(report=quiet),
+        poller=ConfigPoller(CONFIG_URL, report=quiet),
         request=FakeHttpServer(),
         report=quiet,
         mqtt=mqtt,

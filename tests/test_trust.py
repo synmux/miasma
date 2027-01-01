@@ -46,6 +46,12 @@ def test_the_four_certificate_authorities_that_cloudflare_uses_are_all_trusted()
     assert any(name.startswith("USERTrust") for name in names), "Sectigo issues Cloudflare's backup certificates"
 
 
+def test_the_buckets_own_issuer_comes_first_to_spare_a_slow_step():
+    # miasma.syn.horse serves the config file and the releases, and its certificate comes from WE6, which expires on
+    # 2029-10-24. With WE6 trusted, mbedtls never checks WE6's own P-384 signature.
+    assert TRUST_ANCHOR_FINGERPRINTS[0][0] == "WE6", TRUST_ANCHOR_FINGERPRINTS[0]
+
+
 def test_the_root_that_the_mqtt_brokers_ca_file_is_served_under_is_trusted():
     # assets.emqx.com, which serves the CA file that the config file names, chains to DigiCert Global Root G2.
     names = [name for name, _ in TRUST_ANCHOR_FINGERPRINTS]

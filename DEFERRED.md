@@ -19,23 +19,28 @@ syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. 
 
 ## Before Mog's Presto leaves
 
-### Put `devices` in the live config file
+### Give both Prestos their config file's new address
 
-**Waits for:** syn, who edits that file.
+**Waits for:** syn, for 1Password at the Mac, and for the main Presto's soak to end.
 
-The live file has no `devices` yet, so no Presto has a name, and `just promote` refuses to run. The names must be `bench` and `mog`, because `host/release.py` looks for exactly those. `remote/config.example.json` shows the shape, and [Which Presto is which](https://github.com/synmux/miasma/wiki/Network#which-presto-is-which) says how to find a Presto's identifier. Releases from before 2027-01-01 ignore the key, so adding it early does no harm.
+Since 2027-01-01 Miasma reads `config.json` beside the manifest that `UPDATE_URL` names, and no longer the file on syn.horse. [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file) describes it. In this order:
+
+1. Run `just config`, with the live file in `remote/config.json`. It uploads the file for both.
+2. Give each Presto's secrets file its `UPDATE_URL` and `UPDATE_KEY`. Without the address a Presto has no config file, so it reports to the public default broker, and `just deploy` refuses to go ahead.
+3. Put the build on each Presto, with `just release bench` or `just cycle`. Look for `config: loaded` in the log.
+4. Once both have said that, syn removes the file from syn.horse. Releases from before this change still read it there.
 
 ### Try two Prestos side by side
 
-**Waits for:** both Prestos on one computer, and `devices` in the live file.
+**Waits for:** both Prestos on one computer.
 
-One Presto at a time works: on 2027-01-01 the second one installed `04f5e00` with `PRESTO_PORT` set, and went by its identifier in the log, because the live file has no names yet. Still to try:
+One Presto at a time works: on 2027-01-01 the second one installed `04f5e00` with `PRESTO_PORT` set, and went by its identifier in the log, because the live file had no names then. It has them now. Still to try:
 
 - a name from the live file, in the log and in the MQTT messages
 - the hostname that the router shows for each one
 - `just cycle`, `just logger` and `just screenshot` with both plugged in: each must stop and list the two until `PRESTO_PORT` names one
 - `just deploy` with the other Presto's secrets file, which must stop before it writes anything
-- `just release`, then `just promote`, which must wait until `bench` reports the release as confirmed
+- `just release bench`, then `just release mog`, which must wait until `bench` reports the release as confirmed
 - how long `miasma.strict_json.parse_json()` takes on a config file of about 900 bytes. It walks the text byte by byte in the loop's background hook, so it must fit `RUN_BUDGET_MS`. Time it with `time.ticks_us()` under `just run`.
 
 Record the results on the wiki, under [Which Presto is which](https://github.com/synmux/miasma/wiki/Network#which-presto-is-which) and [Two Prestos on one computer](https://github.com/synmux/miasma/wiki/Development#two-prestos-on-one-computer).
@@ -46,7 +51,7 @@ Record the results on the wiki, under [Which Presto is which](https://github.com
 
 Every power cut so far was on the simulated flash of `tests/power_cut_flash.py`. On the second Presto:
 
-1. Publish a small change with `just release`, which needs syn's approval, and send `check_update`.
+1. Publish a small change with `just release bench`, which needs syn's approval, and send `check_update`.
 2. Keep `just logger` running. Once the restart shows the installer at work, cut the power.
 3. Do that once in the download, once while the files are written, and once in the first start on trial.
 4. Each time, the Presto must end on a good release with nobody touching it, and `/releases` must hold no directory ending in `.partial` after the next install.
@@ -149,6 +154,7 @@ Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the
 - **The `ticks_ms()` wrap.** The tick counter wraps after about 12.4 days, and no soak test has run that long. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console), R12.
 - **A real hang and `drain()`.** The 5 ms wait gets lines out before a C driver blocks, but the bus has not stuck since that wait went in. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console).
 - **Characters outside ASCII.** `°` draws in bitmap6 at scale 2, `µ` draws blank, and nobody has checked the rest. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout).
+- **The handshake with the bucket.** WE6 took WE1's place in `miasma.trust` on 2027-01-01, when the config file moved. With WE1 the longest step to syn.horse was 628 ms, and 1460 ms without it. Nobody has timed a step to miasma.syn.horse. The heartbeat's `network:` line gives its slowest tick. Sources: [HTTPS](https://github.com/synmux/miasma/wiki/Network#https).
 - **Telemetry timings.** Nobody has timed a telemetry build on the Presto. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R8.
 - **A real card that stays busy.** Only the simulated card has stayed busy for longer than `WAIT_LIMIT_MS`, 600 ms. Two real cards came back every time, but neither went that far. No test can make one do it, so look for `microSD card lost: the microSD card was still busy` in the logs. Nobody has tried a card that isn't FAT32 in a real Presto, either: Miasma should say so in the log and run without it. Sources: [A card that fails](https://github.com/synmux/miasma/wiki/Storage#a-card-that-fails).
 - **More than two access points in a scan.** The Wi-Fi test's scan buffer holds about two access points of one name, and nobody has seen what the radio returns when more are in range. Sources: [Scanning without a wait](https://github.com/synmux/miasma/wiki/Network#scanning-without-a-wait).
@@ -157,18 +163,6 @@ Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the
 - **Alerts and footnotes in the wiki.** Nobody has tried them there. Sources: [Formatting](https://github.com/synmux/miasma/wiki/Editing-the-wiki#formatting).
 
 ## Designed or planned, not built
-
-### Move the config file to the bucket
-
-**Waits for:** syn, who agreed to the move and will say when.
-
-The config file is a static file on syn.horse. The releases already live in the R2 bucket, and [Hosting](https://github.com/synmux/miasma/wiki/Over-the-air-updates#hosting) describes the plan.
-
-1. Check that the bucket's `ETag` is the same for a GET and for the HEAD after it, because `get_if_changed()` compares the two.
-2. Upload the file with `put()` from `host/bucket.py`, as `application/json`, and with the cache setting that the manifests have. Read it with `miasma.remote_config.parse_config()` first, so that a broken file never goes up. A recipe for this would keep syn out of Cloudflare's dashboard. It needs the same `.env` and 1Password approval as `just release`.
-3. Change `CONFIG_URL` in `src/miasma/remote_config.py` and in `host/release.py`, and the tests and wiki pages that name the address.
-4. Look at the handshake. The bucket's certificate comes from WE6, and syn.horse's from WE1, which `miasma.trust` holds to cut the longest step from 1460 ms to 628 ms. Once nothing fetches from syn.horse, put WE6 in WE1's place, taken from Google Trust Services and with its SHA-256 in `TRUST_ANCHOR_FINGERPRINTS`.
-5. Keep the copy on syn.horse, and edit both, until every Presto runs the new address.
 
 ### Split the history's write to the card
 
@@ -244,7 +238,7 @@ The design accepts these as they stand. They are here so that nobody reports the
 
 ## Dates to remember
 
-- **WE1 expires on 2029-02-20.** `miasma.trust` trusts syn.horse's issuing intermediate, WE1, to speed up the handshake. Remove it when syn.horse moves to another issuer, and by 2029-02-20 at the latest. Sources: [HTTPS](https://github.com/synmux/miasma/wiki/Network#https), R13.
+- **WE6 expires on 2029-10-24.** `miasma.trust` trusts WE6, the intermediate that issues the bucket's certificate, to speed up the handshake. Replace it when the bucket's certificate comes from another issuer, and by 2029-10-24 at the latest. Sources: [HTTPS](https://github.com/synmux/miasma/wiki/Network#https), R13.
 
 ## Research notes
 

@@ -1,17 +1,24 @@
-"""The config file on syn.horse: checked by its ETag, fetched when it changes, and parsed into settings.
+"""This Presto's config file: checked by its ETag, fetched when it changes, and parsed into settings.
 
-syn publishes the file at CONFIG_URL, behind Cloudflare, as JSON, because the firmware parses JSON in C and has no
-YAML parser. The first check after start-up fetches it with a GET. After that, every CHECK_INTERVAL_MS a HEAD asks for
-its ETag, and only a new ETag brings another GET. The ETag kept is the GET's, the one that belongs to the settings in
-use, because Cloudflare's edge may answer the HEAD and the GET from different copies. Each request asks for a fresh
-copy, and the file's own `cache-control: max-age=0, must-revalidate` tells the edge to check with the origin. A
-check that fails keeps the settings in use and tries again after RETRY_DELAYS_MS, each delay longer than the last.
+Each Presto has a config file of its own, `config.json` in the folder of the release bucket that UPDATE_URL in
+secrets.py names, as `miasma.credentials.config_url()` works out. `host/release.py` uploads it, so a new file can reach
+one Presto and not the other. A Presto without that address fails every check, and the log says why. The address is a
+value from secrets.py, so nothing here logs it.
+
+The file is JSON, because the firmware parses JSON in C and has no YAML parser. The first check after start-up fetches
+it with a GET. After that, every CHECK_INTERVAL_MS a HEAD asks for its ETag, and only a new ETag brings another GET. The
+ETag kept is the GET's, the one that belongs to the settings in use, because Cloudflare's edge may answer the HEAD and
+the GET from different copies. Each request asks for a fresh copy, and the file's own `cache-control: no-cache` tells
+the edge to check with the bucket. A check that fails keeps the settings in use and tries again after RETRY_DELAYS_MS,
+each delay longer than the last.
+
+A release can meet a file that is newer or older than itself, because the file changes without one. So an older file
+lacks the newest keys, which are all optional, and a newer file holds keys that an older release ignores.
 
 MicroPython's `json` is looser than the standard: it reads `{"host": }` as `{}` and accepts a trailing comma. So the
 file goes through `miasma.strict_json`, which refuses a key without a value, and `parse_config()` checks every setting
-it uses, and names the first bad one by its path, such as `mqtt.ports.tcp.tls`. It ignores keys it does not know, so the
-file can grow before the code does. The `ws` ports in the file are unused, because Miasma's MQTT client speaks plain
-TCP.
+it uses, and names the first bad one by its path, such as `mqtt.ports.tcp.tls`. It ignores keys it does not know. The
+`ws` ports in the file are unused, because Miasma's MQTT client speaks plain TCP.
 
 Either TCP port may be `null`, for a broker that takes only TLS or only plaintext, but each key must be there, so that
 one that somebody forgot is not taken for `null`. `mqtt.auth.enabled`, when true, says the broker wants the user name
@@ -20,7 +27,7 @@ enabled must have a TLS port.
 
 Until a config file loads, the MQTT link uses DEFAULT_MQTT_SETTINGS: test.mosquitto.org, which takes anyone over TLS
 or plaintext, with the topics of the file that syn published on 2026-12-17. It keeps those settings while every check
-fails, so the telemetry and the log reach a broker even when syn.horse cannot be reached.
+fails, so the telemetry and the log reach a broker even when the config file cannot be reached.
 
 Every setting so far applies without a restart. New MQTT settings make the network service drop its MQTT session and
 connect again with them, as `miasma.network_service` describes. The other settings, which `RemoteConfig` holds beside
@@ -39,7 +46,7 @@ command whatever the key says, so that the private broker never depends on the f
 describes.
 
 `devices`, beside `mqtt`, gives each Presto a name by its identifier, the last six digits of its unique ID, as syn asked
-on 2027-01-01. Every Presto reads the same file, and `miasma.device_identity` picks its own name out of it. No two may
+on 2027-01-01. Every Presto's file names them all, and `miasma.device_identity` picks its own name out of it. No two may
 share a name, and no name may have the form of an identifier, because a command names the Presto that it is for. An
 identifier that no Presto can have, such as one in capitals, fails the file, because it would leave a Presto unnamed.
 
@@ -75,7 +82,6 @@ if TYPE_CHECKING:
 
     from miasma.http_client import HttpResponse
 
-CONFIG_URL = "https://syn.horse/miasma/config.json"
 CHECK_INTERVAL_MS = const(600_000)
 RETRY_DELAYS_MS = (30_000, 60_000, 120_000, 300_000, 600_000)
 MAX_CONFIG_BYTES = const(16_384)
@@ -513,11 +519,11 @@ DEFAULT_MQTT_SETTINGS = MqttSettings(
 
 
 class ConfigPoller:
-    """The config file's state: the settings in use, their ETag, and when the next check is due. `check_steps()` is
-    the check itself, stepped. The network service runs it when `due()`, and calls `check_succeeded()` or
-    `check_failed()` after."""
+    """The config file's state: the settings in use, their ETag, and when the next check is due. `url` is where the file
+    is, or None when secrets.py does not say. `check_steps()` is the check itself, stepped. The network service runs it
+    when `due()`, and calls `check_succeeded()` or `check_failed()` after."""
 
-    def __init__(self, url: str = CONFIG_URL, report: "Callable[[str], object]" = log):
+    def __init__(self, url: "str | None", report: "Callable[[str], object]" = log):
         self.url = url
         self.report = report
         self.config: "RemoteConfig | None" = None
@@ -553,9 +559,11 @@ class ConfigPoller:
         self, request: "Callable[..., Generator[None, None, HttpResponse]]" = http_request
     ) -> "Generator[None, None, RemoteConfig | None]":
         """Check the file, and return its settings when they differ from those in use, or None when they do not.
-        Raises ConfigError for a file that does not parse, and HttpError for a status other than 200, or OSError or
-        ValueError, as `miasma.http_client.http_request()` does, when the request fails. A failure leaves the settings
-        and the ETag as they were."""
+        Raises ConfigError for a file that does not parse, or when there is no address to ask, and HttpError for a
+        status other than 200, or OSError or ValueError, as `miasma.http_client.http_request()` does, when the request
+        fails. A failure leaves the settings and the ETag as they were."""
+        if self.url is None:
+            raise ConfigError("secrets.py has no UPDATE_URL with https, which says where the config file is")
         known_etag = self.etag if self.config is not None else None
         response = yield from get_if_changed(self.url, known_etag, MAX_CONFIG_BYTES, request)
         if response is None:
@@ -566,9 +574,9 @@ class ConfigPoller:
         self.etag = etag
         if config == self.config:
             if etag != previous_etag:
-                self.report(f"config: {self.url} has a new ETag, {etag}, but the same settings")
+                self.report(f"config: the file has a new ETag, {etag}, but the same settings")
             return None
         first = self.config is None
         self.config = config
-        self.report(f"config: {'loaded' if first else 'new settings from'} {self.url}, ETag {etag}")
+        self.report(f"config: {'loaded' if first else 'new settings'}, ETag {etag}")
         return config

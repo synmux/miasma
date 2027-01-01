@@ -1,6 +1,6 @@
 """Listen for what the Prestos report over MQTT. Runs on the computer under CPython, never on the Presto.
 
-`just promote` gives a release to Mog's Presto only once the bench one has confirmed it. Every Presto says in its
+`just release mog` gives a release to Mog's Presto only once the bench one has confirmed it. Every Presto says in its
 telemetry which release it runs and how far the boot stage trusts it, as `miasma.release_report` describes. They all
 report to one topic, so this takes the word of a single Presto, by its identifier. The name beside it would not do,
 because a release from before the Prestos had names sends another one.

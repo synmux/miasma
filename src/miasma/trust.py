@@ -1,24 +1,26 @@
 """The certificates that Miasma trusts for HTTPS, and the TLS contexts built from them.
 
-syn.horse sits behind Cloudflare, whose Universal SSL certificates come from Let's Encrypt, Google Trust Services or
-SSL.com, with Sectigo for backup certificates. Cloudflare chooses the authority and may change it at any renewal, and
-its documentation warns against pinning, so WEB_TRUST_ANCHORS_PEM holds the root certificates of all four. Each came
-from its authority's own site or from crt.sh by its SHA-256 fingerprint, and TRUST_ANCHOR_FINGERPRINTS lists those
-fingerprints, which `tests/test_trust.py` checks against the PEM text. Nothing here comes from Mozilla's bundle.
+miasma.syn.horse, the bucket that serves the releases and the config file, sits behind Cloudflare, whose Universal SSL
+certificates come from Let's Encrypt, Google Trust Services or SSL.com, with Sectigo for backup certificates. Cloudflare
+chooses the authority and may change it at any renewal, and its documentation warns against pinning, so
+WEB_TRUST_ANCHORS_PEM holds the root certificates of all four. Each came from its authority's own site or from crt.sh by
+its SHA-256 fingerprint, and TRUST_ANCHOR_FINGERPRINTS lists those fingerprints, which `tests/test_trust.py` checks
+against the PEM text. Nothing here comes from Mozilla's bundle.
 
 DigiCert Global Root G2 is there for the MQTT broker that the config file names. On 2026-12-18 its CA file came from
 assets.emqx.com, whose certificate chains to that root, so without it the broker's CA could not be fetched over
 verified HTTPS. The CA file holds the same root.
 
-WE1 is not a root. It is the intermediate that issues syn.horse's certificate today, listed first so that mbedtls
+WE6 is not a root. It is the intermediate that issues the bucket's certificate today, listed first so that mbedtls
 trusts it directly and never checks its P-384 signature from GTS Root R4. On the Presto on 2026-12-17 that check was
-one unbroken step of 1460 ms in the handshake, and with WE1 trusted the longest step fell to 628 ms. Anything that
-WE1 signs, GTS Root R4 already vouches for, so it adds speed and no trust. When syn.horse moves to another issuer
-the roots still verify it, at the slower speed. WE1 expires on 2029-02-20.
+one unbroken step of 1460 ms in a handshake with syn.horse, whose own intermediate, WE1, stood here until the config
+file left syn.horse. With WE1 trusted the longest step fell to 628 ms. Anything that WE6 signs, GTS Root R4 already
+vouches for, so it adds speed and no trust. When the bucket moves to another issuer the roots still verify it, at the
+slower speed. WE6 expires on 2029-10-24.
 
 | Certificate | Authority and key | Expires | Source |
 | --- | --- | --- | --- |
-| WE1 | Google Trust Services' WE1 intermediate, under GTS Root R4, which issues syn.horse's certificate today | Feb 20 14:00:00 2029 GMT | syn.horse's own chain |
+| WE6 | Google Trust Services' WE6 intermediate, under GTS Root R4, which issues the bucket's certificate today | Oct 24 14:00:00 2029 GMT | https://i.pki.goog/we6.crt |
 | GTS Root R4 | Google Trust Services, ECDSA | Jun 22 00:00:00 2036 GMT | https://i.pki.goog/r4.pem |
 | GTS Root R3 | Google Trust Services, ECDSA | Jun 22 00:00:00 2036 GMT | https://i.pki.goog/r3.pem |
 | GTS Root R1 | Google Trust Services, RSA | Jun 22 00:00:00 2036 GMT | https://i.pki.goog/r1.pem |
@@ -35,7 +37,7 @@ the roots still verify it, at the slower speed. WE1 expires on 2029-02-20.
 These are only the anchors that Miasma starts with. Once the clock is set, `miasma.trust_bundle` fetches the root
 certificates that a browser trusts and adds them to a new context beside these, which `use_web_context()` then puts in
 use, so that a config file can name a broker or a CA file on any site that a browser would accept. These anchors stay
-first in that context, so syn.horse never depends on the bundle.
+first in that context, so the bucket never depends on the bundle.
 
 mbedtls checks every certificate's dates against the Presto's clock, which reads 2021-01-01 until the DS3231 sets it,
 so a verified connection must wait for the clock. A context costs about 27 KB of heap and 60 to 80 ms to build, so
@@ -50,7 +52,7 @@ if TYPE_CHECKING:
 
 # (name, SHA-256 of the certificate's DER bytes), in the order of WEB_TRUST_ANCHORS_PEM.
 TRUST_ANCHOR_FINGERPRINTS = (
-    ("WE1", "1dfc1605fbad358d8bc844f76d15203fac9ca5c1a79fd4857ffaf2864fbebf96"),
+    ("WE6", "924989440a69300e66252eaae1accc72fb2cbafff316077f2afb784c5a41c524"),  # DevSkim: ignore DS173237
     ("GTS Root R4", "349dfa4058c5e263123b398ae795573c4e1313c83fe68f93556cd5e8031b3c7d"),
     ("GTS Root R3", "34d8a73ee208d9bcdb0d956520934b4e40e69482596e8b6f73c8426b010a6f48"),
     ("GTS Root R1", "d947432abde7b7fa90fc2e6b59101b1280e0e1c7e4e40fa3c6887fff57a7f4cf"),
@@ -66,21 +68,21 @@ TRUST_ANCHOR_FINGERPRINTS = (
 )
 
 WEB_TRUST_ANCHORS_PEM = """-----BEGIN CERTIFICATE-----
-MIICnzCCAiWgAwIBAgIQf/MZd5csIkp2FV0TttaF4zAKBggqhkjOPQQDAzBHMQsw
-CQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2VzIExMQzEU
-MBIGA1UEAxMLR1RTIFJvb3QgUjQwHhcNMjMxMjEzMDkwMDAwWhcNMjkwMjIwMTQw
-MDAwWjA7MQswCQYDVQQGEwJVUzEeMBwGA1UEChMVR29vZ2xlIFRydXN0IFNlcnZp
-Y2VzMQwwCgYDVQQDEwNXRTEwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARvzTr+
-Z1dHTCEDhUDCR127WEcPQMFcF4XGGTfn1XzthkubgdnXGhOlCgP4mMTG6J7/EFmP
-LCaY9eYmJbsPAvpWo4H+MIH7MA4GA1UdDwEB/wQEAwIBhjAdBgNVHSUEFjAUBggr
-BgEFBQcDAQYIKwYBBQUHAwIwEgYDVR0TAQH/BAgwBgEB/wIBADAdBgNVHQ4EFgQU
-kHeSNWfE/6jMqeZ72YB5e8yT+TgwHwYDVR0jBBgwFoAUgEzW63T/STaj1dj8tT7F
-avCUHYwwNAYIKwYBBQUHAQEEKDAmMCQGCCsGAQUFBzAChhhodHRwOi8vaS5wa2ku
-Z29vZy9yNC5jcnQwKwYDVR0fBCQwIjAgoB6gHIYaaHR0cDovL2MucGtpLmdvb2cv
-ci9yNC5jcmwwEwYDVR0gBAwwCjAIBgZngQwBAgEwCgYIKoZIzj0EAwMDaAAwZQIx
-AOcCq1HW90OVznX+0RGU1cxAQXomvtgM8zItPZCuFQ8jSBJSjz5keROv9aYsAm5V
-sQIwJonMaAFi54mrfhfoFNZEfuNMSQ6/bIBiNLiyoX46FohQvKeIoJ99cx7sUkFN
-7uJW
+MIICszCCAjmgAwIBAgIRAIcqPTUYQc5fNmkBFIsBMv8wCgYIKoZIzj0EAwMwRzEL
+MAkGA1UEBhMCVVMxIjAgBgNVBAoTGUdvb2dsZSBUcnVzdCBTZXJ2aWNlcyBMTEMx
+FDASBgNVBAMTC0dUUyBSb290IFI0MB4XDTI2MTIxNTA5MDAwMFoXDTI5MTAyNDE0
+MDAwMFowOzELMAkGA1UEBhMCVVMxHjAcBgNVBAoTFUdvb2dsZSBUcnVzdCBTZXJ2
+aWNlczEMMAoGA1UEAxMDV0U2MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEb6ryny+l
+KUw2p+eHzgByuHmrTnlsYbBKGXD0TJ4wGDzcD43uFMWHwjh4V5xd3F48NTGDHSGL
+rY9rb/AJHYdJNtS3KYrjAWXq4/0YrwNlLqNNyX1lGXsc3FEgIuNgnfPxo4H0MIHx
+MA4GA1UdDwEB/wQEAwIBhjATBgNVHSUEDDAKBggrBgEFBQcDATASBgNVHRMBAf8E
+CDAGAQH/AgEAMB0GA1UdDgQWBBSYS8pllkDziQ7g/q7KbhD1nSoNADAfBgNVHSME
+GDAWgBSATNbrdP9JNqPV2Py1PsVq8JQdjDA0BggrBgEFBQcBAQQoMCYwJAYIKwYB
+BQUHMAKGGGh0dHA6Ly9pLnBraS5nb29nL3I0LmNydDArBgNVHR8EJDAiMCCgHqAc
+hhpodHRwOi8vYy5wa2kuZ29vZy9yL3I0LmNybDATBgNVHSAEDDAKMAgGBmeBDAEC
+ATAKBggqhkjOPQQDAwNoADBlAjAUEtxNmYZjDjr4UTXrtJg4kjyfe87J1GGGixsZ
+ByaYKUSjHBR6jwmWfT6mGjkj9aECMQDVDdo+e54GSHFh3hZ8FCTuFVVnM0hbjIwI
+ukz2YWblwJ9eD5sLjujLHNBtqqbMJtI=
 -----END CERTIFICATE-----
 -----BEGIN CERTIFICATE-----
 MIICCTCCAY6gAwIBAgINAgPlwGjvYxqccpBQUjAKBggqhkjOPQQDAzBHMQswCQYD

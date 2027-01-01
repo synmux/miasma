@@ -1,4 +1,4 @@
-"""Tests for miasma.remote_config: the config file on syn.horse, checked by ETag and parsed into settings."""
+"""Tests for miasma.remote_config: the config file beside the releases, checked by ETag and parsed into settings."""
 
 import json
 
@@ -7,6 +7,7 @@ from fake_clock import advance
 from fake_http_server import FakeHttpServer
 from fake_http_server import response as fake_response
 from sample_config import (
+    CONFIG_URL,
     PUBLISHED,
     PUBLISHED_WITH_AUTH,
     WITH_COMMANDS_ALLOWED,
@@ -21,7 +22,6 @@ from miasma.connection import NetworkError, run_steps
 from miasma.http_client import HttpError
 from miasma.remote_config import (
     CHECK_INTERVAL_MS,
-    CONFIG_URL,
     DEFAULT_MQTT_SETTINGS,
     MAX_CONFIG_BYTES,
     MAX_TELEMETRY_INTERVAL_S,
@@ -232,6 +232,29 @@ def test_the_websocket_ports_and_unknown_keys_are_not_needed():
     document["mqtt"]["future"] = {"anything": [1, 2, 3]}
     document["display"] = {"brightness": 0.5}
     assert parse_config(config_text(document)) == parse_config(PUBLISHED)
+
+
+def test_a_file_newer_or_older_than_the_release_still_applies():
+    """The config file changes without a release, so each release meets files from before it and after it."""
+    with open("remote/config.example.json") as example_file:
+        example = json.load(example_file)
+    config = parse_config(config_text(example))
+    newer = json.loads(config_text(example))
+    mqtt = newer["mqtt"]
+    topic = mqtt["topic"]
+    sections = [newer, mqtt, mqtt["ports"]["tcp"], topic["subtopics"], newer["verdicts"]]
+    sections.extend(mqtt[key] for key in ("auth", "logs", "ports", "telemetry", "topic"))
+    sections.extend(topic["subtopics"].values())
+    sections.extend(newer["verdicts"].values())
+    for section in sections:
+        section["from_a_later_release"] = {"anything": [1, 2, 3]}
+    assert parse_config(config_text(newer)) == config
+    older = json.loads(config_text(example))
+    for key in ("allow_commands", "devices", "verdicts"):
+        del older[key]
+    for key in ("auth", "ca", "logs", "telemetry"):
+        del older["mqtt"][key]
+    assert parse_config(config_text(older)).mqtt.host == config.mqtt.host
 
 
 def test_without_a_ca_url_the_broker_is_verified_against_the_web_roots():
@@ -724,7 +747,7 @@ def changed_document_text() -> str:
 
 
 def test_the_first_check_gets_the_file_without_a_head():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     server = FakeHttpServer(("GET", response()))
     config = check(poller, server)
     assert config is not None
@@ -735,7 +758,7 @@ def test_the_first_check_gets_the_file_without_a_head():
 
 
 def test_a_head_with_the_same_etag_ends_the_check():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     check(poller, FakeHttpServer(("GET", response())))
     server = FakeHttpServer(("HEAD", response(body=b"")))
     assert check(poller, server) is None
@@ -743,7 +766,7 @@ def test_a_head_with_the_same_etag_ends_the_check():
 
 
 def test_a_new_etag_fetches_the_file_and_returns_the_new_settings():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     check(poller, FakeHttpServer(("GET", response())))
     server = FakeHttpServer(
         ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"two"', body=changed_document_text()))
@@ -754,7 +777,7 @@ def test_a_new_etag_fetches_the_file_and_returns_the_new_settings():
 
 
 def test_a_new_etag_with_the_same_settings_changes_nothing_but_the_etag():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     first = check(poller, FakeHttpServer(("GET", response())))
     reformatted = config_text(published())
     server = FakeHttpServer(
@@ -766,7 +789,7 @@ def test_a_new_etag_with_the_same_settings_changes_nothing_but_the_etag():
 
 
 def test_a_check_that_changes_only_the_relay_setting_returns_the_new_config():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     first = check(poller, FakeHttpServer(("GET", response())))
     assert first is not None and first.relay_logs is True
     document = published()
@@ -781,7 +804,7 @@ def test_a_check_that_changes_only_the_relay_setting_returns_the_new_config():
 
 
 def test_a_check_that_changes_only_allow_commands_returns_the_new_config():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     first = check(poller, FakeHttpServer(("GET", response())))
     assert first is not None and first.allow_commands is False
     server = FakeHttpServer(
@@ -795,7 +818,7 @@ def test_a_check_that_changes_only_allow_commands_returns_the_new_config():
 
 
 def test_a_check_that_changes_only_the_device_names_returns_the_new_config():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     first = check(poller, FakeHttpServer(("GET", response(body=PUBLISHED_WITH_AUTH))))
     assert first is not None and first.device_names == {}
     server = FakeHttpServer(
@@ -809,7 +832,7 @@ def test_a_check_that_changes_only_the_device_names_returns_the_new_config():
 
 
 def test_a_check_that_changes_only_the_telemetry_interval_returns_the_new_config():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     first = check(poller, FakeHttpServer(("GET", response())))
     assert first is not None and first.telemetry_interval_s is None
     document = published()
@@ -824,7 +847,7 @@ def test_a_check_that_changes_only_the_telemetry_interval_returns_the_new_config
 
 
 def test_a_check_that_changes_only_the_verdict_limits_returns_the_new_config():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     first = check(poller, FakeHttpServer(("GET", response())))
     assert first is not None and first.verdict_limits == VerdictLimits()
     server = FakeHttpServer(
@@ -857,7 +880,7 @@ def test_a_check_that_changes_only_the_verdict_limits_returns_the_new_config():
 def test_the_etag_kept_is_the_one_on_the_body_that_was_read():
     # The edge may answer the HEAD and the GET from different copies, so the GET's ETag is the one that matches the
     # settings in use.
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     check(poller, FakeHttpServer(("GET", response())))
     server = FakeHttpServer(
         ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"three"', body=changed_document_text()))
@@ -867,7 +890,7 @@ def test_the_etag_kept_is_the_one_on_the_body_that_was_read():
 
 
 def test_without_an_etag_every_check_fetches_the_file():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     check(poller, FakeHttpServer(("GET", response(etag=None))))
     server = FakeHttpServer(("GET", response(etag=None)))
     assert check(poller, server) is None
@@ -875,7 +898,7 @@ def test_without_an_etag_every_check_fetches_the_file():
 
 
 def test_a_head_that_loses_its_etag_fetches_the_file():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     check(poller, FakeHttpServer(("GET", response())))
     server = FakeHttpServer(("HEAD", response(etag=None, body=b"")), ("GET", response(etag=None)))
     assert check(poller, server) is None
@@ -884,7 +907,7 @@ def test_a_head_that_loses_its_etag_fetches_the_file():
 
 
 def test_a_failed_check_keeps_the_settings_in_use():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     first = check(poller, FakeHttpServer(("GET", response())))
     failures = (
         FakeHttpServer(("HEAD", response(status=404, body=b""))),
@@ -892,7 +915,7 @@ def test_a_failed_check_keeps_the_settings_in_use():
         FakeHttpServer(
             ("HEAD", response(etag='"two"', body=b"")), ("GET", response(etag='"two"', body='{"mqtt": {}}'))
         ),
-        FakeHttpServer(("HEAD", NetworkError("timed out connecting to syn.horse:443"))),
+        FakeHttpServer(("HEAD", NetworkError("timed out connecting to updates.example.org:443"))),
     )
     for server in failures:
         error = None
@@ -905,14 +928,38 @@ def test_a_failed_check_keeps_the_settings_in_use():
         assert poller.etag == '"one"'
 
 
+def test_a_presto_without_an_update_address_fails_every_check_and_says_why():
+    """Nothing else says where its config file is, and a silent Presto would look like one that reads a file."""
+    poller = ConfigPoller(None, report=quiet)
+    server = FakeHttpServer()
+    error = expect_error(ConfigError, lambda: check(poller, server))
+    assert "secrets.py has no UPDATE_URL" in str(error), str(error)
+    assert server.requests == []
+    assert poller.config is None
+
+
+def test_the_log_leaves_the_address_out():
+    """It comes from UPDATE_URL in secrets.py, and the log reaches a public broker until the config file loads."""
+    lines = []
+    poller = ConfigPoller(CONFIG_URL, report=lines.append)
+    check(poller, FakeHttpServer(("GET", response())))
+    for etag, body in (('"two"', config_text(published())), ('"three"', changed_document_text())):
+        check(poller, FakeHttpServer(("HEAD", response(etag=etag, body=b"")), ("GET", response(etag=etag, body=body))))
+    assert lines == [
+        'config: loaded, ETag "one"',
+        'config: the file has a new ETag, "two", but the same settings',
+        'config: new settings, ETag "three"',
+    ], lines
+
+
 def test_a_not_found_status_names_the_status():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     error = expect_error(HttpError, lambda: check(poller, FakeHttpServer(("GET", response(status=404, body="{}")))))
     assert "404" in str(error), str(error)
 
 
 def test_a_check_is_due_at_once_then_every_interval_and_sooner_after_failures():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     assert poller.due()
     poller.check_succeeded()
     assert not poller.due()
@@ -934,7 +981,7 @@ def test_a_check_is_due_at_once_then_every_interval_and_sooner_after_failures():
 
 
 def test_a_check_asked_for_now_is_due_at_once_whatever_the_interval_or_the_retry_delay():
-    poller = ConfigPoller(report=quiet)
+    poller = ConfigPoller(CONFIG_URL, report=quiet)
     poller.check_succeeded()
     assert not poller.due()
     poller.check_now()

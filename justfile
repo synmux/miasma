@@ -127,14 +127,23 @@ push:
 
 # ─── Updates over the air ────────────────────────────────────────────────────
 
-# Both need .env, a copy of .env.example, and 1Password's `op`, which fills in the secrets that it names.
-# Build a release from a clean checkout, upload it, and offer it to the bench Presto
-release: check
-    op run --env-file=.env -- uv run --frozen python host/release.py publish
+# Both need .env, a copy of .env.example, and 1Password's `op`, which fills in the secrets that it names. Both put
+# remote/config.json beside that Presto's releases, where it looks for its config file.
+# `bench` builds from a clean checkout. `mog` offers the same pack again, once the bench Presto has said over MQTT that the
+# release is confirmed, so there is nothing new to check.
+# Offer a Presto a release and the config file: a new release for `bench`, or the one that bench has confirmed for `mog`
+release name="bench":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ {{ quote(name) }} = bench ]; then
+        {{ just }} check
+    fi
+    op run --env-file=.env -- uv run --frozen python host/release.py release {{ quote(name) }}
 
-# Offer Mog's Presto the release on the bench, once the bench Presto has reported over MQTT that it is confirmed
-promote:
-    op run --env-file=.env -- uv run --frozen python host/release.py promote
+# With a name, only that Presto gets the file, and `mog` only once `bench` has the same one.
+# Give both Prestos remote/config.json without a release, or only the one that you name
+config name="all":
+    op run --env-file=.env -- uv run --frozen python host/release.py config {{ quote(name) }}
 
 # ─── Device ──────────────────────────────────────────────────────────────────
 
