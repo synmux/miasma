@@ -19,6 +19,7 @@ from fake_web_server import FakeWebServer
 from network_clock import ClockCheckError
 from presto_reports import ReportError
 from release import (
+    CONFIG_URL,
     FIRMWARE,
     Release,
     ReleaseError,
@@ -321,6 +322,19 @@ class ConfirmationFrom(unittest.TestCase):
         with self.assertRaises(ReportError):
             self.wait_for([telemetry(SEQUENCE, "trial")])
 
+    def test_another_prestos_word_is_no_confirmation(self):
+        # It goes on waiting for the bench one, until the broker hangs up.
+        with self.assertRaisesRegex(ReportError, "closed the connection"):
+            self.wait_for([telemetry(SEQUENCE, "confirmed", device="0abb02")])
+
+    def test_a_config_file_that_names_no_bench_presto_stops_it_before_it_listens(self):
+        config = json.loads(EXAMPLE_CONFIG.read_bytes())
+        for names in ({}, {"0abb02": "mog"}):
+            config["devices"] = names
+            with self.subTest(names), self.assertRaisesRegex(ReportError, "devices names no Presto bench"):
+                self.wait_for([], json.dumps(config).encode())
+            self.assertEqual(self.connections, [])
+
     def test_a_broker_without_a_login_never_gets_ours(self):
         config = json.loads(EXAMPLE_CONFIG.read_bytes())
         config["mqtt"]["auth"]["enabled"] = False
@@ -422,6 +436,36 @@ class Stage(Checkout):
         for text in ('UPDATE_URL = "https://a.example/m"\n', 'UPDATE_KEY = "a key"\nUPDATE_URL = ""\n'):
             with self.subTest(text), self.assertRaisesRegex(ReleaseError, "one of UPDATE_URL and UPDATE_KEY"):
                 self.stage(secrets=self.secrets(text))
+
+    def stage_for(self, presto: str, config: "bytes | None") -> None:
+        """Stage the bench Presto's secrets for the Presto that is plugged in, with this config file published."""
+        address = f"{self.server.url}/miasma/bench/manifest.json"
+        secrets = self.secrets(f'UPDATE_URL = "{address}"\nUPDATE_KEY = "{BENCH_KEY}"\n')
+        if config is not None:
+            self.server.files["/miasma/config.json"] = config
+        self.stage(secrets=secrets, presto=presto, config_url=f"{self.server.url}/miasma/config.json")
+
+    def test_the_secrets_of_another_presto_stop_it(self):
+        with self.assertRaisesRegex(ReleaseError, "secrets.py is for bench, and Presto 0abb02 is mog.*PRESTO_SECRETS"):
+            self.stage_for("0abb02", EXAMPLE_CONFIG.read_bytes())
+
+    def test_a_prestos_own_secrets_go_to_it(self):
+        self.stage_for("0abb01", EXAMPLE_CONFIG.read_bytes())
+        self.assertIn("secrets.py is for bench, and so is Presto 0abb01", self.messages)
+
+    def test_a_presto_that_nothing_names_gets_a_warning_and_its_release(self):
+        """A deploy is also the way to mend a Presto, so it goes on when the config file cannot say whose it is."""
+        for config in (EXAMPLE_CONFIG.read_bytes(), b"half a file", None):
+            self.messages.clear()
+            self.server.files.pop("/miasma/config.json", None)
+            with self.subTest(config):
+                self.stage_for("ffee99", config)
+                self.assertRegex("\n".join(self.messages), "warning: .*Presto ffee99")
+                self.assertIn("factory release", "\n".join(self.messages))
+
+    def test_the_config_file_is_the_one_that_the_prestos_read(self):
+        source = (REPOSITORY / "src/miasma/remote_config.py").read_text(encoding="utf-8")
+        self.assertIn(f'CONFIG_URL = "{CONFIG_URL}"', source)
 
     def test_secrets_without_updates_are_said_to_be_so(self):
         self.stage(secrets=self.secrets('WIFI_SSID = "a network"\nUPDATE_URL = ""\nUPDATE_KEY = ""\n'))

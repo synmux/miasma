@@ -16,20 +16,23 @@ import unittest
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from unittest import mock
 
 import serial
 from mpremote.transport import TransportError
 from mpremote.transport_serial import SerialTransport
-from presto_port import BAUD_RATE
+from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, SeveralPrestosError
 from serial_logger import (
     UNFINISHED_LINE_MARK,
     LineAssembler,
+    PrestoPortOpener,
     log_file_name,
     main,
     open_presto_port,
     run_logger,
     stamp_line,
 )
+from test_presto_port import BENCH, MOG, FakePort
 
 
 class FakeSerialPort:
@@ -354,6 +357,58 @@ class HeldPortTest(unittest.TestCase):
                 "hello",
             ],
         )
+
+
+class PrestoPortOpenerTest(unittest.TestCase):
+    """Two Prestos can come and go on this computer's ports while the logger runs."""
+
+    def setUp(self):
+        self.lines: "list[str]" = []
+        self.ports: "list[FakePort]" = []
+        for target, stand_in in (
+            ("serial_logger.list_ports", lambda: self.ports),
+            ("serial_logger.serial.Serial", lambda device, *settings, **more: FakeSerialPort(device, [])),
+        ):
+            patch = mock.patch(target, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_log_stays_with_the_presto_that_it_began_with(self):
+        """The Presto's port goes at every restart, and another Presto may be the only one there then."""
+        opener = PrestoPortOpener(AUTO_PORT, self.lines.append)
+        self.ports = [BENCH]
+        self.assertEqual(opener().port, BENCH.device)
+        self.ports = [MOG]
+        with self.assertRaisesRegex(PortNotFoundError, "no Presto 0abb01"):
+            opener()
+        self.ports = [MOG, FakePort("/dev/cu.usbmodem3301", serial_number=BENCH.serial_number)]
+        self.assertEqual(opener().port, "/dev/cu.usbmodem3301")
+
+    def test_the_log_says_once_whose_it_is(self):
+        opener = PrestoPortOpener(AUTO_PORT, self.lines.append)
+        self.ports = [BENCH]
+        opener()
+        opener()
+        self.assertEqual(self.lines, ["PRESTO 0abb01"])
+
+    def test_a_named_port_is_opened_again_by_its_name(self):
+        opener = PrestoPortOpener("/dev/cu.usbmodem9999", self.lines.append)
+        self.assertEqual(opener().port, "/dev/cu.usbmodem9999")
+        self.assertEqual(opener().port, "/dev/cu.usbmodem9999")
+        self.assertEqual(self.lines, [])
+
+    def test_two_prestos_stop_the_logger_because_waiting_would_never_end(self):
+        self.ports = [BENCH, MOG]
+        with self.assertRaises(SeveralPrestosError):
+            run_logger(
+                PrestoPortOpener(AUTO_PORT, self.lines.append), self.lines.append, lambda: True, lambda seconds: None
+            )
+
+    def test_main_says_why_it_stopped(self):
+        self.ports = [BENCH, MOG]
+        with tempfile.TemporaryDirectory() as log_directory:
+            self.assertEqual(main(["--log-directory", log_directory], echo=self.lines.append), 1)
+        self.assertIn("PRESTO_PORT=0abb01", self.lines[-1])
 
 
 class MainTest(unittest.TestCase):

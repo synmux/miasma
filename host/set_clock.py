@@ -215,7 +215,9 @@ def set_clock(
 
 def main(arguments: "Sequence[str]") -> int:
     parser = argparse.ArgumentParser(description="Set the Presto's DS3231 to this computer's clock, in UTC.")
-    parser.add_argument("--port", default=AUTO_PORT, help="serial port of the Presto, or `auto` for the first USB one")
+    parser.add_argument(
+        "--port", default=AUTO_PORT, help="the Presto's port, its identifier, or `auto` for the only one"
+    )
     parser.add_argument("--source", default="src", help="directory to mount on the Presto, holding miasma/")
     options = parser.parse_args(arguments)
     try:
