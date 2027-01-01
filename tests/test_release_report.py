@@ -51,6 +51,21 @@ def test_a_rejected_release_and_the_crash_behind_it_are_reported():
     assert fields["waiting"] == SEQUENCE + 5
 
 
+def test_an_old_crash_is_not_passed_off_as_the_reason_for_a_newer_rejection():
+    """The card keeps its last crash for good, while a hang leaves no crash file."""
+    link = FakeBootLink(sequence=SEQUENCE)
+    link.rejected = {"sequence": SEQUENCE + 1, "reason": "hung"}
+    report = report_for(link, f"{SEQUENCE - 1} ValueError: no such cat")
+    fields = report.fields()
+    assert fields is not None and fields["last_crash"] is None, fields
+    assert not any("crash on the card" in line for line in report.log_lines())
+
+
+def test_a_crash_of_the_running_release_is_reported():
+    fields = report_for(FakeBootLink(sequence=SEQUENCE), f"{SEQUENCE} ValueError: no such cat").fields()
+    assert fields is not None and fields["last_crash"] == f"{SEQUENCE} ValueError: no such cat"
+
+
 def test_a_failed_check_and_a_refused_manifest_are_problems():
     report = report_for(FakeBootLink())
     assert report.update_check is not None
