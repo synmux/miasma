@@ -19,29 +19,25 @@ syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. 
 
 ## Before Mog's Presto leaves
 
-### Give both Prestos their config file's new address
+### Take the old config file off syn.horse
 
-**Waits for:** syn, for 1Password at the Mac, and for the main Presto's soak to end.
+**Waits for:** syn.
 
-Since 2027-01-01 Miasma reads `config.json` beside the manifest that `UPDATE_URL` names, and no longer the file on syn.horse. [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file) describes it. In this order:
-
-1. Run `just config`, with the live file in `config/config.json`. It uploads the file for both.
-2. Put the build on each Presto, with `just release bench` or `just cycle`. A Presto whose own `secrets.py` has no `UPDATE_URL` needs `just cycle`: without the address it has no config file, so it reports to the public default broker. Both files in `secrets/` have had the address and the key since 2027-01-01. Look for `config: loaded` in the log.
-3. Once both have said that, syn removes the file from syn.horse. Releases from before this change still read it there.
+Both Prestos have read their config file from the bucket since 2027-01-01, as [Tested](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested) says. Only a build from before that change still asks for `https://syn.horse/miasma/config.json`, and a `just cycle` put a newer one on each Presto that day. So syn can remove the file.
 
 ### Try two Prestos side by side
 
 **Waits for:** both Prestos on one computer.
 
-One Presto at a time works: on 2027-01-01 the second one installed `04f5e00` with `PRESTO_PORT` set, and went by its identifier in the log, because the live file had no names then. It has them now. Still to try:
+One Presto at a time works. On 2027-01-01 syn ran `just cycle` on each, and each came up with its own secrets file, took its name from the live file and wrote it in its log. Still to try:
 
-- a name from the live file, in the log and in the MQTT messages
+- the name in the MQTT messages, which nobody has looked at on the broker
 - the hostname that the router shows for each one
 - `just cycle`, `just logger` and `just screenshot` with both plugged in: each must stop and list the two until `PRESTO_PORT` names one
-- `just cycle` on each one, which must say `Presto <identifier> gets secrets/secrets.<name>.py` with its own name. Nothing has run `host/device_secrets.py` against a real Presto yet. Then the same with that Presto's line taken out of `devices`, which must stop before the backup.
-- `just run` after that, which must join Wi-Fi with the `/secrets.py` on the Presto
+- `just cycle` with a Presto's line taken out of `devices`, which must stop before the backup
+- `just run` after a cycle, which must join Wi-Fi with the `/secrets.py` on the Presto
 - `just release bench`, then `just release mog`, which must wait until `bench` reports the release as confirmed
-- how long `miasma.strict_json.parse_json()` takes on a config file of about 900 bytes. It walks the text byte by byte in the loop's background hook, so it must fit `RUN_BUDGET_MS`. Time it with `time.ticks_us()` under `just run`.
+- how long `miasma.strict_json.parse_json()` takes on the live config file, which had 1,463 bytes on 2027-01-01. It walks the text byte by byte in the loop's background hook, so it must fit `RUN_BUDGET_MS`. Time it with `time.ticks_us()` under `just run`.
 
 Record the results on the wiki, under [Which Presto is which](https://github.com/synmux/miasma/wiki/Network#which-presto-is-which) and [Two Prestos on one computer](https://github.com/synmux/miasma/wiki/Development#two-prestos-on-one-computer).
 
@@ -122,7 +118,7 @@ These are choices that nobody may make for syn.
 
 ### Verdicts, light and the screens
 
-- **Humidity and pressure boundaries.** Both have had a verdict since 2026-12-31, when the config file gives `verdicts.humidity_percent` or `verdicts.pressure_hpa`. syn turned the pressure round the same day, so that high is bad, and the config file's `higher_is_better` can turn any reading but the humidity. The example's pressure boundaries are for sea level, and syn's must allow for the height that Miasma stands at. Nobody has seen the page of six tiles on the glass, or timed how long the Presto takes to draw it. Time a full draw of that page before either key goes into the live file, because it must fit `RUN_BUDGET_MS`. Sources: [Humidity](https://github.com/synmux/miasma/wiki/Verdicts#humidity), [Pressure](https://github.com/synmux/miasma/wiki/Verdicts#pressure), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file).
+- **Humidity and pressure boundaries.** Both have had a verdict since 2026-12-31, when the config file gives `verdicts.humidity_percent` or `verdicts.pressure_hpa`. syn turned the pressure round the same day, so that high is bad, and the config file's `higher_is_better` can turn any reading but the humidity. The example's pressure boundaries are for sea level, and syn's must allow for the height that Miasma stands at. Nobody has seen the page of six tiles on the glass, or timed how long the Presto takes to draw it. Both keys have been in the live file since 2027-01-01, with the example's pressure boundaries, so the Presto draws that page now: time a full draw of it, because it must fit `RUN_BUDGET_MS`. In eight quiet minutes of the main Presto's log that day no draw was the slowest run of its minute, so none took longer than about 200 ms, but the log doesn't say which page was open. Sources: [Humidity](https://github.com/synmux/miasma/wiki/Verdicts#humidity), [Pressure](https://github.com/synmux/miasma/wiki/Verdicts#pressure), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file).
 - **The Light page's dark limit.** It sits at 35 mW/m², about 5 lux, and Home's verdict uses 70 mW/m², about 10 lux. In ordinary room light the AS7343 saw about 1 lux at its default gain, so the app may need a higher gain or a longer integration time in dim light. Sources: R19, R20.
 - **The Latte theme.** `miasma.theme` defines Latte, but nothing selects it: Auto means Mocha until syn picks the light levels where Auto switches. A Latte splash needs a wordmark source because only the PNG exists. Sources: [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation).
 - **The touch target.** `touch-min` is 48 px, and 64 px is kinder to a finger at a cost in space. Sources: `touch-min` in [`frontend/design-system/README.md`](frontend/design-system/README.md).
@@ -153,7 +149,7 @@ Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the
 - **The `ticks_ms()` wrap.** The tick counter wraps after about 12.4 days, and no soak test has run that long. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console), R12.
 - **A real hang and `drain()`.** The 5 ms wait gets lines out before a C driver blocks, but the bus has not stuck since that wait went in. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console).
 - **Characters outside ASCII.** `°` draws in bitmap6 at scale 2, `µ` draws blank, and nobody has checked the rest. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout).
-- **The handshake with the bucket.** WE6 took WE1's place in `miasma.trust` on 2027-01-01, when the config file moved. With WE1 the longest step to syn.horse was 628 ms, and 1460 ms without it. Nobody has timed a step to miasma.syn.horse. The heartbeat's `network:` line gives its slowest tick. Sources: [HTTPS](https://github.com/synmux/miasma/wiki/Network#https).
+- **A changed config file in the bucket.** Each Presto has loaded its file from there once, at its start, and a check that found nothing new has worked too. Nobody has seen one take a changed file while it runs. After the next `just config` that changes a setting, look for `config: new settings` in the log within ten minutes. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file).
 - **Telemetry timings.** Nobody has timed a telemetry build on the Presto. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R8.
 - **A real card that stays busy.** Only the simulated card has stayed busy for longer than `WAIT_LIMIT_MS`, 600 ms. Two real cards came back every time, but neither went that far. No test can make one do it, so look for `microSD card lost: the microSD card was still busy` in the logs. Nobody has tried a card that isn't FAT32 in a real Presto, either: Miasma should say so in the log and run without it. Sources: [A card that fails](https://github.com/synmux/miasma/wiki/Storage#a-card-that-fails).
 - **More than two access points in a scan.** The Wi-Fi test's scan buffer holds about two access points of one name, and nobody has seen what the radio returns when more are in range. Sources: [Scanning without a wait](https://github.com/synmux/miasma/wiki/Network#scanning-without-a-wait).
@@ -233,7 +229,6 @@ What the dev Presto's card logs from 2026-12-17 to 2027-01-01 showed, over 14.2 
 - **Code that nothing uses.** These are `light_level()` in `src/miasma/light.py`, which only its tests call, `share_text` on the Light page's view, which nothing sets although `pages.py` would draw it, the `title` of `HistoryView`, which nothing reads, and the gas entry of `TREND_DEAD_BANDS` in `src/miasma/views.py`, because Home has no gas tile.
 - **`just fix` formats syn's notes.** Its `prettier --write .` covers `humans/`, which only syn writes. The notes match prettier's style today, so it changes nothing. A `.prettierignore` that names `humans/` would make sure, if syn wants that.
 - **Comments that have fallen behind the code.** Only text changes, so `just check` is enough. The ones in `src/miasma/` are:
-  - `network_service.py` and `live_readout.py` give a TLS step up to 650 ms. The longest on [HTTPS](https://github.com/synmux/miasma/wiki/Network#https) is 738 ms. `network_service.py` also counts a name lookup as one step of about 100 ms, which `miasma.dns` now spreads over several.
   - `connection.py` says that the network runs in the idle hook. It runs in the background hook.
   - `bus.py` says that a stuck C driver stops Miasma for good. The watchdog resets the Presto within 16 s, except under `just run`.
   - `card_log.py` has a flush that falls due with a save wait for the next tick. It waits until the save's three steps are done.
