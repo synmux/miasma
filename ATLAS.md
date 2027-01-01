@@ -46,34 +46,34 @@ Last updated: 2027-01-01
 
 ## Entry Points
 
-| File                                       | Role                                                             | Starts                                                                                           |
-| ------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `boot/main.py`                             | Device boot, as `/main.py`                                       | `boot_stage.start.boot()`, which starts a release through `miasma.start.start()`                 |
-| `src/main.py`                              | `just run`                                                       | `miasma.start.start()`, without the boot stage                                                   |
-| `src/miasma/start.py`                      | A release                                                        | The updater, then the application in parts, then `miasma.app.run()`                              |
-| `src/miasma/app.py`                        | Application                                                      | Card, display, sensor check, monitor, UI, network and the main loop                              |
-| `src/miasma/live_readout.py`               | Main loop                                                        | `run_live_readout()`, which calls `Ui.idle` and `NetworkService.tick` between rows               |
-| `justfile`                                 | Task runner                                                      | Every developer command; `just --list` prints them                                               |
-| `tests/run_tests.py`                       | Test runner (`just test`)                                        | `tests/test_*.py` on the MicroPython Unix port                                                   |
-| `host/test_*.py`                           | Test suite (`just test-host`)                                    | `unittest` under CPython: the host scripts, the `justfile`, and checks that read the device code |
-| `tests/one_start.py`                       | Test process (`host/test_fire_drills.py`)                        | One start of a simulated Presto on the Unix port, through the real boot stage and updater        |
-| `host/commit_and_push.py`                  | Host CLI (`just commit`, `just push`)                            | Commits and pushes the wiki, then the main repository                                            |
-| `host/release.py`                          | Host CLI (`just deploy`, `just release`, `just config`)          | Builds, signs and publishes a release                                                            |
+| File                                       | Role                                                       | Starts                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `boot/main.py`                             | Device boot, as `/main.py`                                 | `boot_stage.start.boot()`, which starts a release through `miasma.start.start()`                 |
+| `src/main.py`                              | `just run`                                                 | `miasma.start.start()`, without the boot stage                                                   |
+| `src/miasma/start.py`                      | A release                                                  | The updater, then the application in parts, then `miasma.app.run()`                              |
+| `src/miasma/app.py`                        | Application                                                | Card, display, sensor check, monitor, UI, network and the main loop                              |
+| `src/miasma/live_readout.py`               | Main loop                                                  | `run_live_readout()`, which calls `Ui.idle` and `NetworkService.tick` between rows               |
+| `justfile`                                 | Task runner                                                | Every developer command; `just --list` prints them                                               |
+| `tests/run_tests.py`                       | Test runner (`just test`)                                  | `tests/test_*.py` on the MicroPython Unix port                                                   |
+| `host/test_*.py`                           | Test suite (`just test-host`)                              | `unittest` under CPython: the host scripts, the `justfile`, and checks that read the device code |
+| `tests/one_start.py`                       | Test process (`host/test_fire_drills.py`)                  | One start of a simulated Presto on the Unix port, through the real boot stage and updater        |
+| `host/commit_and_push.py`                  | Host CLI (`just commit`, `just push`)                      | Commits and pushes the wiki, then the main repository                                            |
+| `host/release.py`                          | Host CLI (`just deploy`, `just release`, `just config`)    | Builds, signs and publishes a release                                                            |
 | `host/presto_port.py`                      | Host CLI (`just id`, and every recipe that calls mpremote) | Finds the Presto that `PRESTO_PORT` means, then runs mpremote on it                              |
-| `host/serial_logger.py`                    | Host CLI (`just logger`)                                         | Read-only serial console capture into `logs/`                                                    |
-| `host/screenshot.py`                       | Host CLI (`just screenshot`)                                     | Stops Miasma, reads the framebuffer, writes a PNG                                                |
-| `host/set_clock.py`                        | Host CLI (`just set-clock`)                                      | Sets the DS3231 from the computer's UTC                                                          |
-| `tools/describe_modules.py`                | Device script (`just stubs-device`)                              | Describes firmware modules on the Presto, for `stubs/device/`                                    |
-| `frontend/tools/build_tokens.py`           | Generator                                                        | `tokens.json`, `tokens.css`, `contrast.md` and `src/miasma/theme.py`                             |
-| `frontend/tools/build_icons.py`            | Generator                                                        | Icon SVGs, `icons.json` and `src/miasma/draw.py`                                                 |
-| `frontend/tools/build_fonts.py`            | Generator                                                        | The bitmap fonts as TTF, WOFF2 and `bitmap-fonts.json`                                           |
-| `frontend/tools/build_bundle.py`           | Generator                                                        | `frontend/design-system/components/bundle.js`                                                    |
-| `frontend/tools/fit_xyz_matrix.py`         | Generator                                                        | `src/miasma/data/as7343_xyz_fitted.json` and its report                                          |
-| `frontend/tools/convert_esphome_xyz.py`    | Generator                                                        | The JSON in `src/miasma/data/esphome/`, from a checkout of ESPHome                               |
-| `frontend/tools/read_band_curves.py`       | Generator                                                        | `frontend/tools/generated/as7343-band-curves.json`, from the AS7343's datasheet, for the fit     |
-| `.github/workflows/claude.yml`             | GitHub Action                                                    | Claude, on a mention                                                                             |
-| `.github/workflows/claude-code-review.yml` | GitHub Action                                                    | Claude's pull request review                                                                     |
-| `.github/workflows/devskim.yml`            | GitHub Action                                                    | DevSkim security scan                                                                            |
+| `host/serial_logger.py`                    | Host CLI (`just logger`)                                   | Read-only serial console capture into `logs/`                                                    |
+| `host/screenshot.py`                       | Host CLI (`just screenshot`)                               | Stops Miasma, reads the framebuffer, writes a PNG                                                |
+| `host/set_clock.py`                        | Host CLI (`just set-clock`)                                | Sets the DS3231 from the computer's UTC                                                          |
+| `tools/describe_modules.py`                | Device script (`just stubs-device`)                        | Describes firmware modules on the Presto, for `stubs/device/`                                    |
+| `frontend/tools/build_tokens.py`           | Generator                                                  | `tokens.json`, `tokens.css`, `contrast.md` and `src/miasma/theme.py`                             |
+| `frontend/tools/build_icons.py`            | Generator                                                  | Icon SVGs, `icons.json` and `src/miasma/draw.py`                                                 |
+| `frontend/tools/build_fonts.py`            | Generator                                                  | The bitmap fonts as TTF, WOFF2 and `bitmap-fonts.json`                                           |
+| `frontend/tools/build_bundle.py`           | Generator                                                  | `frontend/design-system/components/bundle.js`                                                    |
+| `frontend/tools/fit_xyz_matrix.py`         | Generator                                                  | `src/miasma/data/as7343_xyz_fitted.json` and its report                                          |
+| `frontend/tools/convert_esphome_xyz.py`    | Generator                                                  | The JSON in `src/miasma/data/esphome/`, from a checkout of ESPHome                               |
+| `frontend/tools/read_band_curves.py`       | Generator                                                  | `frontend/tools/generated/as7343-band-curves.json`, from the AS7343's datasheet, for the fit     |
+| `.github/workflows/claude.yml`             | GitHub Action                                              | Claude, on a mention                                                                             |
+| `.github/workflows/claude-code-review.yml` | GitHub Action                                              | Claude's pull request review                                                                     |
+| `.github/workflows/devskim.yml`            | GitHub Action                                              | DevSkim security scan                                                                            |
 
 ## Module Map
 
