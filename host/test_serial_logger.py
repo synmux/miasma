@@ -4,12 +4,15 @@ FakeSerialPort stands in for pyserial's Serial. It returns scripted chunks from 
 port does when its timeout passes, and it raises any exception in its script, as a real port does when the Presto
 disconnects.
 
-PortLockTest opens a pseudo-terminal, a serial device that the operating system makes in software, with pyserial and
-with mpremote's own serial transport, so it checks the real lock without the Presto.
+LastLineTest and PortLockTest open a pseudo-terminal, a serial device that the operating system makes in software, with
+pyserial, and the second with mpremote's own serial transport as well. They check the real reads and the real lock
+without the Presto.
 """
 
 import os
 import tempfile
+import threading
+import time
 import unittest
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -35,6 +38,10 @@ class FakeSerialPort:
         self.port = name
         self.script = list(script)
         self.closed = False
+
+    @property
+    def in_waiting(self) -> int:
+        return len(self.script[0]) if self.script and isinstance(self.script[0], bytes) else 0
 
     def read(self, size: int) -> bytes:
         if not self.script:
@@ -230,6 +237,30 @@ def pseudo_terminal() -> "Iterator[str]":
     finally:
         os.close(device)
         os.close(controller)
+
+
+@unittest.skipUnless(hasattr(os, "openpty"), "needs a pseudo-terminal, which only POSIX systems have")
+class LastLineTest(unittest.TestCase):
+    def test_a_line_just_before_the_port_goes_is_kept(self):
+        """pyserial drops what a read has gathered when the port goes in the middle of it."""
+        controller, device = os.openpty()
+        port = open_presto_port(os.ttyname(device))
+        os.close(device)
+
+        def restart_the_presto():
+            os.write(controller, b"Miasma [  55.193] update: restarting to install release 7\r\n")
+            time.sleep(0.2)
+            os.close(controller)
+
+        lines: "list[str]" = []
+        presto = threading.Thread(target=restart_the_presto)
+        presto.start()
+        run_logger(
+            lambda: port, lines.append, lambda: not any("PORT LOST" in line for line in lines), lambda seconds: None
+        )
+        presto.join()
+        self.assertEqual(lines[1], "Miasma [  55.193] update: restarting to install release 7")
+        self.assertIn("PORT LOST", lines[2])
 
 
 @unittest.skipUnless(hasattr(os, "openpty"), "needs a pseudo-terminal, which only POSIX systems have")
