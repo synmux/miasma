@@ -43,9 +43,10 @@ OFFSET_TOLERANCE_SECONDS = 0.1
 
 # Runs on the Presto. The multiplexer comes before the clock, so CLEANUP_CODE can close its channels even when the
 # DS3231 does not answer.
-# The DS3231's driver is not in src/, so it comes from the release that `just deploy` left on the flash.
+# The DS3231's driver is not in src/, so it comes from the release that `just deploy` left on the flash, before any older
+# one in /lib.
 SETUP_CODE = """import sys
-sys.path.append("/factory/lib")
+sys.path.insert(1, "/factory/lib")
 from miasma.bus import open_qwst_bus
 from miasma.multiplexer import DS3231_CHANNEL, Multiplexer, Route
 from miasma.sensors.ds3231 import Ds3231

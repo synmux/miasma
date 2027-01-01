@@ -8,8 +8,10 @@ arrives. The model's ticks behave as the real chip's did on 2026-12-14, describe
 import ast
 import math
 import re
+import sys
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 from mpremote.transport import TransportExecError
 from set_clock import (
@@ -246,6 +248,12 @@ class SetClockTest(unittest.TestCase):
             transport.calls[:3], ["enter_raw_repl soft_reset=True", "mount_local /repository/src", f"exec {SETUP_CODE}"]
         )
         self.assertEqual(transport.calls[-3:], [f"exec {CLEANUP_CODE}", "umount_local", "exit_raw_repl"])
+
+    def test_the_releases_driver_comes_before_an_old_one_in_lib(self):
+        path_lines = SETUP_CODE.split("from miasma", 1)[0]
+        with mock.patch("sys.path", ["", ".frozen", "/lib"]):
+            exec(path_lines)  # noqa: S102 - the line under test
+            self.assertEqual(sys.path, ["", "/factory/lib", ".frozen", "/lib"])
 
     def test_a_missing_clock_still_closes_the_channels_and_unmounts(self):
         transport = FakeTransport(self.host_clock, missing_clock=True)
