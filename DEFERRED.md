@@ -58,27 +58,17 @@ The second Presto's soak needs to be longer than any so far. A release published
 
 The trial's limits are first guesses: three crashes, ten starts, ten minutes, 24 hours and three tries. They live in the boot stage, so this is also the last chance to change them. [Trial boots and rollback](https://github.com/synmux/miasma/wiki/Over-the-air-updates#trial-boots-and-rollback) explains each one.
 
-### Put the boot stage that saves the log on both Prestos
+### Put the boot stage that saves the log on Mog's Presto
 
-**Waits for:** syn, who runs the deploys, with one Presto at a time on USB.
+**Waits for:** syn, who runs the deploys, with Mog's Presto on USB.
 
-Since 2027-01-01 the boot stage gives a release whose trial has run out up to 16 s to save its log, where it used to reset the Presto at once. Only `just cycle` or `just deploy` replaces a boot stage, so run one on each Presto, before the soak above. The fix to the log after a crash is in the release itself, and the same deploy brings it.
+Since 2027-01-01 the boot stage gives a release whose trial has run out up to 16 s to save its log, where it used to reset the Presto at once. Only `just cycle` or `just deploy` replaces a boot stage, so run one on Mog's Presto before the soak above. The fix to the log after a crash is in the release itself, and the same deploy brings it. The second Presto got both on 2027-01-01, and [passed the test](https://github.com/synmux/miasma/wiki/Over-the-air-updates#a-trial-that-runs-out-on-a-presto) that evening.
 
-### Watch a trial run out of time
+### Crash a release under the boot stage
 
-**Waits for:** the deploy above on the second Presto, and syn, for the release.
+**Waits for:** nothing but a free bench Presto, and syn's approval for the release.
 
-A real trial takes 24 hours to run out. The boot stage keeps the time used so far in `/state.json`, so this takes a few minutes:
-
-1. Publish a small change with `just release bench`, send `check_update`, and wait until the Presto reports that the new release is on trial.
-2. Within two minutes of that start, stop Miasma and move the trial's clock with `mpremote exec`, which makes the write safe with its soft reset: `import json; state = json.load(open("/state.json")); state["trial"]["seconds"] = 86100; file = open("/state.json", "w"); file.write(json.dumps(state)); file.close()`. Then run `just reset`. The time that the stopped run took counts too, so a later edit could use up the trial before it starts.
-3. About three to five minutes after the reset, before the ten minutes that would prove the release, the Presto must restart into the release from before. The boot stage's line on the serial console, and the `release:` line on the card, must end with `the last run: restarted`. Don't wait for telemetry to say so: the old release may find the new one in the bucket, and restart for it, before it connects to MQTT.
-4. `/sd/logs/` must hold the line `update: release <sequence> has used up its time on trial, so it goes; unproven: ran`, and every line that `just logger` caught before it, from `starting Miasma` on. What the boot stage and the updater print before that never reaches the card.
-5. Once the old release reaches the bucket, the new one must go on trial again by itself, and this time be confirmed.
-
-Do it once more with the card pulled out: the restart must come all the same. For the log after a crash, raise an exception on purpose from the live readout's loop under `just run`, and look for a line with `crashed:` on the card.
-
-Record the results on the wiki, under [The end of a trial](https://github.com/synmux/miasma/wiki/Over-the-air-updates#the-end-of-a-trial).
+The crash on purpose of 2027-01-01 ran under `just run`, so nobody has seen the boot stage write `/sd/crash.txt` beside the log that Miasma saves first. Put an exception into `Ui.idle()` 90 s after its first call, on a branch that nobody merges, publish that with `just release bench`, and reset the Presto. It must crash three times, be rejected, and give way to the release from before. Then `/sd/crash.txt` must name the release and the exception, `/sd/logs/` must hold three `crashed:` lines with what led up to each, and the next start must log `release: the last crash on the card:`. Record it on the wiki, under [Tested](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested).
 
 ### Restart the access point under it
 
