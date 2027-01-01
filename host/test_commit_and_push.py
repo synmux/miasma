@@ -6,6 +6,8 @@ configuration, so the tests ignore this computer's settings.
 """
 
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -14,6 +16,7 @@ from unittest import mock
 
 from commit_and_push import WIKI_DIRECTORY, SyncError, commit_all, push_all
 
+REPOSITORY = Path(__file__).resolve().parent.parent
 ISOLATED_GIT_ENVIRONMENT = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -181,24 +184,54 @@ class CommitTest(Repositories):
             self.commit()
 
     def test_refuses_to_commit_a_secrets_file_that_git_does_not_ignore(self):
-        (self.checkout / "src").mkdir()
-        (self.checkout / "src" / "secrets.py").write_text("WIFI_PASSWORD = 'x'\n")
+        """The last two are what an editor leaves beside a file. src/ is where the files used to be."""
         main_commits = self.commit_count(self.checkout)
+        for path in (
+            "secrets/secrets.bench.py",
+            "secrets/mog.py",
+            "src/secrets.py",
+            "src/secrets.bench.py",
+            "secrets/secrets.mog.py.bak",
+            "secrets/.secrets.mog.py.swp",
+        ):
+            with self.subTest(path):
+                secrets_file = self.checkout / path
+                secrets_file.parent.mkdir(exist_ok=True)
+                secrets_file.write_text("WIFI_PASSWORD = 'x'\n")
 
-        with self.assertRaisesRegex(SyncError, "src/secrets.py"):
-            self.commit()
+                with self.assertRaisesRegex(SyncError, re.escape(path)):
+                    self.commit()
 
-        self.assertEqual(self.commit_count(self.checkout), main_commits)
-        self.assertEqual(git(self.checkout, "diff", "--cached", "--name-only"), "")
+                self.assertEqual(self.commit_count(self.checkout), main_commits)
+                self.assertEqual(git(self.checkout, "diff", "--cached", "--name-only"), "")
+                secrets_file.unlink()
 
-    def test_refuses_another_prestos_secrets_file_but_not_the_template(self):
-        (self.checkout / "src").mkdir()
-        (self.checkout / "src" / "secrets.example.py").write_text("WIFI_PASSWORD = ''\n")
+    def test_commits_the_template_for_secrets(self):
+        (self.checkout / "secrets").mkdir()
+        (self.checkout / "secrets" / "secrets.devicename.example.py").write_text("WIFI_PASSWORD = ''\n")
+
         self.commit()
-        (self.checkout / "src" / "secrets.bench.py").write_text("WIFI_PASSWORD = 'x'\n")
 
-        with self.assertRaisesRegex(SyncError, "src/secrets.bench.py"):
-            self.commit()
+        committed = git(self.checkout, "show", "--name-only", "--format=", "HEAD").split()
+        self.assertIn("secrets/secrets.devicename.example.py", committed)
+
+    def test_git_ignores_every_secrets_file_but_the_template(self):
+        """This asks the repository's own .gitignore, which has to hold before `just commit` is ever run."""
+        paths = {
+            "secrets/secrets.mog.py": True,
+            "secrets/mog.py": True,
+            "secrets/secrets.mog.py.bak": True,
+            "src/secrets.py": True,
+            "src/secrets.bench.py": True,
+            "secrets/secrets.devicename.example.py": False,
+        }
+        shutil.copy(REPOSITORY / ".gitignore", self.checkout / ".gitignore")
+        for path, is_ignored in paths.items():
+            with self.subTest(path):
+                finished = subprocess.run(
+                    ["git", "check-ignore", "--quiet", "--no-index", path], cwd=self.checkout, check=False
+                )
+                self.assertEqual(finished.returncode == 0, is_ignored)
 
     def test_refuses_an_env_file_that_git_does_not_ignore(self):
         (self.checkout / ".env.local").write_text("TOKEN=x\n")
