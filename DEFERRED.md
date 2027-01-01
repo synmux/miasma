@@ -89,7 +89,7 @@ The config file is a static file on syn.horse. The releases already live in the 
 
 **Waits for:** a decision by syn.
 
-Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the height that a Presto stands at, and gas resistance differs from sensor to sensor, so numbers that suit one can be wrong for the other. Each Presto knows its name from `devices`, so an entry there could carry `verdicts` of its own that replace the shared ones reading by reading. `parse_config()` would check both, and `_apply_config()` would hand `VerdictLimits` the merged set. The height gives a hint of the location, and the file is public, so syn has to be happy with that first.
+Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the height that a Presto stands at, and gas resistance differs from sensor to sensor, so numbers that suit one can be wrong for the other. Each Presto knows its name from `devices`, so an entry there could carry `verdicts` of its own that replace the shared ones reading by reading. `parse_config()` would check both. The limits reach the monitor through the `on_config` that `run()` in `src/miasma/app.py` gives to `NetworkService`, which calls `Monitor.apply_verdict_limits()`, so the merge belongs there, once the service's `_apply_config()` has given the Presto its name. The height gives a hint of the location, and the file is public, so syn has to be happy with that first.
 
 ## Smaller things
 
