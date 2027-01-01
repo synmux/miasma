@@ -17,6 +17,10 @@ CONFIG_FILE = "config/config.json"
 CONFIG_TEMPLATE = "config/config.example.json"
 # The same digits as `miasma.device_identity` takes.
 IDENTIFIER_DIGITS = 6
+# What a recipe takes in place of a name or an identifier: the only Presto that is plugged in, or a port, by the folder
+# where macOS and Linux keep them.
+AUTO_PORT = "auto"
+PORT_FOLDER = "/dev/"
 
 
 class NamesError(Exception):
@@ -34,8 +38,8 @@ def is_identifier(text: str) -> bool:
 
 def parse_names(config_text: "str | bytes") -> "dict[str, str]":
     """Return the name that the Prestos' config file gives each identifier. Raises NamesError for a file that cannot
-    say, and SharedNameError, which is one, for a file that gives two of them the same name, as the Prestos refuse it
-    too."""
+    say, or that has a name which a recipe would take for something else, and SharedNameError, which is one, for a file
+    that gives two of them the same name. The Prestos refuse a shared name, and one with the form of an identifier, too."""
     try:
         names = json.loads(config_text).get("devices", {})
     except (AttributeError, ValueError) as error:
@@ -44,8 +48,13 @@ def parse_names(config_text: "str | bytes") -> "dict[str, str]":
         is_identifier(identifier) and isinstance(name, str) for identifier, name in names.items()
     ):
         raise NamesError("the config file's devices must give each Presto's identifier a name")
-    for name in names.values():
-        sharing = [identifier for identifier, other_name in names.items() if other_name == name]
+    for identifier, name in names.items():
+        if not name or name == AUTO_PORT or name.startswith(PORT_FOLDER) or is_identifier(name.lower()):
+            raise NamesError(
+                f"the config file's devices calls {identifier} {name!r}, which is not a name. Anything will do that is "
+                f"not empty, {AUTO_PORT}, a port or an identifier"
+            )
+        sharing = [other for other, other_name in names.items() if other_name == name]
         if len(sharing) > 1:
             raise SharedNameError(f"the config file's devices calls {' and '.join(sharing)} by one name, {name}")
     return names

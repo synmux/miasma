@@ -1,5 +1,6 @@
 """Tests for scripts/presto_names.py. Run on the computer with `just test-host`, never on the Presto."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +29,12 @@ class ParseNamesTest(unittest.TestCase):
         ):
             with self.subTest(text), self.assertRaisesRegex(NamesError, "devices"):
                 parse_names(text)
+
+    def test_a_name_that_means_something_else_to_a_recipe_raises(self):
+        """A recipe looks a name up first, so Mog's Presto, called by the bench one's identifier, would get its files."""
+        for name in ("0abb01", "0ABB01", "auto", "/dev/ttyACM0", ""):
+            with self.subTest(name), self.assertRaisesRegex(NamesError, f"devices calls 0abb02 '{name}'"):
+                parse_names(json.dumps({"devices": {"0abb01": "bench", "0abb02": name}}))
 
     def test_two_prestos_with_one_name_raise(self):
         """The Prestos refuse such a file, and keep the names that they had."""

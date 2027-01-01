@@ -32,11 +32,17 @@ import serial.tools.list_ports
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from presto_names import IDENTIFIER_DIGITS, NamesError, identifier_of, is_identifier, label, read_names
+from presto_names import (
+    AUTO_PORT,
+    IDENTIFIER_DIGITS,
+    PORT_FOLDER,
+    NamesError,
+    identifier_of,
+    is_identifier,
+    label,
+    read_names,
+)
 
-AUTO_PORT = "auto"
-# Where macOS and Linux keep their ports. A name can't be taken for one.
-PORT_FOLDER = "/dev/"
 BAUD_RATE = 115200
 # What MicroPython calls itself over USB on the RP2350, as `ports/rp2/mpconfigport.h` has it at v1.29.0.
 MICROPYTHON_USB_ID = (0x2E8A, 0x0005)
