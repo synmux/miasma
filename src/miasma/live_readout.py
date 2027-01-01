@@ -402,7 +402,7 @@ def run_live_readout(
 
     With `background`, the loop calls `background()` on the same terms, after `idle()` when no row fell due during
     it. The network service runs there, and the heartbeat counts it as BACKGROUND_HOOK_NAME. One of its steps can take
-    one step of a TLS handshake, up to about 890 ms. syn accepted a stall of about 2 s every 10 minutes on 2026-12-17.
+    one step of a TLS handshake, up to about 0.9 s. syn accepted a stall of about 2 s every 10 minutes on 2026-12-17.
 
     Every turn of the loop feeds the boot stage's watchdog, so a turn that never ends resets the Presto. The ten minutes
     that a release on trial has to run for begin here.

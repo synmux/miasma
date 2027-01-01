@@ -19,12 +19,6 @@ syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. 
 
 ## Before Mog's Presto leaves
 
-### Take the old config file off syn.horse
-
-**Waits for:** syn.
-
-Both Prestos have read their config file from the bucket since 2027-01-01, as [Tested](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested) says. Only a build from before that change still asks for `https://syn.horse/miasma/config.json`, and a `just cycle` put a newer one on each Presto that day. So syn can remove the file.
-
 ### Try two Prestos side by side
 
 **Waits for:** both Prestos on one computer.
@@ -149,7 +143,6 @@ Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the
 - **The `ticks_ms()` wrap.** The tick counter wraps after about 12.4 days, and no soak test has run that long. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console), R12.
 - **A real hang and `drain()`.** The 5 ms wait gets lines out before a C driver blocks, but the bus has not stuck since that wait went in. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console).
 - **Characters outside ASCII.** `°` draws in bitmap6 at scale 2, `µ` draws blank, and nobody has checked the rest. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout).
-- **A changed config file in the bucket.** Each Presto has loaded its file from there once, at its start, and a check that found nothing new has worked too. Nobody has seen one take a changed file while it runs. After the next `just config` that changes a setting, look for `config: new settings` in the log within ten minutes. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file).
 - **Telemetry timings.** Nobody has timed a telemetry build on the Presto. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R8.
 - **A real card that stays busy.** Only the simulated card has stayed busy for longer than `WAIT_LIMIT_MS`, 600 ms. Two real cards came back every time, but neither went that far. No test can make one do it, so look for `microSD card lost: the microSD card was still busy` in the logs. Nobody has tried a card that isn't FAT32 in a real Presto, either: Miasma should say so in the log and run without it. Sources: [A card that fails](https://github.com/synmux/miasma/wiki/Storage#a-card-that-fails).
 - **More than two access points in a scan.** The Wi-Fi test's scan buffer holds about two access points of one name, and nobody has seen what the radio returns when more are in range. Sources: [Scanning without a wait](https://github.com/synmux/miasma/wiki/Network#scanning-without-a-wait).
