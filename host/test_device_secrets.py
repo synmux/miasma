@@ -85,7 +85,7 @@ class SecretsFileFor(unittest.TestCase):
             "https://updates.example/mog/manifest.json",
             "https://updates.example/bench",
             "https://updates.example/workbench/manifest.json",
-            "http://updates.example/bench/manifest.json",
+            "http://updates.example/bench/manifest.json",  # DevSkim: ignore DS137138
         ):
             self.write("secrets/secrets.bench.py", filled_in("bench", UPDATE_URL=address))
             with self.subTest(address):
