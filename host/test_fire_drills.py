@@ -301,7 +301,9 @@ class FireDrills(unittest.TestCase):
         presto.online = False
         presto.run_until(lambda: [start[0] for start in presto.starts[-2:]] == [NEW, FACTORY], run_for_ms=10 * DAYS)
         self.assertEqual(presto.starts[-2], (NEW, "trial", "watchdog"))
-        self.assertIn(f"boot: starting release {FACTORY} (factory); the last run: restarted", presto.output)
+        # The output of every start is in there, and an earlier one followed a restart too.
+        last_start = [line for line in presto.output.splitlines() if line.startswith("boot: starting release")][-1]
+        self.assertEqual(last_start, f"boot: starting release {FACTORY} (factory); the last run: restarted")
         self.assertEqual(presto.state()["waiting"], {"sequence": NEW, "tries": 1})
         self.assertIsNone(presto.state()["rejected"])
 
