@@ -39,10 +39,6 @@ I'd like a piezo alert when things stray below 'fair' too. A few very short freq
 
 We shouldn't repeat the audible alert more often than once per 10m and we should have some way of saying "I know it sucks, snooze for [period of time]."
 
-## OTA
-
-We have MQTT comms, which is great, and HTTP fetches for the config. This sets us up for OTA. Let's have OTA. Plan out how it should work before you start building; you should already be in plan mode. I may want to back and forth parts of the plan.
-
 ## Lightning display
 
 We need to change how lightning is displayed.
