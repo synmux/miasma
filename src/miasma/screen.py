@@ -8,6 +8,7 @@ import time
 
 from micropython import const
 
+from miasma.boot_link import feed
 from miasma.console import log
 
 TYPE_CHECKING = False
@@ -113,6 +114,7 @@ def wait_for_timeout_or_touch(presto: "TouchScreen", duration_ms: int) -> bool:
     started_ms = time.ticks_ms()
     release = ReleaseTracker()
     while True:
+        feed()
         settled_before_poll = release.settled()
         if release.poll(presto) and settled_before_poll:
             return True
@@ -126,6 +128,7 @@ def wait_for_touch_release(presto: "TouchScreen"):
     finger is still down. With nobody touching the screen, it returns after RELEASE_SETTLE_MS."""
     release = ReleaseTracker()
     while True:
+        feed()
         release.poll(presto)
         if release.settled():
             return

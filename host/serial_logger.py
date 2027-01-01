@@ -5,8 +5,8 @@ Run it with `just logger`, which writes to logs/<start time>.log, such as logs/2
 line to the terminal. It runs until Ctrl-C, or for `--hours` when given, as in `just logger --hours 10`.
 
 It only reads, so Miasma keeps running. It never sends a byte, not even the Ctrl-C that mpremote sends when it
-connects. That makes it the way to watch a soak test. A crash in Miasma does not reboot the Presto. It prints a
-traceback and leaves the screen frozen, and only the console shows why.
+connects. That makes it the way to watch a soak test. A crash in Miasma prints a traceback, which only the console shows
+whole, and the boot stage then resets the Presto.
 
 The Presto's USB port disappears while it reboots, so a reboot shows in the log as PORT LOST, then PORT OPEN when the
 port returns, then the new boot's own lines, starting with its boot count. A port that is missing when the logger starts
@@ -35,8 +35,7 @@ import serial
 from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, choose_port, list_ports
 
 DEFAULT_LOG_DIRECTORY = "logs"
-READ_SIZE = 4096
-# How long one read waits for data, which is also how often the logger checks whether its time is up.
+# How long one read waits for a first byte, which is also how often the logger checks whether its time is up.
 READ_TIMEOUT_SECONDS = 1.0
 REOPEN_INTERVAL_SECONDS = 1.0
 # Added to a line whose text arrived but whose ending had not, one whole read later.
@@ -47,6 +46,9 @@ class SerialPort(Protocol):
     """The part of pyserial's Serial that the logger uses."""
 
     port: Any
+
+    @property
+    def in_waiting(self) -> int: ...
 
     def read(self, size: int) -> bytes: ...
 
@@ -165,7 +167,9 @@ def run_logger(
         assembler = LineAssembler()
         try:
             while keep_going():
-                chunk = port.read(READ_SIZE)
+                # Only what is there already, or else the next byte. pyserial would wait for any more until the timeout,
+                # and a port that goes meanwhile, as at every reset, takes along all that the read had gathered.
+                chunk = port.read(port.in_waiting or 1)
                 for line in assembler.feed(chunk):
                     write_line(line)
                 if not chunk:

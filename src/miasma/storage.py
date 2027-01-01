@@ -1,18 +1,16 @@
-"""The file helpers that the boot count and the readings' history share, and the microSD card.
+"""The file helpers that the readings' history and the card log share, and the microSD card.
 
-Everything that Miasma keeps on the Presto's flash goes through `replace_file_text()`, which writes a temporary file and
-renames it over the real one. The Presto's flash holds littlefs, whose rename replaces the old file in one step, so a
-power cut during a write leaves the old text or the new, never part of either.
-
-Under `just run`, `src/` is mounted at `/remote` and the working directory is `/remote`, where nothing may write,
-because every write there would land in the computer's `src/` folder. `running_from_flash()` tells the callers apart:
-code that persists anything asks it first, and skips the write when it answers False.
+`replace_file_text()` writes a temporary file and renames it over the real one. The Presto's flash holds littlefs, whose
+rename replaces the old file in one step, so a power cut during a write leaves the old text or the new, never part of
+either. Before the display starts, `miasma.updater` and `miasma.installer` write to the flash through the helpers here,
+and outside a release only the boot stage does. Under `just run` nothing does: `src/` is mounted at `/remote`, and a
+write there would land in the computer's `src/` folder.
 
 Nothing may write to the flash once `presto.Presto()` has started the display. The display driver runs on the RP2350's
 second core, which has to pause while the flash is written or erased. In firmware v2.0.0 the driver never answers the
 Pico SDK's request to pause, so the write waits for it for ever (pimoroni/presto issue 121, as docs/Storage.md explains).
 On 2026-12-17 the first history save to `/history.json`, 10 minutes after start-up, hung the Presto so hard that Ctrl-C,
-mpremote and a 1200-baud touch could not reach it, and only a power cycle brought it back. `count_boot()` writes before
+mpremote and a 1200-baud touch could not reach it, and only a power cycle brought it back. The boot stage writes before
 `Presto()` and is safe, and so are mpremote's writes, because mpremote resets MicroPython first, which stops the second
 core. `miasma.app.run()` calls `forbid_flash_writes()` before it builds the `Presto`, and from then on the helpers here
 refuse any path that is not on the microSD card, so a mistake raises an error instead of hanging the device. They guard
@@ -34,9 +32,8 @@ from miasma.console import log
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Callable
+    from typing import BinaryIO, Callable
 
-FLASH_ROOT = "/"
 TEMPORARY_SUFFIX = ".new"
 
 SD_MOUNT_POINT = "/sd"
@@ -75,6 +72,12 @@ def sd_card_mounted() -> bool:
     return any(mount_point == SD_MOUNT_POINT for _, mount_point in vfs.mount())
 
 
+def require_flash_writes(path: str) -> None:
+    """Raise FlashWriteForbiddenError if `path` is on the flash and the display may run."""
+    if _flash_writes_forbidden and not on_sd_card(path):
+        raise FlashWriteForbiddenError(f"refusing to write {path} to the flash while the display runs")
+
+
 def on_sd_card(path: str) -> bool:
     """Whether `path` lies on the microSD card: under SD_MOUNT_POINT, while a card is mounted there."""
     return path.startswith(SD_MOUNT_POINT + "/") and sd_card_mounted()
@@ -108,17 +111,6 @@ def mount_sd_card(report: "Callable[[str], object]" = log) -> bool:
     return True
 
 
-def running_from_flash(working_directory: "str | None" = None) -> bool:
-    """Return whether Miasma runs from the Presto's flash, which is when the working directory is FLASH_ROOT.
-
-    `working_directory` defaults to `os.getcwd()`. Under `just run` it is `/remote`, a mount of the computer's `src/`
-    folder, so this returns False there and nothing writes files.
-    """
-    if working_directory is None:
-        working_directory = os.getcwd()
-    return working_directory == FLASH_ROOT
-
-
 def replace_file_text(path: str, text: str) -> None:
     """Put `text` in `path`, creating the file if needed, by writing `path` + TEMPORARY_SUFFIX and renaming it over
     `path`. On littlefs the rename takes one step, so a power cut leaves the old text or the new, never part of either.
@@ -129,8 +121,7 @@ def replace_file_text(path: str, text: str) -> None:
     Raises FlashWriteForbiddenError for a path off the microSD card once `forbid_flash_writes()` has run, and OSError
     if the file system fails.
     """
-    if _flash_writes_forbidden and not on_sd_card(path):
-        raise FlashWriteForbiddenError(f"refusing to write {path} to the flash while the display runs")
+    require_flash_writes(path)
     temporary_path = path + TEMPORARY_SUFFIX
     with open(temporary_path, "w") as temporary_file:
         temporary_file.write(text)
@@ -140,8 +131,7 @@ def replace_file_text(path: str, text: str) -> None:
 def append_file_text(path: str, text: str) -> None:
     """Add `text` to the end of `path`, creating the file if needed. Raises FlashWriteForbiddenError for a path off the
     microSD card once `forbid_flash_writes()` has run, and OSError if the file system fails."""
-    if _flash_writes_forbidden and not on_sd_card(path):
-        raise FlashWriteForbiddenError(f"refusing to write {path} to the flash while the display runs")
+    require_flash_writes(path)
     with open(path, "a") as appended_file:
         appended_file.write(text)
 
@@ -149,12 +139,40 @@ def append_file_text(path: str, text: str) -> None:
 def make_directory(path: str) -> None:
     """Create the folder `path` unless it exists. Raises FlashWriteForbiddenError off the card once flash writes are
     forbidden, and OSError if the file system fails."""
-    if _flash_writes_forbidden and not on_sd_card(path):
-        raise FlashWriteForbiddenError(f"refusing to make {path} on the flash while the display runs")
+    require_flash_writes(path)
     try:
         os.stat(path)
     except OSError:
         os.mkdir(path)
+
+
+def open_for_writing(path: str) -> "BinaryIO":
+    """Open `path` for writing bytes, emptying it if it exists. Raises FlashWriteForbiddenError off the card once flash
+    writes are forbidden, and OSError if the file system fails. Nothing looks at the later writes to the file, so only
+    code that is done with it before the display starts may use this on the flash."""
+    require_flash_writes(path)
+    return open(path, "wb")
+
+
+def rename_path(path: str, new_path: str) -> None:
+    """Rename a file or a folder. Raises FlashWriteForbiddenError off the card once flash writes are forbidden, and
+    OSError if the file system fails."""
+    require_flash_writes(path)
+    require_flash_writes(new_path)
+    os.rename(path, new_path)
+
+
+def remove_file(path: str) -> None:
+    """Delete the file `path`. Raises FlashWriteForbiddenError off the card once flash writes are forbidden, and OSError
+    if it is not there or the file system fails."""
+    require_flash_writes(path)
+    os.remove(path)
+
+
+def remove_directory(path: str) -> None:
+    """Delete the empty folder `path`. Raises as `remove_file()` does."""
+    require_flash_writes(path)
+    os.rmdir(path)
 
 
 def read_saved_text(path: str) -> "str | None":

@@ -1,0 +1,433 @@
+"""Tests for host/release.py. Run on the computer with `just test-host`, never on the Presto.
+
+A release is built from this checkout, as `just release` builds it, and MicroPython's Unix port reads its manifest and
+installs its pack with Miasma's own code. Publishing runs against a web server on this computer, which stands in for
+both the bucket and the address that the Prestos read.
+"""
+
+import gzip
+import hashlib
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from bucket import Bucket
+from fake_web_server import FakeWebServer
+from network_clock import ClockCheckError
+from presto_reports import ReportError
+from release import (
+    FIRMWARE,
+    Release,
+    ReleaseError,
+    ReleaseFile,
+    Updates,
+    build_release,
+    confirmation_from,
+    manifest_body,
+    pack_release,
+    promote,
+    publish,
+    read_signed,
+    sign,
+    stage,
+)
+from test_commit_and_push import ISOLATED_GIT_ENVIRONMENT, git
+from test_presto_reports import ACCEPTED, EXAMPLE_CONFIG, SUBSCRIBED, TOPIC, FakeBroker, telemetry
+
+REPOSITORY = Path(__file__).parent.parent
+SEQUENCE = 1_798_761_600
+BENCH_KEY = "a key that only the tests use, for no Presto at all"
+MOG_KEY = "another key that only the tests use, for no Presto either"
+BROKER_ENVIRONMENT = {
+    "MIASMA_CONFIG_URL": "https://cats.example/config.json",
+    "MIASMA_MQTT_USERNAME": "a user",
+    "MIASMA_MQTT_PASSWORD": "a password",
+}
+
+# Runs on the Unix port, from the repository root: reads a manifest and installs its pack in a directory.
+INSTALL_SCRIPT = """
+import sys
+manifest_path, pack_path, key, directory = sys.argv[1:]
+sys.path[:] = ["tests/fakes", "src"]
+from miasma.installer import install, is_whole
+from miasma.manifest import manifest_steps
+def read(steps):
+    return (yield from steps)
+def finish(steps):
+    while True:
+        try:
+            next(steps)
+        except StopIteration as stop:
+            return stop.value
+manifest = finish(manifest_steps(open(manifest_path, "rb").read(), key))
+for _ in install(open(pack_path, "rb").read(), manifest.pack, directory, manifest.sequence):
+    pass
+print(manifest.sequence, manifest.version, manifest.commit, manifest.firmware, len(manifest.pack.files))
+"""
+
+
+def small_release(sequence: int = SEQUENCE) -> Release:
+    files = [ReleaseFile("LICENSE", b"Do as you like.\n"), ReleaseFile("miasma/app.py", b"print('a cat')\n")]
+    return Release(sequence, "0.2.0", "ebdfd4f", FIRMWARE, files)
+
+
+class BuildRelease(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.release = build_release(REPOSITORY, SEQUENCE)
+        cls.contents = {each.path: each.content for each in cls.release.files}
+
+    def test_it_holds_the_application_its_pictures_its_drivers_and_every_licence(self):
+        for path, source in (
+            ("miasma/app.py", "src/miasma/app.py"),
+            ("images/splash.png", "src/images/splash.png"),
+            ("miasma/data/esphome/LICENSE", "src/miasma/data/esphome/LICENSE"),
+            ("lib/ds3231_gen.py", "stubs/drivers/ds3231_gen.py"),
+            ("lib/micropython_lis3mdl/lis3mdl.py", "stubs/drivers/micropython_lis3mdl/lis3mdl.py"),
+            ("LICENSE", "LICENSE"),
+            ("lib/LICENSE.dfrobot-as3935", "stubs/drivers/LICENSE.dfrobot-as3935"),
+            ("lib/LICENSE.micropython-lib", "stubs/drivers/LICENSE.micropython-lib"),
+            ("lib/LICENSE.micropython-lis3mdl", "stubs/drivers/LICENSE.micropython-lis3mdl"),
+            ("lib/LICENSE.micropython-samples", "stubs/drivers/LICENSE.micropython-samples"),
+        ):
+            with self.subTest(path):
+                self.assertEqual(self.contents[path], (REPOSITORY / source).read_bytes())
+
+    def test_it_holds_no_entry_point_no_boot_stage_and_no_secrets(self):
+        for path in self.contents:
+            with self.subTest(path):
+                self.assertFalse(path.startswith("boot"))
+                self.assertNotEqual(path, "main.py")
+                self.assertNotIn("secrets", path)
+                self.assertNotIn("__pycache__", path)
+
+    def test_its_first_file_says_what_it_is(self):
+        self.assertEqual(self.release.files[0].path, "release.json")
+        fields = json.loads(self.release.files[0].content)
+        self.assertEqual(fields["sequence"], SEQUENCE)
+        self.assertEqual(fields["firmware"], FIRMWARE)
+        self.assertEqual(fields["version"], self.release.version)
+        self.assertRegex(fields["commit"], r"^[0-9a-f]{7,}(-dirty)?$")
+
+    def test_the_presto_can_read_the_manifest_and_install_the_pack(self):
+        pack = pack_release(self.release)
+        with tempfile.TemporaryDirectory() as directory:
+            manifest_path, pack_path = Path(directory, "manifest.json"), Path(directory, "pack.gz")
+            manifest_path.write_bytes(sign(manifest_body(self.release, pack), BENCH_KEY))
+            pack_path.write_bytes(pack)
+            installed = Path(directory, "releases")
+            installed.mkdir()
+            completed = subprocess.run(
+                ["micropython", "-c", INSTALL_SCRIPT, manifest_path, pack_path, BENCH_KEY, installed],
+                cwd=REPOSITORY,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            found = installed / str(SEQUENCE)
+            paths = {
+                path.relative_to(found).as_posix(): path.read_bytes() for path in found.rglob("*") if path.is_file()
+            }
+        self.assertEqual(paths, self.contents)
+        self.assertEqual(
+            completed.stdout.split(),
+            [str(SEQUENCE), self.release.version, self.release.commit, FIRMWARE, str(len(self.contents))],
+        )
+
+
+class Checkout(unittest.TestCase):
+    """A small repository of its own, with files that git tracks, that it does not, and that it ignores."""
+
+    def setUp(self):
+        environment = mock.patch.dict("os.environ", ISOLATED_GIT_ENVIRONMENT)
+        environment.start()
+        self.addCleanup(environment.stop)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repository = Path(temporary.name, "checkout")
+        for path, content in {
+            ".gitignore": "/src/secrets.py\n__pycache__/\n",
+            "LICENSE": "MIT\n",
+            "boot/main.py": "boot()\n",
+            "boot/boot_stage/__init__.py": "",
+            "src/main.py": "start()\n",
+            "src/miasma/__init__.py": 'VERSION = "0.2.0"\n',
+            "src/secrets.example.py": 'WIFI_SSID = ""\n',
+            "stubs/drivers/ds3231_gen.py": "class DS3231: pass\n",
+        }.items():
+            self.write(path, content)
+        git(self.repository.parent, "init", "-q", "checkout")
+        git(self.repository, "add", ".")
+        git(self.repository, "commit", "-q", "-m", "start")
+        self.write("src/secrets.py", "WIFI_PASSWORD = 'hunter2'\n")
+        self.write("src/__pycache__/main.pyc", "")
+        self.server = FakeWebServer()
+        self.addCleanup(self.server.close)
+        # The bucket's address holds its name, and a Presto's does not.
+        self.bucket = Bucket(self.server.url, "miasma", "an ID", "a secret")
+        self.updates = Updates(f"{self.server.url}/miasma", self.bucket, {"bench": BENCH_KEY, "mog": MOG_KEY})
+        self.messages = []
+        self.clock_checks = 0
+
+    def write(self, path: str, content: str):
+        (self.repository / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repository / path).write_text(content)
+
+    def good_clock(self):
+        self.clock_checks += 1
+
+    def published(self, device: str, key: str) -> dict:
+        return read_signed(self.server.files[f"/miasma/{device}/manifest.json"], key)
+
+
+class Publish(Checkout):
+    def publish(self, sequence: int = SEQUENCE, **settings):
+        settings.setdefault("check_clock", self.good_clock)
+        publish(self.repository, self.updates, now=lambda: sequence, report=self.messages.append, **settings)
+
+    def test_the_pack_goes_up_before_the_manifest_that_names_it(self):
+        self.publish()
+        puts = [each.path for each in self.server.requests if each.method == "PUT"]
+        self.assertEqual(puts, [f"/miasma/packs/{SEQUENCE}.gz", "/miasma/bench/manifest.json"])
+        manifest = self.published("bench", BENCH_KEY)
+        pack = self.server.files[f"/miasma/packs/{SEQUENCE}.gz"]
+        self.assertEqual(manifest["packs"][0]["sha256"], hashlib.sha256(pack).hexdigest())
+        self.assertEqual(manifest["packs"][0]["size"], len(pack))
+        self.assertEqual(manifest["packs"][0]["path"], f"packs/{SEQUENCE}.gz")
+        self.assertNotIn(b"hunter2", gzip.decompress(pack))
+        self.assertEqual(self.clock_checks, 1)
+
+    def test_only_the_manifest_must_be_asked_for_afresh(self):
+        self.publish()
+        cache_rules = [each.headers["Cache-Control"] for each in self.server.requests if each.method == "PUT"]
+        self.assertEqual(cache_rules, ["public, max-age=31536000, immutable", "no-cache"])
+
+    def test_uncommitted_changes_stop_it(self):
+        self.write("src/miasma/__init__.py", 'VERSION = "0.3.0"\n')
+        with self.assertRaisesRegex(ReleaseError, r"uncommitted changes.*src/miasma/__init__\.py"):
+            self.publish()
+        self.assertEqual(self.server.requests, [])
+
+    def test_a_bad_clock_stops_it(self):
+        def bad_clock():
+            raise ClockCheckError("an hour ahead")
+
+        with self.assertRaisesRegex(ClockCheckError, "an hour ahead"):
+            self.publish(check_clock=bad_clock)
+        self.assertEqual(self.server.requests, [])
+
+    def test_it_must_be_newer_than_the_release_before_it(self):
+        self.publish()
+        for sequence in (SEQUENCE, SEQUENCE - 1):
+            with self.subTest(sequence), self.assertRaisesRegex(ReleaseError, f"{SEQUENCE} is already published"):
+                self.publish(sequence)
+        self.publish(SEQUENCE + 1)
+        self.assertEqual(self.published("bench", BENCH_KEY)["sequence"], SEQUENCE + 1)
+
+    def test_a_manifest_under_another_key_stops_it(self):
+        self.publish()
+        self.updates.keys["bench"] = MOG_KEY
+        with self.assertRaisesRegex(ReleaseError, "bench/manifest.json.*not signed with the key"):
+            self.publish(SEQUENCE + 1)
+
+    def test_no_presto_hears_of_a_pack_that_it_could_not_fetch(self):
+        self.updates.address = f"{self.server.url}/elsewhere"
+        with self.assertRaisesRegex(ReleaseError, "elsewhere/packs/"):
+            self.publish(wait=lambda seconds: None)
+        self.assertNotIn("/miasma/bench/manifest.json", self.server.files)
+
+    def test_an_address_that_sends_the_prestos_elsewhere_stops_it(self):
+        """Miasma follows no redirect, so a release behind one would reach this computer and no Presto."""
+        pack_path = f"/miasma/packs/{SEQUENCE}.gz"
+        self.updates.address = f"{self.server.url}/moved"
+        self.server.redirects[f"/moved/packs/{SEQUENCE}.gz"] = f"{self.server.url}{pack_path}"
+        with self.assertRaisesRegex(ReleaseError, "HTTP 302"):
+            self.publish()
+        self.assertIn(pack_path, self.server.files)
+        self.assertNotIn("/miasma/bench/manifest.json", self.server.files)
+
+
+class Promote(Checkout):
+    def setUp(self):
+        super().setUp()
+        self.asked_for = []
+        publish(self.repository, self.updates, lambda: SEQUENCE, self.good_clock, self.messages.append)
+
+    def promote(self, **settings):
+        settings.setdefault("wait_for_confirmation", self.asked_for.append)
+        promote(self.updates, report=self.messages.append, **settings)
+
+    def test_mog_gets_the_same_release_under_another_key(self):
+        self.promote()
+        self.assertEqual(self.asked_for, [SEQUENCE])
+        self.assertEqual(self.published("mog", MOG_KEY), self.published("bench", BENCH_KEY))
+
+    def test_a_release_that_nobody_has_confirmed_stays_on_the_bench(self):
+        def nobody(sequence: int):
+            raise ReleaseError("no Presto has reported it")
+
+        with self.assertRaisesRegex(ReleaseError, "no Presto has reported it"):
+            self.promote(wait_for_confirmation=nobody)
+        self.assertNotIn("/miasma/mog/manifest.json", self.server.files)
+
+    def test_a_release_goes_to_mog_once(self):
+        self.promote()
+        with self.assertRaisesRegex(ReleaseError, f"{SEQUENCE} is already published for mog"):
+            self.promote()
+
+    def test_a_damaged_pack_stays_on_the_bench(self):
+        self.server.files[f"/miasma/packs/{SEQUENCE}.gz"] = b"half a pack"
+        with self.assertRaisesRegex(ReleaseError, "is not the pack that the manifest names"):
+            self.promote()
+        self.assertEqual(self.asked_for, [])
+
+    def test_nothing_on_the_bench_is_nothing_to_promote(self):
+        del self.server.files["/miasma/bench/manifest.json"]
+        with self.assertRaisesRegex(ReleaseError, "nothing is published for bench"):
+            self.promote()
+
+
+class ConfirmationFrom(unittest.TestCase):
+    """From the addresses and the login in the environment to a Presto's word, with the sockets replaced."""
+
+    def wait_for(self, messages: "list[bytes]", config: "bytes | None" = None):
+        broker = FakeBroker([ACCEPTED, SUBSCRIBED] if messages else [], messages, hang_up=True)
+        self.addCleanup(broker.close)
+        ca_url = json.loads(EXAMPLE_CONFIG.read_bytes())["mqtt"]["ca"]
+        served = {BROKER_ENVIRONMENT["MIASMA_CONFIG_URL"]: config or EXAMPLE_CONFIG.read_bytes(), ca_url: b"a root"}
+        with (
+            mock.patch("release.fetch_public", served.get),
+            mock.patch("release.connect", return_value=broker.client) as connect,
+        ):
+            try:
+                confirmation_from(BROKER_ENVIRONMENT)(SEQUENCE)
+            finally:
+                self.connections = connect.call_args_list
+        return broker
+
+    def test_a_presto_on_the_config_files_broker_confirms_a_release(self):
+        broker = self.wait_for([telemetry(SEQUENCE, "confirmed")])
+        connect, subscribe = broker.received
+        self.assertIn(b"\x00\x06a user\x00\x0aa password", connect)
+        self.assertIn(TOPIC.encode(), subscribe)
+        broker_settings, ca_pem = self.connections[0].args
+        self.assertEqual((broker_settings.port, ca_pem), (8883, "a root"))
+
+    def test_a_release_on_trial_is_no_confirmation(self):
+        with self.assertRaises(ReportError):
+            self.wait_for([telemetry(SEQUENCE, "trial")])
+
+    def test_a_broker_without_a_login_never_gets_ours(self):
+        config = json.loads(EXAMPLE_CONFIG.read_bytes())
+        config["mqtt"]["auth"]["enabled"] = False
+        with self.assertRaisesRegex(ReportError, "asks for no login"):
+            self.wait_for([], json.dumps(config).encode())
+        self.assertEqual(self.connections, [])
+
+
+class Stage(Checkout):
+    def stage(self, **settings) -> "dict[str, str]":
+        settings.setdefault("check_clock", self.good_clock)
+        with tempfile.TemporaryDirectory() as directory:
+            stage(self.repository, Path(directory), now=lambda: SEQUENCE, report=self.messages.append, **settings)
+            return {
+                path.relative_to(directory).as_posix(): path.read_text()
+                for path in Path(directory).rglob("*")
+                if path.is_file()
+            }
+
+    def secrets(self, text: str) -> Path:
+        path = self.repository / "src/secrets.py"
+        path.write_text(text)
+        return path
+
+    def test_it_lays_out_the_boot_stage_and_the_factory_release(self):
+        found = self.stage()
+        self.assertEqual(
+            sorted(found),
+            [
+                "boot_stage/__init__.py",
+                "factory/LICENSE",
+                "factory/lib/ds3231_gen.py",
+                "factory/miasma/__init__.py",
+                "factory/release.json",
+                "main.py",
+            ],
+        )
+        self.assertEqual(found["main.py"], "boot()\n")
+        self.assertEqual(json.loads(found["factory/release.json"])["sequence"], SEQUENCE)
+        self.assertEqual(self.clock_checks, 1)
+
+    def test_it_takes_work_in_progress_and_says_so(self):
+        self.write("src/miasma/new.py", "pass\n")
+        (self.repository / "LICENSE").unlink()
+        self.write("LICENSE", "MIT, still\n")
+        found = self.stage()
+        self.assertIn("factory/miasma/new.py", found)
+        self.assertEqual(found["factory/LICENSE"], "MIT, still\n")
+        self.assertTrue(json.loads(found["factory/release.json"])["commit"].endswith("-dirty"))
+
+    def test_a_deleted_file_is_left_out(self):
+        (self.repository / "stubs/drivers/ds3231_gen.py").unlink()
+        self.assertNotIn("factory/lib/ds3231_gen.py", self.stage())
+
+    def test_a_secrets_file_by_any_name_stays_out(self):
+        for path in (
+            "src/secrets.mog.py",
+            "src/secrets/__init__.py",
+            "src/Secrets.py",
+            "src/SECRETS/__init__.py",
+            "stubs/drivers/secrets.mpy",
+        ):
+            with self.subTest(path):
+                self.write(path, "WIFI_PASSWORD = 'hunter2'\n")
+                with self.assertRaisesRegex(ReleaseError, path):
+                    self.stage()
+                (self.repository / path).unlink()
+
+    def test_a_bad_clock_stops_it(self):
+        def bad_clock():
+            raise ClockCheckError("an hour ahead")
+
+        with self.assertRaisesRegex(ClockCheckError, "an hour ahead"):
+            self.stage(check_clock=bad_clock)
+
+    def test_it_must_be_newer_than_what_that_presto_is_offered(self):
+        address = f"{self.server.url}/miasma/bench/manifest.json"
+        secrets = self.secrets(f'UPDATE_URL = "{address}"\nUPDATE_KEY = "{BENCH_KEY}"\n')
+        self.stage(secrets=secrets)
+        for published, refused in ((SEQUENCE - 1, False), (SEQUENCE, True), (SEQUENCE + 9, True)):
+            body = manifest_body(small_release(published), b"pack")
+            self.server.files["/miasma/bench/manifest.json"] = sign(body, BENCH_KEY)
+            with self.subTest(published):
+                if refused:
+                    with self.assertRaisesRegex(ReleaseError, f"{published} is already published"):
+                        self.stage(secrets=secrets)
+                else:
+                    self.stage(secrets=secrets)
+
+    def test_a_key_that_does_not_fit_the_address_stops_it_and_stays_unsaid(self):
+        address = f"{self.server.url}/miasma/bench/manifest.json"
+        self.server.files["/miasma/bench/manifest.json"] = sign(manifest_body(small_release(), b"pack"), BENCH_KEY)
+        secrets = self.secrets(f'UPDATE_URL = "{address}"\nUPDATE_KEY = "{MOG_KEY}"\n')
+        with self.assertRaisesRegex(ReleaseError, "not signed with the key") as caught:
+            self.stage(secrets=secrets)
+        self.assertNotIn(MOG_KEY, str(caught.exception))
+
+    def test_an_address_without_a_key_stops_it(self):
+        for text in ('UPDATE_URL = "https://a.example/m"\n', 'UPDATE_KEY = "a key"\nUPDATE_URL = ""\n'):
+            with self.subTest(text), self.assertRaisesRegex(ReleaseError, "one of UPDATE_URL and UPDATE_KEY"):
+                self.stage(secrets=self.secrets(text))
+
+    def test_secrets_without_updates_are_said_to_be_so(self):
+        self.stage(secrets=self.secrets('WIFI_SSID = "a network"\nUPDATE_URL = ""\nUPDATE_KEY = ""\n'))
+        self.assertIn("updates are off", self.messages[-1])
+        self.assertNotIn("a network", "".join(self.messages))
+
+
+if __name__ == "__main__":
+    unittest.main()

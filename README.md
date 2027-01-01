@@ -58,7 +58,7 @@ just run            # run src/main.py on the Presto without writing to its flash
 
 Run `just` with no arguments to list every recipe. The recipes run under bash, so they behave the same from fish, zsh, or bash.
 
-For Wi-Fi and MQTT, copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy.
+For Wi-Fi, MQTT and updates, copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. Each Presto has its own update key, and [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) says how to keep two.
 
 ## Everyday commands
 
@@ -66,11 +66,13 @@ For Wi-Fi and MQTT, copy `src/secrets.example.py` to `src/secrets.py` and fill i
 | ------------------------- | -------------------------------------------------------------------------------------------- | ---------------- |
 | `just check`              | Runs every check. It must pass before each commit.                                           | no               |
 | `just run`                | Runs the code in your editor on the Presto, over USB                                         | no               |
-| `just cycle`              | Backs the Presto up, then deploys `src/` to it and resets it                                 | **yes**          |
+| `just cycle`              | Backs the Presto up, then deploys the boot stage and `src/` to it, and resets it             | **yes**          |
 | `just reset`              | Resets the Presto, which starts Miasma again                                                 | no               |
 | `just logger`             | Copies the serial console to `logs/`, with timestamps, until Ctrl-C                          | no               |
 | `just screenshot`         | Saves a PNG of the display in `screenshots/`, then resets the Presto                         | no               |
 | `just soak`               | Backs up, deploys, clears the boot count, then logs a long unattended soak test              | **yes**          |
+| `just release`            | Publishes an update for the Presto on the bench, which installs it over Wi-Fi                | over the air     |
+| `just promote`            | Offers Mog's Presto the release that the bench one has confirmed                             | over the air     |
 | `just commit "<message>"` | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
 | `just push`               | Pushes the wiki, then the code                                                               | no               |
 
@@ -78,24 +80,26 @@ For Wi-Fi and MQTT, copy `src/secrets.example.py` to `src/secrets.py` and fill i
 
 ## How the code fits together
 
-Everything in `src/` runs on the Presto. `src/main.py` counts the boot, then calls `miasma.app.run()`, which mounts the microSD card, shows the splash screen and the sensor check, and then runs one loop until the power goes off.
+Everything in `boot/` and `src/` runs on the Presto. `boot/` is the boot stage, a small program that no update replaces. It starts a watchdog, counts the boot, and starts one of the releases on the flash. `src/` is what a release holds. `miasma.start` runs the updater first, and then `miasma.app.run()`, which mounts the microSD card, shows the splash screen and the sensor check, and then runs one loop until the power goes off.
 
 That loop is the live readout. It reads each sensor on its own schedule, one short operation at a time. Between reads, the screen handles touches and redraws, and the network takes one small step. Nothing in the loop waits for the network, and nothing writes to the flash.
 
-The `src/miasma/` package falls into six groups:
+The `src/miasma/` package falls into seven groups:
 
 - `bus` and `multiplexer` reach each board through a guard that frees a stuck bus, and `sensors/` wraps each chip in a module of its own.
 - `live_readout` runs the sensor rows, `readout_probes` says what each row reads and how often, and `heap` schedules garbage collection between reads.
 - `conditions` picks which sensor to trust for each quantity, `history` keeps the last hour and day, `monitor` ties them to the clock, and `verdicts` and `twilight` judge the readings.
 - `ui`, `navigation`, and `touch_gestures` handle touches, `pages`, `views`, and `layout` decide what each page shows, and `components`, `theme`, and `draw` draw it in the design system from `frontend/`.
-- `storage`, `console`, `card_log`, `log_tail`, and `restarts` write files and keep the log.
+- `storage`, `console`, `card_log`, and `log_tail` write files and keep the log.
 - `network_service` runs `wifi`, through `wifi_test`, `network_time`, `remote_config`, `trust_bundle`, and `mqtt_link`, each in small steps.
+- `update_check` notices a new release, `updater`, `manifest`, and `installer` put it on the flash before the display starts, and `boot_link` talks to the boot stage.
 
 Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree.
 
 ## Things to remember
 
-- Never write to the flash while the display runs. The display driver then hangs the Presto, and only unplugging its power brings it back. Miasma keeps everything it writes on the microSD card for that reason. [Storage](https://github.com/synmux/miasma/wiki/Storage) has the story.
+- Nothing can repair the boot stage from a distance. Test a change in `boot/` on the second Presto before it goes near Mog's.
+- Never write to the flash while the display runs. The display driver then hangs the Presto. Miasma keeps everything that it writes while it runs on the microSD card for that reason. [Storage](https://github.com/synmux/miasma/wiki/Storage) has the story.
 - Deploy with `just cycle`, which backs the Presto up first. A deploy copies `src/secrets.py` over the Presto's copy, so a placeholder there replaces its Wi-Fi password.
 - The reset button does not free a stuck I2C bus. When every sensor row turns red, keep the log, then unplug the Presto's USB-C power and plug it back in. [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus) explains why.
 - Only one program can hold the serial port. Stop `just logger`, or disconnect MicroPico in Visual Studio Code, before you run a recipe.
@@ -103,14 +107,17 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 - Screenshots stay out of git because the engineering screen's network and Wi-Fi test tabs show the Wi-Fi network's name.
 - Keep the lightning sensor away from electronics. Next to the Presto or a laptop, the AS3935 reports interference and false strikes.
 - Keep the Presto's location out of the repository, which is public.
-- Never run MicroPico's **Initialize MicroPico Project** command here. It overwrites the `.vscode` settings.
+- Never run MicroPico's **Initialize MicroPico Project** command here. It overwrites the `.vscode` settings. Don't use its **Upload Project to Board** either, because that replaces the boot stage.
 - Every verdict number needs a source. [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts) gives them, and the config file can override only the boundaries between levels.
 
 ## Where it stands
 
-The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto. These parts are designed or planned but not built:
+The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto.
 
-- Over-the-air updates. The finished Presto goes to Mog, so a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) has the design, and [`OTA.md`](OTA.md) is the short version, with the reasons. Updates will come from Cloudflare R2, and a second Presto will test each one first.
+Over-the-air updates are built, because the finished Presto goes to Mog and a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) describes them, and lists what has been tested on a Presto and what hasn't. [`OTA.md`](OTA.md) is the short version, with the reasons. Updates will come from Cloudflare R2, and a second Presto tests each one first.
+
+These parts are designed or planned but not built:
+
 - A calibration of the light. The colour temperature works, but nobody has checked it against a lamp of known colour, and the two matrices that Miasma can use disagree by about a fifth. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) explains. syn plans a calibration on the Presto, under "Light curves" in [`_human/TODO.md`](_human/TODO.md).
 - A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
 - Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
@@ -133,7 +140,7 @@ The detail lives in the [wiki](https://github.com/synmux/miasma/wiki), which thi
 | [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts)                             | The five levels, their limits, and their sources                                            |
 | [Storage](https://github.com/synmux/miasma/wiki/Storage)                               | The flash hang, the microSD card, the card log, and the boot count                          |
 | [Network](https://github.com/synmux/miasma/wiki/Network)                               | Wi-Fi, network time, HTTPS, the config file, MQTT, telemetry, and commands                  |
-| [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates)     | The design for updating a Presto that nobody can reach                                      |
+| [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates)     | The boot stage, releases, and how to update a Presto that nobody can reach                  |
 | [Development](https://github.com/synmux/miasma/wiki/Development)                       | Package managers, the device workflow, checks, and editor setup                             |
 | [Project layout](https://github.com/synmux/miasma/wiki/Project-layout)                 | Every folder and module in the repository                                                   |
 | [Troubleshooting](https://github.com/synmux/miasma/wiki/Troubleshooting)               | Symptoms and fixes                                                                          |

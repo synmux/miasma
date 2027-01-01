@@ -1,15 +1,13 @@
-"""Tests for miasma.restarts: the boot count in RESTARTS.txt.
+"""Tests for boot_stage.boot_count: the boot count in RESTARTS.txt.
 
 These tests write real files, in a folder of their own under the system's temporary folder, because the count's
-whole job is to survive on a file system. The helpers that do the writing have their own tests in test_storage.py.
+whole job is to survive on a file system.
 """
 
 import os
 
 from assertions import expect_error
-from scratch_files import empty_scratch_folder, read_text, write_text
-
-from miasma.restarts import (
+from boot_stage.boot_count import (
     RESET_REQUEST,
     RESTARTS_PATH,
     count_boot,
@@ -17,9 +15,9 @@ from miasma.restarts import (
     read_restart_count,
     request_count_reset,
 )
-from miasma.storage import FLASH_ROOT
+from scratch_files import empty_scratch_folder, read_text, write_text
 
-SCRATCH_FOLDER_NAME = "miasma-restarts-test"
+SCRATCH_FOLDER_NAME = "miasma-boot-count-test"
 
 
 def empty_test_folder() -> str:
@@ -28,7 +26,7 @@ def empty_test_folder() -> str:
 
 
 def test_the_count_lives_in_restarts_txt_at_the_flash_root():
-    assert RESTARTS_PATH == FLASH_ROOT + "RESTARTS.txt"
+    assert RESTARTS_PATH == "/RESTARTS.txt"
 
 
 def test_a_missing_file_counts_as_no_restarts():
@@ -74,29 +72,20 @@ def test_a_file_that_holds_no_whole_number_raises_value_error_and_stays_as_it_wa
         assert read_text(path) == bad_text
 
 
-def test_count_boot_counts_and_reports_when_main_runs_from_the_flash_root():
+def test_count_boot_counts_and_reports():
     path = empty_test_folder() + "/RESTARTS.txt"
     reports = []
-    assert count_boot(path, FLASH_ROOT, reports.append) == 1
-    assert count_boot(path, FLASH_ROOT, reports.append) == 2
+    assert count_boot(path, reports.append) == 1
+    assert count_boot(path, reports.append) == 2
     assert read_text(path) == "2\n"
     assert reports == [f"boot 1 counted in {path}", f"boot 2 counted in {path}"]
-
-
-def test_count_boot_writes_nothing_under_just_run_which_runs_from_the_remote_mount():
-    folder = empty_test_folder()
-    path = folder + "/RESTARTS.txt"
-    reports = []
-    assert count_boot(path, "/remote", reports.append) is None
-    assert os.listdir(folder) == []
-    assert reports == [f"boot not counted in {path}, because Miasma runs from /remote, not from flash"]
 
 
 def test_count_boot_reports_a_bad_file_instead_of_raising_and_leaves_it_alone():
     path = empty_test_folder() + "/RESTARTS.txt"
     write_text(path, "banana\n")
     reports = []
-    assert count_boot(path, FLASH_ROOT, reports.append) is None
+    assert count_boot(path, reports.append) is None
     assert read_text(path) == "banana\n"
     assert len(reports) == 1
     assert reports[0].startswith(f"could not count this boot in {path}: ValueError: ")
@@ -105,7 +94,7 @@ def test_count_boot_reports_a_bad_file_instead_of_raising_and_leaves_it_alone():
 def test_count_boot_reports_a_file_system_error_instead_of_raising():
     path = empty_test_folder() + "/no-such-folder/RESTARTS.txt"
     reports = []
-    assert count_boot(path, FLASH_ROOT, reports.append) is None
+    assert count_boot(path, reports.append) is None
     assert len(reports) == 1
     assert reports[0].startswith(f"could not count this boot in {path}: OSError: ")
 
@@ -134,7 +123,7 @@ def test_count_boot_turns_a_reset_request_into_zero_without_counting_this_boot()
     path = folder + "/RESTARTS.txt"
     request_count_reset(path)
     reports = []
-    assert count_boot(path, FLASH_ROOT, reports.append) == 0
+    assert count_boot(path, reports.append) == 0
     assert read_text(path) == "0\n"
     assert os.listdir(folder) == ["RESTARTS.txt"]
     assert reports == [f"boot count in {path} reset to 0, as requested; this boot is not counted"]
@@ -143,20 +132,13 @@ def test_count_boot_turns_a_reset_request_into_zero_without_counting_this_boot()
 def test_the_boot_after_a_reset_counts_one():
     path = empty_test_folder() + "/RESTARTS.txt"
     request_count_reset(path)
-    count_boot(path, FLASH_ROOT, lambda message: None)
-    assert count_boot(path, FLASH_ROOT, lambda message: None) == 1
+    count_boot(path, lambda message: None)
+    assert count_boot(path, lambda message: None) == 1
     assert read_text(path) == "1\n"
 
 
 def test_a_reset_request_surrounded_by_spaces_still_resets():
     path = empty_test_folder() + "/RESTARTS.txt"
     write_text(path, "  reset  ")
-    assert count_boot(path, FLASH_ROOT, lambda message: None) == 0
+    assert count_boot(path, lambda message: None) == 0
     assert read_text(path) == "0\n"
-
-
-def test_count_boot_under_just_run_leaves_a_reset_request_for_the_next_boot_from_flash():
-    path = empty_test_folder() + "/RESTARTS.txt"
-    request_count_reset(path)
-    assert count_boot(path, "/remote", lambda message: None) is None
-    assert read_text(path) == "reset\n"

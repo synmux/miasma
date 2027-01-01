@@ -21,6 +21,7 @@ import time
 from micropython import const
 
 from miasma import VERSION
+from miasma.boot_link import FAILED_ENDS, TRIAL
 from miasma.bus import line_levels_text
 from miasma.console import running_ms
 from miasma.live_readout import FAILED, LIVE
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     from miasma.log_tail import LogTail
     from miasma.monitor import Monitor
     from miasma.network_service import NetworkService
+    from miasma.release_report import ReleaseReport
     from miasma.wifi import WifiLink
     from miasma.wifi_test import WifiTest
 
@@ -81,6 +83,7 @@ class EngineeringSources:
         name_server: "Callable[[], str] | None" = None,
         light_matrix_problems: "list[str] | None" = None,
         wifi_test: "WifiTest | None" = None,
+        release: "ReleaseReport | None" = None,
     ):
         self.readout = readout
         self.network = network
@@ -96,6 +99,7 @@ class EngineeringSources:
         # A line for each matrix file that `miasma.light_matrix` passed over.
         self.light_matrix_problems = light_matrix_problems or []
         self.wifi_test = wifi_test
+        self.release = release
 
 
 def duration_text(duration_ms: int) -> str:
@@ -365,8 +369,37 @@ def mqtt_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
     return lines
 
 
+def release_lines(report: "ReleaseReport") -> "list[Line]":
+    """The release that runs, how far the boot stage trusts it, and what went wrong with it or with updates."""
+    fields = report.fields()
+    if fields is None:
+        return [("release", "none, no boot stage", NORMAL)]
+    standing = fields["standing"]
+    lines: "list[Line]" = [
+        ("release", f"{fields['sequence']}, {standing}", WARN if standing == TRIAL else GOOD),
+        ("last run", fields["last_run"], BAD if fields["last_run"] in FAILED_ENDS else NORMAL),
+    ]
+    if "proved" in fields:
+        lines.append(("proved", ", ".join(fields["proved"]) or "nothing yet", NORMAL))
+    problem = fields["update_problem"]
+    if problem is not None:
+        lines.append(("updates", problem, BAD))
+    elif report.update_check is not None:
+        lines.append(("updates", report.update_check.status_text(), NORMAL))
+    if fields["last_install"] is not None:
+        lines.append(("install", fields["last_install"], NORMAL))
+    if fields["waiting"] is not None:
+        lines.append(("waiting", str(fields["waiting"]), WARN))
+    rejected = fields["rejected"]
+    if rejected is not None:
+        lines.append(("rejected", f"{rejected['sequence']}, {rejected['reason']}", BAD))
+    if fields["last_crash"] is not None:
+        lines.append(("crash", fields["last_crash"], BAD))
+    return lines
+
+
 def system_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
-    """Miasma itself, the sensors and the bus, storage, and the network service's own state."""
+    """Miasma itself, the sensors and the bus, storage, the network service's own state, and the release."""
     lines: "list[Line]" = [("Miasma", "", HEADING), ("version", VERSION, NORMAL)]
     lines.append(("uptime", duration_text(running_ms()), NORMAL))
     if sources.reset_cause is not None:
@@ -418,6 +451,11 @@ def system_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
             lines.append(("faults", str(network.faults), BAD))
         if network.paused:
             lines.append(("state", "resting after a fault", BAD))
+
+    # Last, because its long lines may leave no room on the screen for what follows them.
+    if sources.release is not None:
+        lines.append(("Release", "", HEADING))
+        lines.extend(release_lines(sources.release))
     return lines
 
 

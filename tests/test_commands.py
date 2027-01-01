@@ -2,7 +2,15 @@
 
 from assertions import expect_error
 
-from miasma.commands import CHECK_CONFIG, MAX_COMMAND_BYTES, RESTART, CommandError, CommandHandler, parse_command
+from miasma.commands import (
+    CHECK_CONFIG,
+    CHECK_UPDATE,
+    MAX_COMMAND_BYTES,
+    RESTART,
+    CommandError,
+    CommandHandler,
+    parse_command,
+)
 from miasma.mqtt import InboundMessage
 
 TOPIC = "syn.horse/miasma/in/commands"
@@ -117,22 +125,24 @@ def test_the_handler_counts_what_it_ran_and_what_it_ignored_for_the_engineering_
 def test_the_action_names_are_the_words_in_the_readme():
     assert RESTART == "restart"
     assert CHECK_CONFIG == "check_config"
+    assert CHECK_UPDATE == "check_update"
 
 
-def test_check_config_runs_its_action_and_leaves_restart_alone():
-    restart = Recorder()
-    check_config = Recorder()
-    handler, messages = handler_with({RESTART: restart, CHECK_CONFIG: check_config})
-    handler.handle(message(b'{ "action": "check_config" }'))
-    assert check_config.commands == [{"action": "check_config"}]
-    assert restart.commands == []
-    assert messages == ["commands: check_config"], messages
-    assert handler.last_action == CHECK_CONFIG
+def test_each_check_runs_its_own_action_and_leaves_the_others_alone():
+    for action in (CHECK_CONFIG, CHECK_UPDATE):
+        recorders = {name: Recorder() for name in (RESTART, CHECK_CONFIG, CHECK_UPDATE)}
+        handler, messages = handler_with(recorders)
+        handler.handle(message(b'{ "action": "%s" }' % action.encode()))
+        ran = {name: recorder.commands for name, recorder in recorders.items() if recorder.commands}
+        assert ran == {action: [{"action": action}]}, ran
+        assert messages == [f"commands: {action}"], messages
+        assert handler.last_action == action
 
 
-def test_a_retained_check_config_is_ignored_like_any_other_command():
-    check_config = Recorder()
-    handler, messages = handler_with({CHECK_CONFIG: check_config})
-    handler.handle(message(b'{"action": "check_config"}', retained=True))
-    assert check_config.commands == []
-    assert len(messages) == 1 and "retained" in messages[0], messages
+def test_a_retained_check_is_ignored_like_any_other_command():
+    for action in (CHECK_CONFIG, CHECK_UPDATE):
+        recorder = Recorder()
+        handler, messages = handler_with({action: recorder})
+        handler.handle(message(b'{"action": "%s"}' % action.encode(), retained=True))
+        assert recorder.commands == []
+        assert len(messages) == 1 and "retained" in messages[0], messages

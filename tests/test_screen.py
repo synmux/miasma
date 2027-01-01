@@ -2,6 +2,8 @@
 
 import time
 
+from fake_boot_link import FakeBootLink, while_linked
+
 from miasma.screen import (
     RELEASE_SETTLE_MS,
     TOUCH_POLL_INTERVAL_MS,
@@ -123,3 +125,9 @@ def test_wait_for_touch_release_waits_only_the_settle_time_when_nobody_is_touchi
     presto = FakePresto()
     wait_for_touch_release(presto)
     assert RELEASE_SETTLE_MS <= presto.elapsed_ms() < RELEASE_SETTLE_MS + TOUCH_POLL_INTERVAL_MS
+
+
+def test_the_waits_feed_the_watchdog_for_as_long_as_they_last():
+    while_linked(FakeBootLink(), lambda: wait_for_timeout_or_touch(FakePresto(), 60_000))
+    held_for_a_minute = FakePresto(touched_at_start=True, touch_changes=((60_000, False),))
+    while_linked(FakeBootLink(), lambda: wait_for_touch_release(held_for_a_minute))

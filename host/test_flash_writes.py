@@ -10,7 +10,9 @@ Run on the computer with `just test-host`, never on the Presto.
 """
 
 import ast
+import tempfile
 import unittest
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -24,8 +26,6 @@ DEVICE_CODE_DIRECTORIES = (
 )
 # The firmware's module that mounts a file system in PSRAM, which is not the flash. Miasma never imports it.
 PSRAM_MODULE = PROJECT_DIRECTORY / "stubs" / "frozen" / "psram.py"
-# syn's credentials, which only a checkout that deploys has. Nothing here may read them.
-SECRETS_MODULE = PROJECT_DIRECTORY / "src" / "secrets.py"
 
 # The names in MicroPython's modules that write to a file system, change what is mounted, or reach the flash itself.
 # `rp2.bootsel_button()` and `machine.freq()` write nothing, but they pause the display's core just as a write does.
@@ -55,11 +55,12 @@ def guarded_module(imported_name: str) -> str:
 
 
 def only_reads(call: ast.Call) -> bool:
-    """Whether this is `open()` in a mode that only reads, or `freq()` with no argument, which reads the clock speed.
+    """Whether this is `open()` in a mode that only reads, or `freq()` or `mount()` with no argument, which read the
+    clock speed and the table of mounted file systems.
     An `open()` with no mode reads. One whose mode is not a plain string counts as writing, because nothing here can
     tell."""
     function_name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
-    if function_name == "freq":
+    if function_name in ("freq", "mount"):
         return not call.args and not call.keywords
     if function_name != "open":
         return False
@@ -99,13 +100,19 @@ def guarded_uses(source: str) -> "list[GuardedUse]":
     return sorted(uses)
 
 
-def device_source_paths() -> "list[Path]":
+def secrets_modules(source_directory: Path) -> "set[Path]":
+    """syn's credentials, one file for each Presto, which only a checkout that deploys has. Nothing here may read
+    them."""
+    return set(source_directory.glob("secrets*.py")) - {source_directory / "secrets.example.py"}
+
+
+def device_source_paths(directories: "Iterable[Path]" = DEVICE_CODE_DIRECTORIES) -> "list[Path]":
     """Every Python file that runs on the Presto, except `miasma.storage`, syn's credentials and the PSRAM module."""
     return sorted(
         path
-        for directory in DEVICE_CODE_DIRECTORIES
+        for directory in directories
         for path in directory.rglob("*.py")
-        if path not in (STORAGE_MODULE, SECRETS_MODULE, PSRAM_MODULE)
+        if path not in {STORAGE_MODULE, PSRAM_MODULE, *secrets_modules(directory)}
     )
 
 
@@ -145,6 +152,7 @@ class GuardedUsesTest(unittest.TestCase):
             'open("/log.txt", mode="r")',
             'import os\nos.stat("/log.txt")\nos.listdir("/")',
             "import machine\nmachine.freq()\nmachine.reset()",
+            "import vfs\nvfs.mount()",
             "probe.open(route)",
             "display.remove(tile)",
             "from miasma.storage import replace_file_text",
@@ -159,6 +167,30 @@ class DeviceCodeTest(unittest.TestCase):
         names = {path.relative_to(PROJECT_DIRECTORY).as_posix() for path in device_source_paths()}
         expected = {"src/main.py", "src/miasma/app.py", "stubs/drivers/ds3231_gen.py", "stubs/frozen/presto.py"}
         self.assertLessEqual(expected, names)
+
+    def test_the_check_reads_no_credentials(self):
+        names = {path.name for path in device_source_paths() if path.name.startswith("secrets")}
+        self.assertEqual(names, {"secrets.example.py"})
+        # Most checkouts hold no credentials, so try one that does.
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("main.py", "secrets.py", "secrets.mog.py", "secrets.example.py"):
+                Path(directory, name).write_text("")
+            names = [path.name for path in device_source_paths([Path(directory)])]
+        self.assertEqual(names, ["main.py", "secrets.example.py"])
+
+    def test_the_boot_stage_writes_only_where_it_may(self):
+        """It writes before the display starts, with `files.py`. The one write that can come after is the crash file's,
+        and `_write_crash_file()` asks the mount table for a card first."""
+        boot_stage = PROJECT_DIRECTORY / "boot"
+        found = [
+            (path.relative_to(boot_stage).as_posix(), use.name)
+            for path in sorted(boot_stage.rglob("*.py"))
+            for use in guarded_uses(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(
+            found,
+            [("boot_stage/files.py", "open"), ("boot_stage/files.py", "os.rename"), ("boot_stage/start.py", "open")],
+        )
 
     def test_only_miasma_storage_writes_files_on_the_presto(self):
         found = [

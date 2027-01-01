@@ -40,6 +40,9 @@ NOTICE = (
     TILE_HEIGHT,
 )
 
+# The notice on the page before a restart for an update, on a screen with nothing else, a little above the middle.
+UPDATE_NOTICE = (MARGIN, 140, SCREEN - 2 * MARGIN, 160)
+
 VERDICT_TILE_HEIGHT = const(141)
 # The readings that feed the verdict, in the order of the Verdicts page's tiles, two by two.
 VERDICT_QUANTITIES = ("co2", "particles", "gas", "light")

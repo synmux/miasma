@@ -38,3 +38,8 @@ def elapsed_us_with_sleep_ms_returning_early(action: "Callable[[], object]") -> 
         return time.ticks_diff(time.ticks_us(), 0) - started_us
 
     return with_sleep_ms_returning_early(timed_action)
+
+
+def now_ms() -> int:
+    """The fake clock's time in milliseconds, as a plain number that a test can subtract from another."""
+    return time.ticks_diff(time.ticks_ms(), 0)

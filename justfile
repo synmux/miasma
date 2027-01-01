@@ -9,14 +9,18 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 presto_port := env("PRESTO_PORT", "auto")
 mpremote := "uv run --frozen mpremote connect " + presto_port
 
+# The credentials that `just deploy` copies to the Presto. Each Presto has its own update key, so name the other one's
+# file for it: PRESTO_SECRETS=src/secrets.bench.py just deploy
+presto_secrets := env("PRESTO_SECRETS", "src/secrets.py")
+
 # Pinned sources for the vendored firmware modules. Keep these in step with the Presto firmware;
 # see "Update the firmware" in docs/The-Presto.md.
 presto_ref := "v2.0.0"
 micropython_lib_ref := "ee4bb8ff139e24c42b739935fbd8ec7c4d061e02"
 pimoroni_stubs_ref := "924b6ede397a573a1c4f1c9f82488bc09a6bf0e1"
 
-# Pinned sources for the third-party sensor drivers that `just mip` installs. `just vendor-drivers` copies them into
-# stubs/drivers for the type checker and the logic tests. The lsm6dsox driver comes from micropython_lib_ref, whose
+# Pinned sources for the third-party sensor drivers. `just vendor-drivers` copies them into stubs/drivers, for every
+# release, the type checker and the logic tests. The lsm6dsox driver comes from micropython_lib_ref, whose
 # copy is identical to version 1.1.0 on micropython-lib's master.
 dfrobot_as3935_ref := "1d974051b06a0d3930311fc47a98b1fabfb1f35c"
 micropython_samples_ref := "6c4b362c0c0eb2ab8424dbe63587283154293ad0"
@@ -61,7 +65,7 @@ fix:
     uv run --frozen ruff check --fix
     uv run --frozen ruff format
 
-# Type check src/, tools/ and tests/ against the MicroPython and Presto stubs, and host/ against CPython
+# Type check src/, boot/, tools/ and tests/ against the MicroPython and Presto stubs, and host/ against CPython
 typecheck:
     uv run --frozen basedpyright
     uv run --frozen basedpyright --project host
@@ -76,7 +80,7 @@ compile:
     while IFS= read -r -d '' source_file; do
         uv run --frozen mpy-cross -o "$output_directory/$(basename "$source_file" .py).mpy" "$source_file"
         compiled_count=$((compiled_count + 1))
-    done < <(find src tools tests -name '*.py' -print0)
+    done < <(find src boot tools tests -name '*.py' -print0)
     echo "mpy-cross compiled $compiled_count files"
 
 # Run the logic tests in tests/ on the MicroPython 1.29 Unix port (brew install micropython)
@@ -103,6 +107,17 @@ commit $message $wiki_message="":
 # Push the docs/ wiki's master, then this branch, once the wiki holds the commit that the code records
 push:
     uv run --frozen python host/commit_and_push.py push
+
+# ─── Updates over the air ────────────────────────────────────────────────────
+
+# Both need .env, a copy of .env.example, and 1Password's `op`, which fills in the secrets that it names.
+# Build a release from a clean checkout, upload it, and offer it to the bench Presto
+release: check
+    op run --env-file=.env -- uv run --frozen python host/release.py publish
+
+# Offer Mog's Presto the release on the bench, once a Presto has reported over MQTT that it is confirmed
+promote:
+    op run --env-file=.env -- uv run --frozen python host/release.py promote
 
 # ─── Device ──────────────────────────────────────────────────────────────────
 
@@ -172,26 +187,25 @@ backup:
     rm -rf "${destination}.tar.zst"
     echo "Backed up the Presto to ${destination}.tar.zst.age"
 
+# The stamp on the factory release clears the boot stage's state, so the release that this writes is the one that runs.
 # `just --list` shows the doc attribute below, not this commented-out confirm attribute.
-# [confirm("This writes src/ to the Presto's flash and replaces its main.py. Run `just backup` first. Continue? [y/N]")]
-[doc("Copy src/ onto the Presto's flash and reset it, without asking. Replaces its main.py. Run `just backup` first.")]
+# [confirm("This writes to the Presto's flash and replaces its boot stage. Run `just backup` first. Continue? [y/N]")]
+[doc("Write the boot stage and src/, as the factory release, to the Presto's flash, without asking. Run `just backup` first.")]
 deploy:
     #!/usr/bin/env bash
     set -euo pipefail
-    shopt -s nullglob
-    cd src
-    entries=()
-    for entry in *; do
-        case "$entry" in
-            secrets.example.py | __pycache__) continue ;;
-        esac
-        entries+=("$entry")
-    done
-    # mpremote compares SHA-256 hashes and skips files that are already up to date.
-    {{ mpremote }} fs cp -r "${entries[@]}" :
+    staged="$(mktemp -d)"
+    trap 'rm -rf "$staged"' EXIT
+    uv run --frozen python host/release.py stage "$staged" --secrets "{{ presto_secrets }}"
+    if [ -f "{{ presto_secrets }}" ]; then
+        {{ mpremote }} fs cp "{{ presto_secrets }}" :secrets.py
+    fi
+    # mpremote compares SHA-256 hashes and skips files that are already up to date. It copies in this order, so the
+    # entry point comes last.
+    {{ mpremote }} fs cp -r "$staged/factory" "$staged/boot_stage" "$staged/main.py" :
     {{ mpremote }} reset
 
-# Back up the Presto, then copy src/ onto its flash and reset it
+# Back up the Presto, then deploy to it
 cycle: backup deploy
 
 # Hard-reset the Presto, which runs its boot.py and main.py
@@ -222,7 +236,7 @@ zero-restarts:
     set -uo pipefail
     # Writing the request stops main.py, so reset even when the write failed, then report the first failure.
     request_status=0
-    {{ mpremote }} exec "from miasma.restarts import request_count_reset; request_count_reset()" || request_status=$?
+    {{ mpremote }} exec "from boot_stage.boot_count import request_count_reset; request_count_reset()" || request_status=$?
     reset_status=0
     {{ mpremote }} reset || reset_status=$?
     if [ "$request_status" -ne 0 ]; then
@@ -237,6 +251,7 @@ soak: backup deploy zero-restarts logger
 logger *arguments:
     uv run --frozen python host/serial_logger.py --port "{{ presto_port }}" {{ arguments }}
 
+# Each release carries its own drivers, so a Presto needs nothing from this recipe to run Miasma.
 # Install a micropython-lib or GitHub package into the Presto's /lib (writes to flash)
 mip package:
     {{ mpremote }} mip install {{ package }}

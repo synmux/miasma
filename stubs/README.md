@@ -1,6 +1,6 @@
 # Presto firmware stubs
 
-Type information for the parts of the Presto firmware that the PyPI MicroPython stubs in `../typings` do not cover, and for the third-party drivers that `just mip` installs. basedpyright searches these folders in the order of `extraPaths` in `pyproject.toml`, and the first match wins. The type checker reports nothing inside them.
+Type information for the parts of the Presto firmware that the PyPI MicroPython stubs in `../typings` do not cover, and for the third-party drivers that every release of Miasma carries. basedpyright searches these folders in the order of `extraPaths` in `pyproject.toml`, and the first match wins. The type checker reports nothing inside them.
 
 Never edit these files by hand. The `justfile` recipes below regenerate each folder from pinned sources.
 
@@ -17,7 +17,7 @@ Never edit these files by hand. The `justfile` recipes below regenerate each fol
 
 `frozen/` holds the real Python source of the ten frozen firmware modules that the PyPI stubs lack, namely `ezwifi`, `lsm6ds3`, `presto`, `psram`, `qwstpad`, `touch`, `umqtt.simple`, `urllib.urequest`, `sdcard`, and `datetime`. The firmware's `boot.py` is left out, because importing it reconfigures the C++ allocator.
 
-`drivers/` holds `DFRobot_AS3935_Lib.py`, `ds3231_gen.py`, `lsm6dsox.py`, and the `micropython_lis3mdl` package, as `just mip` installs them on the device. This code also runs, because `../tests/run_tests.py` puts the folder on the Unix port's path, so the logic tests exercise these drivers against the fake bus. Its `LICENSE.*` files are the four upstream licence texts.
+`drivers/` holds `DFRobot_AS3935_Lib.py`, `ds3231_gen.py`, `lsm6dsox.py`, and the `micropython_lis3mdl` package. `host/release.py` puts them and their licences in the `lib/` of every release, so this code runs on the Presto. It also runs on a computer, because `../tests/run_tests.py` puts the folder on the Unix port's path, so the logic tests exercise these drivers against the fake bus. Its `LICENSE.*` files are the four upstream licence texts.
 
 `frozen/` also holds `LICENSE.pimoroni-presto` and `LICENSE.micropython-lib`, the upstream licence texts that the MIT terms require every copy to carry. `just vendor-frozen` fetches them with the modules. pimoroni-pico-stubs has no licence file, only the MIT declaration in its `pyproject.toml`, so `pimoroni/` has no licence text to carry.
 

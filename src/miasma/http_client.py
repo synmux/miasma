@@ -14,6 +14,7 @@ import time
 from micropython import const
 
 from miasma import VERSION
+from miasma.boot_link import feed as feed_watchdog
 from miasma.connection import NetworkError, open_connection, send_all
 from miasma.trust import web_tls_context
 
@@ -36,6 +37,16 @@ BODILESS_STATUSES = (204, 304)
 
 class HttpError(NetworkError):
     """A response that breaks HTTP/1.1, or one too large to keep."""
+
+
+class NotFoundError(HttpError):
+    """A 404: the host answered, and has nothing at that address."""
+
+
+def _refuse_status(method: str, url: str, status: int):
+    """Raise for a `status` other than 200."""
+    if status != 200:
+        raise (NotFoundError if status == 404 else HttpError)(f"{method} {url} answered {status}")
 
 
 class HttpResponse:
@@ -256,10 +267,12 @@ def http_request(
     max_body_bytes: int = MAX_BODY_BYTES,
     addresses: "AddressCache | None" = None,
     connect: "Callable[..., Generator[None, None, ByteConnection]]" = open_connection,
+    timeout_ms: int = RESPONSE_TIMEOUT_MS,
 ) -> "Generator[None, None, HttpResponse]":
     """Send one request and return the response, stepping as `miasma.connection` describes. An https URL connects
-    with `tls_context`, or with `miasma.trust.web_tls_context()` when it is None. Waits up to RESPONSE_TIMEOUT_MS for
-    the response after sending, and always closes the connection. Raises ValueError for a bad URL or a certificate that
+    with `tls_context`, or with `miasma.trust.web_tls_context()` when it is None. Waits up to `timeout_ms` for the whole
+    response after sending, and always closes the connection. While bytes keep arriving it does not yield, so it feeds
+    the watchdog itself. Raises ValueError for a bad URL or a certificate that
     fails verification, and OSError, HttpError included, for a failed connection or response."""
     scheme, host, port, target = parse_url(url)
     context = None
@@ -273,7 +286,7 @@ def http_request(
         while not reader.complete:
             chunk = connection.read_some()
             if chunk is None:
-                if time.ticks_diff(time.ticks_ms(), waiting_since_ms) >= RESPONSE_TIMEOUT_MS:
+                if time.ticks_diff(time.ticks_ms(), waiting_since_ms) >= timeout_ms:
                     raise NetworkError(f"timed out waiting for {host} to answer")
                 yield
                 continue
@@ -281,6 +294,7 @@ def http_request(
                 reader.finish()
                 break
             reader.feed(chunk)
+            feed_watchdog()
         return reader.response()
     finally:
         connection.close()
@@ -294,15 +308,13 @@ def get_if_changed(
 ) -> "Generator[None, None, HttpResponse | None]":
     """GET `url` and return the response, unless `etag` is not None and a HEAD finds the same ETag, when it returns
     None. The config file and the trust bundle both check this way: a HEAD costs a few hundred bytes, and only a new
-    ETag brings the whole file. Raises HttpError, naming the status, for one other than 200, and whatever `request`
-    raises."""
+    ETag brings the whole file. Raises HttpError, naming the status, for one other than 200, NotFoundError if that is a
+    404, and whatever `request` raises."""
     if etag is not None:
         head = yield from request("HEAD", url)
-        if head.status != 200:
-            raise HttpError(f"HEAD {url} answered {head.status}")
+        _refuse_status("HEAD", url, head.status)
         if head.header("etag") == etag:
             return None
     response = yield from request("GET", url, max_body_bytes=max_body_bytes)
-    if response.status != 200:
-        raise HttpError(f"GET {url} answered {response.status}")
+    _refuse_status("GET", url, response.status)
     return response

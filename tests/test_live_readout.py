@@ -9,6 +9,7 @@ import time
 import machine
 from fake_as3935 import FakeAs3935
 from fake_boards import DRIVER_MODULES, SENSOR_NAMES, make_boards, without
+from fake_boot_link import FakeBootLink, while_linked
 from fake_bus_lines import BoardHoldingClock, BoardHoldingData, BoardStuckSending, BusLines
 from fake_ds3231 import FakeDs3231
 from fake_i2c import FakeDevice, FakeI2C
@@ -441,6 +442,19 @@ def test_the_loop_runs_for_the_duration_it_is_given():
     readout.run_for(5_000)
     elapsed_ms = time.ticks_diff(time.ticks_ms(), started_ms)
     assert 5_000 <= elapsed_ms < 5_000 + POLL_INTERVAL_MS, elapsed_ms
+
+
+def test_the_loop_feeds_the_watchdog():
+    readout = ReadoutOnFakeBus(make_boards())
+    while_linked(FakeBootLink(), lambda: readout.run_for(60_000))
+
+
+def test_the_loop_tells_the_boot_stage_that_the_monitor_has_started():
+    """A release on trial could never be confirmed otherwise."""
+    readout = ReadoutOnFakeBus(make_boards())
+    link = FakeBootLink()
+    while_linked(link, lambda: readout.run_for(1_000))
+    assert link.monitor_starts == 1
 
 
 class ScriptedRow(ReadoutRow):

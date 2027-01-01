@@ -1,6 +1,7 @@
 """Tests for miasma.http_client: HTTP/1.1 HEAD and GET requests, stepped, over a plain or TLS connection."""
 
 from assertions import expect_error
+from fake_boot_link import FakeBootLink, while_linked
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer
@@ -12,6 +13,7 @@ from miasma.http_client import (
     MAX_HEADER_BYTES,
     RESPONSE_TIMEOUT_MS,
     HttpError,
+    NotFoundError,
     ResponseReader,
     build_request,
     get_if_changed,
@@ -186,6 +188,33 @@ def test_a_server_that_never_answers_times_out_and_the_connection_is_closed():
     assert connection.closed
 
 
+class SlowConnection(FakeConnection):
+    """A connection whose every read finds more bytes and takes a second, as a large file does on a good link."""
+
+    def read_some(self, size: int = 1024) -> "bytes | None":
+        advance(1_000)
+        return super().read_some(size)
+
+
+def test_a_long_download_feeds_the_watchdog_and_may_take_longer_than_other_requests():
+    body = bytes(40 * 1024)
+
+    def download(**settings):
+        # The pause after the first half comes more than RESPONSE_TIMEOUT_MS after the start, and only a pause can time
+        # out.
+        header = b"HTTP/1.1 200 OK\r\nContent-Length: 40960\r\n\r\n"
+        connection = SlowConnection([header, None, body[: 30 * 1024], None, body[30 * 1024 :], None])
+        url = "https://example.org/pack"
+        steps = http_request("GET", url, connect=FakeConnector(connection), max_body_bytes=65_536, **settings)
+        return run_steps(steps, limit=100)
+
+    link = FakeBootLink()
+    assert while_linked(link, lambda: download(timeout_ms=60_000)).body == body
+    assert link.feed_count >= 40, link.feed_count
+    error = expect_error(NetworkError, download)
+    assert "timed out" in str(error), str(error)
+
+
 def test_an_abandoned_request_closes_its_connection():
     connection = FakeConnection([], closes_after=False)
     steps = http_request("HEAD", "https://syn.horse/miasma/config.json", connect=FakeConnector(connection))
@@ -235,3 +264,4 @@ def test_get_if_changed_raises_http_error_naming_a_status_other_than_200():
         etag = '"one"' if script[0] == "HEAD" else None
         error = expect_error(HttpError, lambda server=server, etag=etag: run_check(server, etag))
         assert str(script[1].status) in str(error), str(error)
+        assert isinstance(error, NotFoundError) == (script[1].status == 404), error

@@ -191,6 +191,15 @@ class CommitTest(Repositories):
         self.assertEqual(self.commit_count(self.checkout), main_commits)
         self.assertEqual(git(self.checkout, "diff", "--cached", "--name-only"), "")
 
+    def test_refuses_another_prestos_secrets_file_but_not_the_template(self):
+        (self.checkout / "src").mkdir()
+        (self.checkout / "src" / "secrets.example.py").write_text("WIFI_PASSWORD = ''\n")
+        self.commit()
+        (self.checkout / "src" / "secrets.bench.py").write_text("WIFI_PASSWORD = 'x'\n")
+
+        with self.assertRaisesRegex(SyncError, "src/secrets.bench.py"):
+            self.commit()
+
     def test_refuses_an_env_file_that_git_does_not_ignore(self):
         (self.checkout / ".env.local").write_text("TOKEN=x\n")
 

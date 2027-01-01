@@ -39,7 +39,7 @@ exclude-newer = "7 days"
 # See "Type checking and editor setup" in docs/Development.md.
 # ###################################################################
 [tool.pyright]
-include = ["src", "tools", "tests"]
+include = ["src", "boot", "tools", "tests"]
 exclude = ["**/__pycache__", ".venv", "typings", "stubs", "backups"]
 # Vendored and generated stubs are third-party code: resolve them, but report nothing in them.
 # host/ runs under CPython, which this configuration cannot describe, because typeshedPath and venv apply to every
@@ -58,7 +58,7 @@ typeshedPath = "typings"
 #   stubs/device   - names-only stubs for every Pimoroni C module, generated from the device
 #   stubs/drivers  - real source of the third-party sensor drivers that `just mip` installs
 # src comes first so the logic tests in tests/ resolve `miasma`, as tests/run_tests.py does on the Unix port.
-extraPaths = ["src", "stubs/frozen", "stubs/pimoroni", "stubs/device", "stubs/drivers"]
+extraPaths = ["src", "boot", "stubs/frozen", "stubs/pimoroni", "stubs/device", "stubs/drivers"]
 
 # Point the checker at an empty environment. Otherwise it asks the host interpreter for its
 # search paths, and CPython-only modules (subprocess, pathlib, ...) and host packages
