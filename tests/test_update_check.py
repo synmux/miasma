@@ -38,8 +38,9 @@ class Presto:
         self.link.update_tries = update_tries
         self.link.proofs = proofs
         self.messages = []
+        self.now_s = NOW_S
         self.server = FakeHttpServer(*answers)
-        self.check = UpdateCheck(self.link, URL, KEY, FIRMWARE, lambda: NOW_S, self.messages.append)  # pyright: ignore[reportArgumentType] - a stand-in for the BootLink
+        self.check = UpdateCheck(self.link, URL, KEY, FIRMWARE, lambda: self.now_s, self.messages.append)  # pyright: ignore[reportArgumentType] - a stand-in for the BootLink
 
     def run_check(self):
         """One check, as the network service runs it."""
@@ -163,6 +164,21 @@ def test_a_manifest_that_no_longer_names_a_newer_release_ends_the_wait():
     presto.check.request_check()
     presto.run_check()
     assert presto.check.restart_wanted() is None
+
+
+def test_a_release_refused_for_its_date_is_taken_once_the_clock_is_right():
+    """A Presto whose clock chip runs days behind sees today's release before it has the network's time. The manifest
+    has not changed by the next check, and the answer has."""
+    presto = Presto(manifest_answer(), manifest_answer())
+    presto.now_s = SEQUENCE - 3 * 86_400
+    presto.run_check()
+    assert presto.said("refused"), presto.messages
+    assert presto.check.refusal and presto.check.restart_wanted() is None
+    presto.now_s = NOW_S
+    advance(CHECK_INTERVAL_MS)
+    presto.run_check()
+    assert not presto.check.refusal
+    assert presto.check.restart_wanted() is not None
 
 
 def test_a_day_without_a_good_check_is_a_reason_to_restart():

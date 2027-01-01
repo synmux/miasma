@@ -111,7 +111,6 @@ class UpdateCheck:
             return
         yield
         manifest = yield from manifest_steps(response.body, self._key)
-        self._etag = response.header("etag")
         self._newest = manifest.sequence
         self.found = None
         self.refusal = ""
@@ -120,7 +119,10 @@ class UpdateCheck:
         except ManifestError as error:
             self.refusal = str(error)
             self.report(f"update: refused: {error}")
+            # Forget the ETag, because the same manifest may pass once the clock is right.
+            self._etag = None
             return
+        self._etag = response.header("etag")
         if self.link.accepts(manifest.sequence):
             self.found = manifest
 
