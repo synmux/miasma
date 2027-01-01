@@ -59,7 +59,7 @@ Last updated: 2027-01-01
 | `tests/one_start.py`                       | Test process (`host/test_fire_drills.py`)                        | One start of a simulated Presto on the Unix port, through the real boot stage and updater        |
 | `host/commit_and_push.py`                  | Host CLI (`just commit`, `just push`)                            | Commits and pushes the wiki, then the main repository                                            |
 | `host/release.py`                          | Host CLI (`just deploy`, `just release`, `just config`)          | Builds, signs and publishes a release                                                            |
-| `host/presto_port.py`                      | Host CLI (`just identify`, and every recipe that calls mpremote) | Finds the Presto that `PRESTO_PORT` means, then runs mpremote on it                              |
+| `host/presto_port.py`                      | Host CLI (`just id`, and every recipe that calls mpremote) | Finds the Presto that `PRESTO_PORT` means, then runs mpremote on it                              |
 | `host/serial_logger.py`                    | Host CLI (`just logger`)                                         | Read-only serial console capture into `logs/`                                                    |
 | `host/screenshot.py`                       | Host CLI (`just screenshot`)                                     | Stops Miasma, reads the framebuffer, writes a PNG                                                |
 | `host/set_clock.py`                        | Host CLI (`just set-clock`)                                      | Sets the DS3231 from the computer's UTC                                                          |
