@@ -3,9 +3,9 @@
 `run_live_readout()` calls `NetworkService.tick()` whenever no sensor row is due, as it calls the screen's idle hook,
 and the heartbeat counts the time under `network`. Each tick polls the Wi-Fi link, which never waits, and then takes
 one step of the network operation in progress, or starts the next one that is due. An operation is a generator, as
-`miasma.connection` describes, so a step lasts as long as the work in it: a few milliseconds to send or read, a name
-lookup of about 100 ms, or one step of a TLS handshake's arithmetic, up to 890 ms on the Presto. syn agreed on
-2026-12-17 that a stall of about 2 s every 10 minutes is acceptable.
+`miasma.connection` describes, so a step lasts as long as the work in it: a few milliseconds to send or read, which
+`miasma.dns` does for a name lookup too, or one step of a TLS handshake's arithmetic, up to about 890 ms on the Presto.
+syn agreed on 2026-12-17 that a stall of about 2 s every 10 minutes is acceptable.
 
 One operation runs at a time. Network time, which `miasma.network_time` describes, comes first whenever it is due,
 because it needs no clock and the rest do: every other operation needs verified HTTPS or TLS, or settings that came

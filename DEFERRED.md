@@ -229,7 +229,6 @@ What the dev Presto's card logs from 2026-12-17 to 2027-01-01 showed, over 14.2 
 - **Code that nothing uses.** These are `light_level()` in `src/miasma/light.py`, which only its tests call, `share_text` on the Light page's view, which nothing sets although `pages.py` would draw it, the `title` of `HistoryView`, which nothing reads, and the gas entry of `TREND_DEAD_BANDS` in `src/miasma/views.py`, because Home has no gas tile.
 - **`just fix` formats syn's notes.** Its `prettier --write .` covers `humans/`, which only syn writes. The notes match prettier's style today, so it changes nothing. A `.prettierignore` that names `humans/` would make sure, if syn wants that.
 - **Comments that have fallen behind the code.** Only text changes, so `just check` is enough. The ones in `src/miasma/` are:
-  - `network_service.py` and `live_readout.py` give a TLS step up to 650 ms. The longest on [HTTPS](https://github.com/synmux/miasma/wiki/Network#https) is 738 ms. `network_service.py` also counts a name lookup as one step of about 100 ms, which `miasma.dns` now spreads over several.
   - `connection.py` says that the network runs in the idle hook. It runs in the background hook.
   - `bus.py` says that a stuck C driver stops Miasma for good. The watchdog resets the Presto within 16 s, except under `just run`.
   - `card_log.py` has a flush that falls due with a save wait for the next tick. It waits until the save's three steps are done.
