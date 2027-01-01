@@ -5,6 +5,14 @@
 
 Note: this file is maintained by **humans only**. AI models should never write to it. They are welcome to read it, if they want an idea of what's coming next.
 
+## Smart Plug
+
+Ordered: Sonoff S60TPG. Verified compat with <https://firmwareliberator.com/devices/sonoff-s60>.
+
+Flash Tasmota (or maybe ESPHome). Control over MQTT with our private broker. Allows us to power cycle the Miasma remotely and completely out of band.
+
+Maybe also add to Home Assistant.
+
 ## Update progress
 
 Maybe bring back the I2C OLED, upstream of the multiplexer, to display update progress, status, and information, as we
