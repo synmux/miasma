@@ -15,7 +15,7 @@ The heading above an item says how it stands. Nobody starts an item that waits f
 - [Accepted limitations](#accepted-limitations)
 - [Dates to remember](#dates-to-remember)
 
-syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. It covers the smart plug, Mog's pressure bands, a display for the progress of an update, automatic gain for the light sensor, a baseline for the gas readings, more things to warn about, and the lightning display. Nothing here repeats it, and it is not an instruction to an agent.
+syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. Read it beside this list, because some of its plans touch the same parts. It is not an instruction to an agent.
 
 ## Before Mog's Presto leaves
 
@@ -42,7 +42,7 @@ Record the results on the wiki, under [Which Presto is which](https://github.com
 
 ### Cut the power during a real install
 
-**Waits for:** somebody at the plug, or the smart plug that syn has ordered, which a script can switch.
+**Waits for:** somebody at the plug, or a smart plug that a script can switch.
 
 Every power cut so far was on the simulated flash of `tests/power_cut_flash.py`. On the second Presto:
 
@@ -117,7 +117,7 @@ These are choices that nobody may make for syn.
 
 ### Verdicts, light and the screens
 
-- **Gas boundaries.** Gas has a level only when the config file gives `verdicts.gas_kohm`, and syn sets those numbers from the logs of their own Presto. `remote/config.example.json` has held example numbers since 2026-12-31, and the sensor's clean-air reading rose from about 50 to 90 kohm in the two weeks before. The live file has no `verdicts` yet, so nobody has seen a gas tile with a level on the glass. Sources: [Gas](https://github.com/synmux/miasma/wiki/Verdicts#gas), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R17.
+- **Gas boundaries.** Gas has a level only when the config file gives `verdicts.gas_kohm`, and syn sets those numbers from the logs of their own Presto. `remote/config.example.json` has held example numbers since 2026-12-31, and the sensor's clean-air reading rose from about 50 to 90 kohm in the two weeks before. On 2027-01-01 the live file gave boundaries for CO2 and PM2.5 only, so nobody has seen a gas tile with a level on the glass. Sources: [Gas](https://github.com/synmux/miasma/wiki/Verdicts#gas), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R17.
 - **Humidity and pressure boundaries.** Both have had a verdict since 2026-12-31, when the config file gives `verdicts.humidity_percent` or `verdicts.pressure_hpa`. syn turned the pressure round the same day, so that high is bad, and the config file's `higher_is_better` can turn any reading but the humidity. The example's pressure boundaries are for sea level, and syn's must allow for the height that Miasma stands at. Nobody has seen the page of six tiles on the glass, or timed how long the Presto takes to draw it. Time a full draw of that page before either key goes into the live file, because it must fit `RUN_BUDGET_MS`. Sources: [Humidity](https://github.com/synmux/miasma/wiki/Verdicts#humidity), [Pressure](https://github.com/synmux/miasma/wiki/Verdicts#pressure), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file).
 - **The Light page's dark limit.** It sits at 35 mW/m², about 5 lux, and Home's verdict uses 70 mW/m², about 10 lux. In ordinary room light the AS7343 saw about 1 lux at its default gain, so the app may need a higher gain or a longer integration time in dim light. Sources: R19, R20.
 - **The Latte theme.** `miasma.theme` defines Latte, but nothing selects it: Auto means Mocha until syn picks the light levels where Auto switches. A Latte splash needs a wordmark source because only the PNG exists. Sources: [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation).
