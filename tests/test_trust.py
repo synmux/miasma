@@ -8,7 +8,13 @@ import hashlib
 
 from assertions import expect_error
 
-from miasma.trust import TRUST_ANCHOR_FINGERPRINTS, WEB_TRUST_ANCHORS_PEM, tls_context, web_tls_context
+from miasma.trust import (
+    TRUST_ANCHOR_FINGERPRINTS,
+    WEB_TRUST_ANCHORS_PEM,
+    built_in_tls_context,
+    tls_context,
+    web_tls_context,
+)
 
 BEGIN_LINE = "-----BEGIN CERTIFICATE-----"
 END_LINE = "-----END CERTIFICATE-----"
@@ -51,8 +57,9 @@ def test_the_web_trust_anchors_parse_into_a_context():
     assert context is not None
 
 
-def test_the_web_context_is_built_once_and_kept():
+def test_both_contexts_are_built_once_and_kept():
     assert web_tls_context() is web_tls_context()
+    assert built_in_tls_context() is built_in_tls_context()
 
 
 def test_certificates_that_do_not_parse_raise():

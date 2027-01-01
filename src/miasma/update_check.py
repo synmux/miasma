@@ -21,6 +21,9 @@ reasons:
 A good check is one of the proofs that a release on trial owes. It means that the host answered and the signature was
 right. A manifest that this Presto refuses for its firmware or its date still counts, because no restart mends that.
 
+A check trusts the built-in roots alone, as the updater has to. Otherwise a host that only the trust bundle vouches for
+would pass every check here, and the Presto would restart for a release that the updater can never fetch.
+
 docs/Over-the-air-updates.md describes the design.
 """
 
@@ -32,6 +35,7 @@ from miasma.boot_link import ALL_PROOFS, PLAIN, PROOF_CHECKS, PROOF_INSTALLS, TR
 from miasma.console import log, running_ms
 from miasma.http_client import NotFoundError, get_if_changed, http_request
 from miasma.manifest import MAX_MANIFEST_BYTES, Manifest, ManifestError, manifest_steps
+from miasma.trust import built_in_tls_context
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -102,8 +106,12 @@ class UpdateCheck:
     ) -> "Generator[None, None, None]":
         """Fetch the manifest if it changed, and see what it names. Raises ManifestError, a ValueError, for one that is
         not signed with the key or makes no sense, and whatever `get_if_changed()` raises."""
+
+        def built_in_request(method: str, url: str, **settings):
+            return request(method, url, tls_context=built_in_tls_context(), **settings)
+
         try:
-            response = yield from get_if_changed(self.manifest_url, self._etag, MAX_MANIFEST_BYTES, request)
+            response = yield from get_if_changed(self.manifest_url, self._etag, MAX_MANIFEST_BYTES, built_in_request)
         except NotFoundError:
             self._network_worked_ms = running_ms()
             raise

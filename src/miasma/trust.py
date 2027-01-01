@@ -354,6 +354,7 @@ MrY=
 -----END CERTIFICATE-----
 """
 
+_built_in_context = None
 _web_context = None
 
 
@@ -367,13 +368,17 @@ def tls_context(certificates_pem: "str | bytes") -> "SSLContext":
     return context
 
 
+def built_in_tls_context() -> "SSLContext":
+    """The context that trusts WEB_TRUST_ANCHORS_PEM and nothing else, built on the first call and kept."""
+    global _built_in_context
+    if _built_in_context is None:
+        _built_in_context = tls_context(WEB_TRUST_ANCHORS_PEM)
+    return _built_in_context
+
+
 def web_tls_context() -> "SSLContext":
-    """The context for HTTPS to the web: the one that `use_web_context()` gave, or else one built from
-    WEB_TRUST_ANCHORS_PEM on the first call and kept."""
-    global _web_context
-    if _web_context is None:
-        _web_context = tls_context(WEB_TRUST_ANCHORS_PEM)
-    return _web_context
+    """The context for HTTPS to the web: the one that `use_web_context()` gave, or else `built_in_tls_context()`."""
+    return built_in_tls_context() if _web_context is None else _web_context
 
 
 def use_web_context(context: "SSLContext"):

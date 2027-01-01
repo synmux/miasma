@@ -7,6 +7,7 @@ from sample_release import FIRMWARE, KEY, SEQUENCE, manifest_fields, signed
 
 from miasma.boot_link import PLAIN, PROOF_CHECKS, PROOF_INSTALLS, PROOF_RAN, UPDATE
 from miasma.connection import NetworkError, run_steps
+from miasma.trust import built_in_tls_context, use_web_context, web_tls_context
 from miasma.update_check import (
     CHECK_INTERVAL_MS,
     INSTALL_WAITS_MS,
@@ -179,6 +180,30 @@ def test_a_release_refused_for_its_date_is_taken_once_the_clock_is_right():
     presto.run_check()
     assert not presto.check.refusal
     assert presto.check.restart_wanted() is not None
+
+
+def test_a_check_trusts_only_what_the_updater_will():
+    """The updater runs before the trust bundle is there. A check that needed a root from the bundle would find a
+    release, and restart for it again and again, without the updater ever reaching the host."""
+    contexts = []
+    bundle_context = object()
+
+    def request(method, url, tls_context=None, **settings):
+        contexts.append(tls_context)
+        return (yield from presto.server(method, url, **settings))
+
+    presto = Presto(manifest_answer(), same_answer())
+    built_in = built_in_tls_context()
+    context_before = web_tls_context()
+    use_web_context(bundle_context)  # pyright: ignore[reportArgumentType] - only its identity matters
+    try:
+        for _ in range(2):
+            run_steps(presto.check.check_steps(request), limit=50)
+        assert web_tls_context() is bundle_context
+    finally:
+        use_web_context(context_before)
+    assert len(contexts) == 2
+    assert all(context is built_in for context in contexts), contexts
 
 
 def test_a_day_without_a_good_check_is_a_reason_to_restart():
