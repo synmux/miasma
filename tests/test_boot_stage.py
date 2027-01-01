@@ -258,6 +258,47 @@ def test_three_hangs_on_trial_send_the_presto_back_to_the_confirmed_release():
     assert presto.links[-1].last_end == "hung"
 
 
+def test_a_reset_while_the_state_is_saved_never_counts_one_crash_twice():
+    """A crash counted twice could reject a good release for ever. One that goes missing only costs it time."""
+    presto = presto_on_trial()
+    presto.start(crashes)
+    real_replace = boot_start.replace_file_text
+
+    def saved_just_before_a_reset(path: str, text: str):
+        real_replace(path, text)
+        boot_start.machine.reset()
+
+    boot_start.replace_file_text = saved_just_before_a_reset
+    try:
+        assert presto.start(crashes) == "reset"
+    finally:
+        boot_start.replace_file_text = real_replace
+    press_reset_button()
+    presto.standing()
+    trial = json.loads(read_text(presto.root + "state.json"))["trial"]
+    assert trial["crashes"] == 1, trial
+
+
+def test_ctrl_c_before_the_release_starts_leaves_the_last_runs_end_to_be_counted():
+    """After a hang, the note of the run that hung is still there until the next release has one."""
+    presto = presto_on_trial()
+    presto.start(hangs)
+    real_choose = boot_start._choose
+
+    def interrupted_choice(root, last_end):
+        raise KeyboardInterrupt
+
+    boot_start._choose = interrupted_choice
+    try:
+        assert presto.start(crashes) == "interrupted"
+    finally:
+        boot_start._choose = real_choose
+    reset_by_watchdog()
+    presto.standing()
+    assert presto.links[-1].last_end == "hung"
+    assert json.loads(read_text(presto.root + "state.json"))["trial"]["crashes"] == 1
+
+
 def test_a_press_of_the_reset_button_is_no_hang():
     presto = presto_on_trial()
     for _ in range(5):
@@ -330,6 +371,24 @@ def test_a_trial_that_has_run_for_a_day_unproven_restarts_by_itself_and_is_set_a
     assert presto.links[-1].rejected is None
 
 
+def test_a_runs_last_minute_counts_too():
+    """The note goes out once a minute while the run lasts, and the last one brings the rest."""
+    presto = presto_on_trial()
+
+    def crashes_late(link):
+        runs_for(link, 110)
+        raise ValueError("no such cat")
+
+    def restarts_late(link):
+        runs_for(link, 110)
+        link.restart()
+
+    presto.start(crashes_late)
+    presto.start(restarts_late)
+    presto.standing()
+    assert json.loads(read_text(presto.root + "state.json"))["trial"]["seconds"] == 220
+
+
 def test_the_day_on_trial_adds_up_over_several_runs():
     presto = presto_on_trial()
 
@@ -356,6 +415,18 @@ def test_a_trial_that_has_proved_everything_runs_on_past_the_day():
         link.restart()
 
     assert presto.start(proves_and_runs_on) == "reset"
+    assert presto.standing() == (FIRST, CONFIRMED)
+
+
+def test_a_proof_that_this_boot_stage_does_not_know_stands_in_nobodys_way():
+    """A later release may bring more proofs than these, and the boot stage that left with the Presto never changes."""
+    presto = presto_on_trial()
+
+    def proves_more(link):
+        link.prove(8)
+        proves_itself(link)
+
+    assert presto.start(proves_more) == "reset"
     assert presto.standing() == (FIRST, CONFIRMED)
 
 

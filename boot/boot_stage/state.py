@@ -164,7 +164,8 @@ class BootState:
     def _take_in_trial_run(self, trial: "dict[str, int]", end: RunEnd) -> None:
         trial["proofs"] |= end.proofs
         trial["seconds"] += end.seconds
-        if trial["proofs"] == ALL_PROOFS:
+        # Later releases may bring proofs that this boot stage has no name for.
+        if trial["proofs"] & ALL_PROOFS == ALL_PROOFS:
             self.previous = self.confirmed
             self.confirmed = trial["sequence"]
             self.crashes = 0

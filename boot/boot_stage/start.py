@@ -128,11 +128,11 @@ class BootLink:
         self._fed_at_ms = now_ms
         if self._milliseconds < NOTE_INTERVAL_MS:
             return
-        self._seconds += self._milliseconds // 1000
-        self._milliseconds %= 1000
-        if self._monitor_from_ms is not None and self._run_ms() - self._monitor_from_ms >= STEADY_RUN_S * 1000:
+        run_ms = self._run_ms()
+        if self._monitor_from_ms is not None and run_ms - self._monitor_from_ms >= STEADY_RUN_S * 1000:
             self.proofs |= PROOF_RAN
-        if self.standing == TRIAL and self._seconds >= self._seconds_left and self.proofs != ALL_PROOFS:
+        proven = self.proofs & ALL_PROOFS == ALL_PROOFS
+        if self.standing == TRIAL and run_ms >= self._seconds_left * 1000 and not proven:
             print(f"boot: release {self.sequence} has not proved itself within its time on trial")
             self.restart()
         self.note(RUNNING)
@@ -163,7 +163,10 @@ class BootLink:
         machine.reset()
 
     def note(self, kind: str, reason: int = PLAIN, argument: int = 0) -> None:
-        """Write the note that the next start reads. For the boot stage's own use."""
+        """Write the note that the next start reads, with the whole seconds that the run has lasted. For the boot
+        stage's own use."""
+        self._seconds += self._milliseconds // 1000
+        self._milliseconds %= 1000
         write_note(kind, self._chosen, self._seconds, self.proofs, reason, argument)
 
 
@@ -180,19 +183,18 @@ def _factory_sequence(root: str) -> int:
         return 0
 
 
-def _save(path: str, text: str, saved_text: "str | None") -> None:
-    """Save the state if it changed. A flash that takes no writes must not stop the release."""
-    if text == saved_text:
-        return
+def _save(path: str, text: str) -> None:
+    """Save the state. A flash that takes no writes must not stop the release, and nor may anything else."""
     try:
         replace_file_text(path, text)
-    except OSError as error:
+    except Exception as error:  # noqa: BLE001 - see the docstring
         print(f"boot: could not save {path}: {type(error).__name__}: {error}")
 
 
-def _choose(root: str, last_end: RunEnd) -> "tuple[BootState, tuple[int, str]]":
-    """Return the state, brought up to date and saved, and the release to start. Any fault here leads to the factory
-    release, because a boot stage that stops leaves nothing to recover with."""
+def _choose(root: str, last_end: RunEnd) -> "tuple[BootState, tuple[int, str], str | None]":
+    """Return the state, brought up to date, the release to start, and the text of the state file to save, or None if
+    it has not changed. Any fault here leads to the factory release, because a boot stage that stops leaves nothing to
+    recover with. It leaves the file alone then."""
     factory = _factory_sequence(root)
 
     def installed(sequence: int) -> bool:
@@ -207,12 +209,12 @@ def _choose(root: str, last_end: RunEnd) -> "tuple[BootState, tuple[int, str]]":
         state = BootState.load(saved_text, factory, print)
         state.take_in(last_end, installed)
         chosen = state.choose(installed)
-        _save(root + "state.json", state.to_text(), saved_text)
-        return state, chosen
+        text = state.to_text()
+        return state, chosen, None if text == saved_text else text
     except Exception as error:  # noqa: BLE001 - see the docstring
         print("boot: starting the factory release, because choosing one failed:")
         sys.print_exception(error)
-        return BootState(factory), (0, FACTORY)
+        return BootState(factory), (0, FACTORY), None
 
 
 def _write_crash_file(text: str) -> None:
@@ -238,14 +240,28 @@ def launch(link: BootLink) -> None:
     start(link)
 
 
-def _run(root: str, launch: "Callable[[BootLink], object]") -> None:
-    watchdog = machine.WDT(timeout=WATCHDOG_TIMEOUT_MS)
+def _prepare(root: str, watchdog: machine.WDT) -> "tuple[BootLink, str | None]":
+    """Return the link of the release to start, and the text of the state file to save, if it has changed."""
     boot_count = count_boot(root + "RESTARTS.txt")
     last_end = last_run_end()
-    state, chosen = _choose(root, last_end)
-    link = BootLink(root, state, chosen, last_end, boot_count, watchdog)
-    print(f"boot: starting release {link.sequence} ({link.standing}); the last run: {link.last_end}")
+    state, chosen, text_to_save = _choose(root, last_end)
+    return BootLink(root, state, chosen, last_end, boot_count, watchdog), text_to_save
+
+
+def _run(
+    root: str,
+    link: BootLink,
+    text_to_save: "str | None",
+    watchdog: machine.WDT,
+    launch: "Callable[[BootLink], object]",
+) -> None:
+    # The note of this run takes the place of the last one's before the state is saved. A reset between the two then
+    # loses how the last run ended, which costs a release some time at worst. The other way round it would count one
+    # crash twice, and could reject a good release for ever.
     link.note(RUNNING)
+    if text_to_save is not None:
+        _save(root + "state.json", text_to_save)
+    print(f"boot: starting release {link.sequence} ({link.standing}); the last run: {link.last_end}")
     watchdog.feed()
     failure: "BaseException | None" = None
     try:
@@ -273,13 +289,17 @@ def _run(root: str, launch: "Callable[[BootLink], object]") -> None:
 def boot(root: str = "/", launch: "Callable[[BootLink], object]" = launch) -> None:
     """Start the Presto. boot/main.py calls this, and it never returns. Ctrl-C raises KeyboardInterrupt, with the
     watchdog stopped."""
+    link = None
     try:
-        _run(root, launch)
+        watchdog = machine.WDT(timeout=WATCHDOG_TIMEOUT_MS)
+        link, text_to_save = _prepare(root, watchdog)
+        _run(root, link, text_to_save, watchdog, launch)
     except KeyboardInterrupt:
         # A second Ctrl-C must not end this half-way, with the watchdog still running.
         micropython.kbd_intr(-1)
         machine.mem32[_WATCHDOG_CTRL_CLEAR] = _WATCHDOG_ENABLE
-        note = read_note()
+        # Before the release has a note of its own, the note is still the last run's, and the next start needs it as it is.
+        note = None if link is None else read_note()
         if note is not None and note[0] == RUNNING:
             write_note(INTERRUPTED, *note[1:])
         micropython.kbd_intr(3)
