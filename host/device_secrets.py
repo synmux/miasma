@@ -12,8 +12,8 @@ without running it, and no message says what one holds.
 """
 
 import ast
+import re
 import sys
-import urllib.parse
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -33,17 +33,36 @@ class SecretsError(Exception):
 
 def read_settings(secrets: Path) -> "dict[str, str]":
     """Return every one of the SETTINGS in a secrets file, as the Presto would find them. Raises SecretsError for a file
-    that is no Python, or that gives any of them no text."""
+    that can't be read, that is no Python, that gives any of them no text, or that changes one in a way that only running
+    it could tell."""
     try:
-        statements = ast.parse(secrets.read_text(encoding="utf-8")).body
+        module = ast.parse(secrets.read_text(encoding="utf-8"))
     except SyntaxError as error:
         raise SecretsError(f"{secrets.name} is no Python: line {error.lineno}") from None
+    except UnicodeDecodeError:
+        # Python's own message quotes a byte of the file.
+        raise SecretsError(f"{secrets.name} is not UTF-8 text") from None
+    except OSError as error:
+        raise SecretsError(f"{secrets.name}: {error.strerror}") from None
     values = {}
-    for statement in statements:
+    plain = set()
+    for statement in module.body:
         if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Constant):
             for target in statement.targets:
                 if isinstance(target, ast.Name) and target.id in SETTINGS:
                     values[target.id] = statement.value.value
+                    plain.add(target)
+    for node in ast.walk(module):
+        if (
+            isinstance(node, ast.Name)
+            and node.id in SETTINGS
+            and not isinstance(node.ctx, ast.Load)
+            and node not in plain
+        ):
+            raise SecretsError(
+                f"{secrets.name}, line {node.lineno}: only the Presto would know what this makes of {node.id}. Write it "
+                f'as {node.id} = "..." on a line of its own'
+            )
     missing = [setting for setting in SETTINGS if not isinstance(values.get(setting), str) or not values[setting]]
     if missing:
         raise SecretsError(f"{secrets.name} has no {', '.join(missing)}")
@@ -77,9 +96,9 @@ def secrets_file_for(identifier: str, repository: Path = REPOSITORY) -> Path:
     if not secrets.is_file():
         raise SecretsError(f"Presto {identifier} is {name}, and there is no {path}. Copy {SECRETS_TEMPLATE} to it")
     # Each Presto has a folder in the bucket under its name, with its manifest and its config file.
-    address = urllib.parse.urlsplit(read_settings(secrets)["UPDATE_URL"])
+    # `miasma.credentials` takes an address only when it starts with https:// in small letters.
     ending = f"/{name}/manifest.json"
-    if address.scheme != "https" or not address.path.endswith(ending):
+    if not re.fullmatch(rf"https://[^/?#\s]+(/[^?#\s]+)?{re.escape(ending)}", read_settings(secrets)["UPDATE_URL"]):
         raise SecretsError(
             f"Presto {identifier} is {name}, so in {path}: UPDATE_URL must be an https address that ends in {ending}"
         )
