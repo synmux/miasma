@@ -94,7 +94,7 @@ The `src/miasma/` package falls into seven groups:
 - `ui`, `navigation`, and `touch_gestures` handle touches, `pages`, `views`, and `layout` decide what each page shows, and `components`, `theme`, and `draw` draw it in the design system from `frontend/`.
 - `storage`, `sd_card`, `card_keeper`, `console`, `card_log`, and `log_tail` write files, look after the microSD card, and keep the log.
 - `network_service` runs `wifi` (through `wifi_test`), `network_time`, `remote_config`, `update_check`, `trust_bundle`, and `mqtt_link`, each in small steps, and `device_identity` says which Presto the messages come from.
-- `update_check` notices a new release, `updater`, `manifest`, and `installer` put it on the flash before the display starts, and `boot_link` talks to the boot stage.
+- `update_check` notices a new release, `updater`, `manifest`, and `installer` put it on the flash before the display starts, `boot_link` talks to the boot stage, and `before_restart` saves the log before a restart or after a crash.
 
 Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree, and [`ATLAS.md`](ATLAS.md) says which file to open for a given task.
 

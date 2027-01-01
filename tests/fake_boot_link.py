@@ -22,7 +22,7 @@ class FakeBootLink:
         root: str = "/",
     ):
         switch_on()
-        self.interface = 1
+        self.interface = 2
         self.sequence = sequence
         self.standing = standing
         self.releases_directory = root + "releases"
@@ -32,6 +32,7 @@ class FakeBootLink:
         self.last_reason = last_reason
         self.last_argument = last_argument
         self.proofs = 0
+        self.out_of_time = False
         self.update_tries = 0
         self.keep: "tuple[int, ...]" = (sequence,)
         self.waiting = waiting
@@ -48,7 +49,8 @@ class FakeBootLink:
 
     def feed(self) -> None:
         self.feed_count += 1
-        self.watchdog.feed()
+        if not self.out_of_time:
+            self.watchdog.feed()
 
     def monitor_started(self) -> None:
         self.monitor_starts += 1

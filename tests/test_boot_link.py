@@ -48,6 +48,37 @@ def test_without_a_boot_stage_feeding_does_nothing_and_a_restart_resets_the_chip
     assert outcome(boot_link.restart) == "reset"
 
 
+def test_a_release_runs_out_of_time_only_when_the_boot_stage_says_so():
+    link = FakeBootLink(standing="trial")
+    assert not boot_link.out_of_time()
+    assert not while_linked(link, boot_link.out_of_time)
+    link.out_of_time = True
+    assert while_linked(link, boot_link.out_of_time)
+
+
+def test_a_boot_stage_from_before_the_name_existed_never_says_so():
+    """INTERFACE 1 restarted by itself. A release on it must not fail for want of the name."""
+    link = FakeBootLink(standing="trial")
+    link.interface = 1
+    del link.out_of_time
+    assert not while_linked(link, boot_link.out_of_time)
+
+
+def test_nothing_feeds_the_boot_stage_once_the_release_has_crashed():
+    """A feed counts as the monitor's running, so one after a crash could bring the proof of ten minutes."""
+    link = FakeBootLink(standing="trial")
+
+    def crash():
+        boot_link.feed()
+        boot_link.stop_feeding()
+        boot_link.feed()
+
+    while_linked(link, crash)
+    assert link.feed_count == 1
+    while_linked(link, boot_link.feed)
+    assert link.feed_count == 2
+
+
 def test_with_a_boot_stage_both_go_through_it():
     link = FakeBootLink()
 
