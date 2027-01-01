@@ -101,9 +101,8 @@ def guarded_uses(source: str) -> "list[GuardedUse]":
 
 
 def secrets_modules(source_directory: Path) -> "set[Path]":
-    """syn's credentials, one file for each Presto, which only a checkout that deploys has. Nothing here may read
-    them."""
-    return set(source_directory.glob("secrets*.py")) - {source_directory / "secrets.example.py"}
+    """syn's credentials, if any are in `source_directory`, where they used to be. Nothing here may read them."""
+    return set(source_directory.glob("secrets*.py"))
 
 
 def device_source_paths(directories: "Iterable[Path]" = DEVICE_CODE_DIRECTORIES) -> "list[Path]":
@@ -169,14 +168,12 @@ class DeviceCodeTest(unittest.TestCase):
         self.assertLessEqual(expected, names)
 
     def test_the_check_reads_no_credentials(self):
-        names = {path.name for path in device_source_paths() if path.name.startswith("secrets")}
-        self.assertEqual(names, {"secrets.example.py"})
-        # Most checkouts hold no credentials, so try one that does.
+        # They belong in secrets/, which nothing here looks at. Try a folder with some that were left in src/.
         with tempfile.TemporaryDirectory() as directory:
-            for name in ("main.py", "secrets.py", "secrets.mog.py", "secrets.example.py"):
+            for name in ("main.py", "secrets.py", "secrets.mog.py"):
                 Path(directory, name).write_text("")
             names = [path.name for path in device_source_paths([Path(directory)])]
-        self.assertEqual(names, ["main.py", "secrets.example.py"])
+        self.assertEqual(names, ["main.py"])
 
     def test_the_boot_stage_writes_only_where_it_may(self):
         """It writes before the display starts, with `files.py`. The one write that can come after is the crash file's,

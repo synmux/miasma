@@ -9,8 +9,8 @@ wiki's branch.
 `just commit <message> [wiki message]` runs commit_all(). It stages every change in each repository that has one, as
 .gitignore allows, and commits the wiki first, with the wiki message or else the same message. When the main repository
 holds a change beyond the pointer, it runs `just check` before it commits anything, so a failed check leaves both
-repositories as they were. It refuses a path that must never be committed, such as src/secrets.py, even when .gitignore
-would let it through.
+repositories as they were. It refuses a path that must never be committed, such as secrets/secrets.bench.py, even when
+.gitignore would let it through.
 
 `just push` runs push_all(). It checks that the wiki commit that the main repository records is on the wiki's master,
 pushes master to the wiki's remote, checks that the remote now holds that commit, and only then pushes the main
@@ -28,6 +28,8 @@ WIKI_DIRECTORY = "docs"
 WIKI_BRANCH = "master"
 REMOTE = "origin"
 GATE_COMMAND = ("just", "check")
+# The one file in secrets/ that git tracks. It holds no values.
+SECRETS_TEMPLATE = "secrets/secrets.devicename.example.py"
 
 
 class SyncError(Exception):
@@ -80,8 +82,10 @@ def forbidden_reason(path: str) -> "str | None":
     """Why `path` must never be committed, or None when it may be."""
     parts = PurePosixPath(path).parts
     name = parts[-1] if parts else ""
-    # src/secrets.py, and any other Presto's beside it, such as src/secrets.bench.py.
-    if parts[:1] == ("src",) and name.startswith("secrets") and name != "secrets.example.py":
+    # Each Presto's own file, such as secrets/secrets.bench.py, and whatever an editor leaves beside it. They used to be
+    # in src/, so one that turns up there again is refused too.
+    in_secrets = parts[:1] == ("secrets",) and path != SECRETS_TEMPLATE
+    if in_secrets or (parts[:1] == ("src",) and name.startswith("secrets")):
         return "it holds a Presto's credentials"
     if parts[:1] == ("backups",) and not name.endswith(".tar.zst.age"):
         return "only encrypted backups, *.tar.zst.age, may be committed"
