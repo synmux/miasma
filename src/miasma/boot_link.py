@@ -22,7 +22,8 @@ PLAIN = const(0)
 UPDATE = const(1)  # To install an update before the display starts.
 TRY_RELEASE = const(2)  # To start the release that has just been installed, on trial.
 
-# What a release on trial proves, as bits. The boot stage times PROOF_RAN, ten minutes' running, by itself.
+# What a release on trial proves, as bits. The boot stage times PROOF_RAN, ten minutes of the monitor, by itself, from
+# `monitor_started()` on.
 PROOF_INSTALLS = const(1)
 PROOF_RAN = const(2)
 PROOF_CHECKS = const(4)
@@ -61,6 +62,13 @@ def feed() -> None:
     now_ms = time.ticks_ms()
     _longest_gap_ms = max(_longest_gap_ms, time.ticks_diff(now_ms, _fed_at_ms))
     _fed_at_ms = now_ms
+
+
+def monitor_started() -> None:
+    """Tell the boot stage that the monitor's loop has started, which begins the ten minutes that a release on trial
+    has to run for."""
+    if _link is not None:
+        _link.monitor_started()
 
 
 def longest_gap_ms() -> int:

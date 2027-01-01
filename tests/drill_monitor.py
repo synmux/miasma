@@ -20,6 +20,7 @@ def run(boot_count: "int | None" = None):
     updates = update_credentials()
     assert link is not None and updates is not None
     check = UpdateCheck(link, updates[0], updates[1], running_firmware(), wall_clock=lambda: 1_800_000_000)
+    boot_link.monitor_started()
     while True:
         boot_link.feed()
         if check.due():

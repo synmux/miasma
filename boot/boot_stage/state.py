@@ -29,12 +29,13 @@ STATE_FORMAT = const(1)
 MAX_CRASHES = const(3)
 MAX_TRIAL_STARTS = const(10)
 MAX_TRIAL_TRIES = const(3)
-# A run this long breaks a confirmed release's row of crashes, and is one of the proofs that a release on trial owes.
+# A run this long breaks a confirmed release's row of crashes. So much time in the monitor is one of the proofs that a
+# release on trial owes.
 STEADY_RUN_S = const(600)
 # How long a release may run on trial, over all its runs, before it is set aside.
 TRIAL_LIMIT_S = const(86_400)
 
-# What a release on trial has to prove, as bits. Its own updater installed its own pack again, it ran for
+# What a release on trial has to prove, as bits. Its own updater installed its own pack again, its monitor ran for
 # STEADY_RUN_S, and its monitor checked the manifest.
 PROOF_INSTALLS = const(1)
 PROOF_RAN = const(2)

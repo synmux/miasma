@@ -51,7 +51,7 @@ import time
 
 from micropython import const
 
-from miasma.boot_link import feed
+from miasma.boot_link import feed, monitor_started
 from miasma.heap import COLLECTION_NAME
 from miasma.sensor_check import DRIVER_MISSING, NOT_RESPONDING, outcome_for_error
 from miasma.sensors.common import SensorError
@@ -404,8 +404,10 @@ def run_live_readout(
     it. The network service runs there, and the heartbeat counts it as BACKGROUND_HOOK_NAME. One of its steps can take
     one step of a TLS handshake, up to about 650 ms, which syn accepted on 2026-12-17.
 
-    Every turn of the loop feeds the boot stage's watchdog, so a turn that never ends resets the Presto.
+    Every turn of the loop feeds the boot stage's watchdog, so a turn that never ends resets the Presto. The ten minutes
+    that a release on trial has to run for begin here.
     """
+    monitor_started()
     started_ms = time.ticks_ms()
     reports = []
     if heartbeat is not None:

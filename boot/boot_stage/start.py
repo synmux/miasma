@@ -108,6 +108,8 @@ class BootLink:
         self._seconds_left = TRIAL_LIMIT_S - trial["seconds"] if trial is not None else 0
         self._seconds = 0
         self._milliseconds = 0
+        # How long the run had lasted when its monitor started, or None before that.
+        self._monitor_from_ms: "int | None" = None
         self._watchdog = watchdog
         self._fed_at_ms = time.ticks_ms()
 
@@ -118,7 +120,8 @@ class BootLink:
 
     def feed(self) -> None:
         """Restart the watchdog's count. Call it at least every few seconds, from the code that proves the release
-        alive. It also times the run, and ends a trial that has lasted TRIAL_LIMIT_S without proving itself."""
+        alive. It also times the run, brings PROOF_RAN once the monitor has run for STEADY_RUN_S, and ends a trial that
+        has lasted TRIAL_LIMIT_S without proving itself."""
         self._watchdog.feed()
         now_ms = time.ticks_ms()
         self._milliseconds += time.ticks_diff(now_ms, self._fed_at_ms)
@@ -127,12 +130,23 @@ class BootLink:
             return
         self._seconds += self._milliseconds // 1000
         self._milliseconds %= 1000
-        if self._seconds >= STEADY_RUN_S:
+        if self._monitor_from_ms is not None and self._run_ms() - self._monitor_from_ms >= STEADY_RUN_S * 1000:
             self.proofs |= PROOF_RAN
         if self.standing == TRIAL and self._seconds >= self._seconds_left and self.proofs != ALL_PROOFS:
             print(f"boot: release {self.sequence} has not proved itself within its time on trial")
             self.restart()
         self.note(RUNNING)
+
+    def monitor_started(self) -> None:
+        """Count the time that brings PROOF_RAN from here. Call it when the release starts the work that it is for, after
+        its updater and its start-up, which can feed the watchdog for minutes. Only the first call counts."""
+        self.feed()
+        if self._monitor_from_ms is None:
+            self._monitor_from_ms = self._run_ms()
+
+    def _run_ms(self) -> int:
+        """How long the run had lasted at the last feed."""
+        return self._seconds * 1000 + self._milliseconds
 
     def prove(self, proof: int) -> None:
         """Note that this run has brought `proof`, PROOF_INSTALLS or PROOF_CHECKS. `feed()` sees to PROOF_RAN. The boot

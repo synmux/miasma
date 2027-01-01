@@ -116,7 +116,7 @@ stateDiagram-v2
 A new release has to do three things to be confirmed:
 
 1. **Install itself again.** On its first boot, its own updater downloads the pack and unpacks it into a scratch directory, which it then deletes. This is the only real test that it could install the next release. If Wi-Fi is down at that moment, it restarts and tries again every few hours until the 24 hours are up.
-2. **Stay up for ten minutes** with the monitor running.
+2. **Stay up for ten minutes** with the monitor running. The updater's own time doesn't count, because on a bad night it could use up most of them.
 3. **Check the manifest from the running monitor**, so that the six-hour check and the MQTT nudge are known to work.
 
 The first design had the second and third. Without the first, a release with a broken installer passes its trial and is then stuck for good.

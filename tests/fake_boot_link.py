@@ -37,6 +37,7 @@ class FakeBootLink:
         self.waiting = waiting
         self.rejected: "dict | None" = None
         self.feed_count = 0
+        self.monitor_starts = 0
         # (reason, argument) of each restart asked for.
         self.restarts = []
         self._highest = sequence if highest is None else highest
@@ -48,6 +49,9 @@ class FakeBootLink:
     def feed(self) -> None:
         self.feed_count += 1
         self.watchdog.feed()
+
+    def monitor_started(self) -> None:
+        self.monitor_starts += 1
 
     def prove(self, proof: int) -> None:
         self.proofs |= proof

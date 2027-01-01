@@ -449,6 +449,14 @@ def test_the_loop_feeds_the_watchdog():
     while_linked(FakeBootLink(), lambda: readout.run_for(60_000))
 
 
+def test_the_loop_tells_the_boot_stage_that_the_monitor_has_started():
+    """A release on trial could never be confirmed otherwise."""
+    readout = ReadoutOnFakeBus(make_boards())
+    link = FakeBootLink()
+    while_linked(link, lambda: readout.run_for(1_000))
+    assert link.monitor_starts == 1
+
+
 class ScriptedRow(ReadoutRow):
     """A row that falls due `due_in_ms` from now, which may be in the past, and never again once it runs."""
 

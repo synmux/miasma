@@ -40,6 +40,7 @@ def test_the_releases_numbers_mean_to_the_boot_stage_what_they_mean_here():
 def test_without_a_boot_stage_feeding_does_nothing_and_a_restart_resets_the_chip():
     boot_link.connect(None)
     boot_link.feed()
+    boot_link.monitor_started()
     assert boot_link.current() is None
     assert outcome(boot_link.restart) == "reset"
 

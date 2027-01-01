@@ -111,6 +111,7 @@ def presto_on_trial(**options) -> Presto:
 def proves_itself(link):
     link.prove(PROOF_INSTALLS)
     link.prove(PROOF_CHECKS)
+    link.monitor_started()
     runs_for(link, 600)
     link.restart()
 
@@ -149,10 +150,11 @@ def test_a_release_that_proves_itself_is_confirmed_at_the_next_start():
     assert presto.standing() == (FIRST, CONFIRMED)
 
 
-def test_ten_minutes_of_feeding_is_a_proof_by_itself():
+def test_ten_minutes_of_the_monitor_is_a_proof_by_itself():
     presto = presto_on_trial()
 
     def runs(link):
+        link.monitor_started()
         runs_for(link, 590)
         assert not link.proofs & PROOF_RAN
         runs_for(link, 10)
@@ -162,6 +164,27 @@ def test_ten_minutes_of_feeding_is_a_proof_by_itself():
     assert presto.start(runs) == "reset"
     presto.standing()
     assert presto.links[-1].proofs == PROOF_RAN
+
+
+def test_the_updaters_time_is_no_part_of_those_ten_minutes():
+    """It may wait 90 s for Wi-Fi and 5 minutes for a slow download, and feeds the watchdog all the while."""
+    presto = presto_on_trial()
+    proofs = []
+
+    def runs(link):
+        runs_for(link, 1_250)
+        proofs.append(link.proofs)
+        link.monitor_started()
+        runs_for(link, 300)
+        # A second call changes nothing.
+        link.monitor_started()
+        runs_for(link, 290)
+        proofs.append(link.proofs)
+        runs_for(link, 70)
+        proofs.append(link.proofs)
+
+    presto.start(runs)
+    assert proofs == [0, 0, PROOF_RAN], proofs
 
 
 def test_proofs_survive_a_hang():
@@ -327,6 +350,7 @@ def test_a_trial_that_has_proved_everything_runs_on_past_the_day():
     def proves_and_runs_on(link):
         link.prove(PROOF_INSTALLS)
         link.prove(PROOF_CHECKS)
+        link.monitor_started()
         runs_for(link, TRIAL_LIMIT_S + 3_600)
         assert link.proofs == ALL_PROOFS
         link.restart()
