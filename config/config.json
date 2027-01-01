@@ -55,7 +55,7 @@
     },
     "light_kelvin": {
       "higher_is_better": false,
-      "fresh": 3300,
+      "fresh": 3301,
       "fair": 5300,
       "stale": 6500,
       "poor": 10000
