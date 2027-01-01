@@ -1,4 +1,4 @@
-"""Tests for the justfile's recipes that write to a Presto. Run on the computer with `just test-host`.
+"""Tests for the justfile's recipes that write to a Presto, and the one that says which Presto it is. Run on the computer with `just test-host`.
 
 They run the real recipes in an empty folder, with stand-ins on the PATH for the programs that would reach a Presto, or
 that this computer may lack. The stand-in for `uv` writes down what each recipe runs, and answers for a Presto with the
@@ -30,7 +30,7 @@ AGE = '#!/usr/bin/env bash\ntouch "$5"\n'
 SLEEP = "#!/usr/bin/env bash\n"
 
 
-class DeployRecipes(unittest.TestCase):
+class DeviceRecipes(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -64,6 +64,10 @@ class DeployRecipes(unittest.TestCase):
         for call in calls[1:]:
             with self.subTest(call):
                 self.assertRegex(call, f"^host/presto_port.py {IDENTIFIER} |--port {IDENTIFIER}( |$)")
+
+    def test_identify_lists_every_presto_whichever_one_the_recipes_are_for(self):
+        self.environment["PRESTO_PORT"] = "0abb02"
+        self.assertEqual(self.run_recipe("identify"), (0, ["host/presto_port.py list"]))
 
     def test_a_deploy_stays_with_the_presto_whose_secrets_were_checked(self):
         status, calls = self.run_recipe("deploy")
