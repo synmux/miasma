@@ -10,6 +10,8 @@ Note: this file is maintained by **humans only**. AI models should never write t
 Maybe bring back the I2C OLED, upstream of the multiplexer, to display update progress, status, and information, as we
 can't use the main display during flash writes.
 
+If we put it before the QwiicBus bridge, it'll be located near the display, where we want to show information.
+
 ## AGC for the light sensor
 
 The AS7343 always reads at 256× gain, which suits neither end. When my lamp was across the room, its brightest band counted 12 out of a possible 18,000, so the Light page would call that too dark. In bright daylight it can clip, and a clipped reading has no colour at all. Miasma should choose the gain itself.
