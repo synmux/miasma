@@ -14,7 +14,7 @@ import fake_clock
 import vfs
 from boot_stage import start as boot_start
 from boot_stage.note import read_note
-from boot_stage.start import CRASH_PAUSE_MS, INTERFACE, WATCHDOG_TIMEOUT_MS, boot
+from boot_stage.start import CRASH_PAUSE_MS, INTERFACE, RESTART_PAUSE_MS, WATCHDOG_TIMEOUT_MS, boot
 from boot_stage.state import (
     ALL_PROOFS,
     CONFIRMED,
@@ -346,6 +346,26 @@ def test_a_restart_says_why_to_the_next_run():
         presto.start(lambda link, reason=reason: link.restart(reason))
         presto.standing()
         assert (presto.links[-1].last_end, presto.links[-1].last_reason) == ("restarted", reason)
+
+
+def test_a_restart_first_lets_the_console_reach_the_computer():
+    """The USB port goes with the reset, and takes what the computer has not read yet. The note is safe before the wait."""
+    presto = Presto()
+    waits = []
+    sleep_ms = boot_start.time.sleep_ms
+
+    def recording_sleep(duration_ms: int):
+        note = read_note()
+        assert note is not None
+        waits.append((duration_ms, note[0]))
+        sleep_ms(duration_ms)
+
+    boot_start.time.sleep_ms = recording_sleep
+    try:
+        assert presto.start(lambda link: link.restart(UPDATE)) == "reset"
+    finally:
+        boot_start.time.sleep_ms = sleep_ms
+    assert waits == [(RESTART_PAUSE_MS, "restarted")], waits
 
 
 def test_a_restart_for_an_update_hands_its_argument_to_the_next_run():

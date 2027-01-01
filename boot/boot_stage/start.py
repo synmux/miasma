@@ -52,6 +52,8 @@ INTERFACE = const(1)
 WATCHDOG_TIMEOUT_MS = const(16_000)
 # Shorter than the watchdog's timeout, which still runs then.
 CRASH_PAUSE_MS = const(5_000)
+# The USB port goes with the chip, and with it every line that the computer has not read yet.
+RESTART_PAUSE_MS = const(200)
 # How often `feed()` brings the note's seconds up to date.
 NOTE_INTERVAL_MS = const(60_000)
 # A release that crashes leaves its display running, and then only the microSD card may be written to. The release mounts
@@ -160,6 +162,8 @@ class BootLink:
         `argument`. The next run gets any other argument, a whole number of 32 bits, as `last_argument`. Never
         returns."""
         self.note(RESTARTED, reason, argument)
+        # Only this kind of wait lets MicroPython send the console over USB.
+        time.sleep_ms(RESTART_PAUSE_MS)
         machine.reset()
 
     def note(self, kind: str, reason: int = PLAIN, argument: int = 0) -> None:
