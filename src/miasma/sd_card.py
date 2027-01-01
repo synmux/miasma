@@ -2,11 +2,14 @@
 
 The firmware's frozen `sdcard` driver trusts the card. After each block that it writes it waits for the card to stop
 being busy, with no limit, so a card that stays busy hangs Miasma until the watchdog resets the chip. When the card
-refuses a block, it drops the block without a word. Starting a card can hold the caller for more than five seconds.
-GuardedSDCard keeps that driver's commands and replaces those three parts:
+refuses a block, it drops the block without a word. It sends no checksum and looks at none. Starting a card can hold the
+caller for more than five seconds. GuardedSDCard keeps that driver's commands and replaces those four parts:
 
 - A card that stays busy for WRITE_BUSY_LIMIT_MS after a write raises OSError.
 - So does a block that the card refuses.
+- Each block carries its checksum both ways. A bad contact can then damage a file only by making its write fail. A card
+  that a reset caught inside a block waits for the rest of it, and takes the next start's commands for that. The checksum
+  makes it throw such a block away and keep the old one, where it would otherwise write the commands into the file.
 - `start()` is a generator, so that the live readout's loop can start a card in short steps between its other work.
 
 One failure is enough. The file system writes again when a file closes after a failed write, and when the garbage
@@ -16,10 +19,12 @@ card then takes it off, and tries it again with a new GuardedSDCard.
 
 The limits come from the SD Physical Layer Simplified Specification, version 3.01. Section 4.6.2.2 lets a card stay
 busy for 250 ms after a block, or 500 ms on some, and strongly recommends that the host waits for more than 500 ms.
-Section 4.2.3 gives a card one second to start, and has the host repeat the question for at least that long.
+Section 4.2.3 gives a card one second to start, and has the host repeat the question for at least that long. Section 4.5
+defines the checksum, and section 7.2.2 the command that makes a card in SPI mode look at it.
 """
 
 import time
+from array import array
 
 from micropython import const
 from sdcard import SDCard
@@ -53,6 +58,33 @@ _VOLTAGE_CHECK = const(0x01AA)
 _HIGH_CAPACITY_HOST = const(0x4000_0000)
 _HIGH_CAPACITY_CARD = const(0x40)
 _BLOCK_BYTES = const(512)
+_BLOCK_TOKEN = const(0xFE)
+# A card has 100 ms to send a block that it was asked for.
+_BLOCK_POLLS = const(100)
+
+
+def _checksum_steps() -> "array[int]":
+    """What each value of the checksum's upper byte does to the rest: CRC-16 with the polynomial 0x1021."""
+    steps = array("H", bytes(512))
+    for upper_byte in range(256):
+        step = upper_byte << 8
+        for _ in range(8):
+            step = step << 1 ^ 0x1021 if step & 0x8000 else step << 1
+            step &= 0xFFFF
+        steps[upper_byte] = step
+    return steps
+
+
+_CHECKSUM_STEPS = _checksum_steps()
+
+
+def block_checksum(block: "bytes | bytearray | memoryview") -> int:
+    """The checksum that follows a block on the wires."""
+    steps = _CHECKSUM_STEPS
+    checksum = 0
+    for byte in block:
+        checksum = (checksum & 0xFF) << 8 ^ steps[checksum >> 8 ^ byte]
+    return checksum
 
 
 class GuardedSDCard(SDCard):
@@ -61,6 +93,9 @@ class GuardedSDCard(SDCard):
     def __init__(self, spi: "SPI", cs: "Pin"):
         # Why the card failed, or None while it works.
         self.failure: "str | None" = None
+        # Whether the card looks at the checksums. None does before it has started.
+        self._checks = False
+        self._checksum = bytearray(2)
         super().__init__(spi, cs)
 
     def init_card(self, baudrate: int) -> None:
@@ -95,6 +130,9 @@ class GuardedSDCard(SDCard):
         self.sectors = self._count_blocks()
         if self.cmd(16, _BLOCK_BYTES) != 0:
             raise OSError("the microSD card does not take blocks of 512 bytes")
+        # Only now, because some cards send no good checksum with the short block that describes them. A card that
+        # refuses this works as it did with the firmware's driver.
+        self._checks = self.cmd(59, 1) == 0
         self.init_spi(_FAST_BAUDRATE)
 
     def _wait_until_ready(self, argument: int) -> "Generator[int, None, None]":
@@ -141,13 +179,32 @@ class GuardedSDCard(SDCard):
         # A card that is slow but within the limits can take seconds over one file.
         feed()
 
+    def readinto(self, buf) -> None:
+        """Receive one block. The firmware driver's `readblocks()` calls this."""
+        self.cs(0)
+        for _ in range(_BLOCK_POLLS):
+            self.spi.readinto(self.tokenbuf, 0xFF)
+            if self.tokenbuf[0] == _BLOCK_TOKEN:
+                break
+            time.sleep_ms(1)
+        else:
+            self._release()
+            raise OSError("the microSD card did not send a block")
+        self.spi.readinto(buf, 0xFF)
+        self.spi.readinto(self._checksum, 0xFF)
+        self._release()
+        if self._checks and block_checksum(buf) != self._checksum[0] << 8 | self._checksum[1]:
+            raise OSError("a block from the microSD card arrived damaged")
+
     def write(self, token: int, buf) -> None:
         """Send one block behind `token`. The firmware driver's `writeblocks()` calls this."""
+        checksum = block_checksum(buf)
+        self._checksum[0] = checksum >> 8
+        self._checksum[1] = checksum & 0xFF
         self.cs(0)
         self.spi.read(1, token)
         self.spi.write(buf)
-        # The checksum, which a card in SPI mode ignores.
-        self.spi.write(b"\xff\xff")
+        self.spi.write(self._checksum)
         self.spi.readinto(self.tokenbuf, 0xFF)
         answer = self.tokenbuf[0] & _DATA_ANSWER_MASK
         if answer != _DATA_ACCEPTED:

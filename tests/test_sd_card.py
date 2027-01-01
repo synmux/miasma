@@ -5,10 +5,10 @@ import fake_clock
 import machine
 from assertions import expect_error
 from fake_flash import CARD_BLOCK_BYTES, RamBlockDevice
-from fake_sd_card import HIGH_CAPACITY_UNIT_BLOCKS, FakeSdCard
+from fake_sd_card import HIGH_CAPACITY_UNIT_BLOCKS, FakeSdCard, checksum
 from machine import SPI, Pin
 
-from miasma.sd_card import READY_LIMIT_MS, READY_POLL_MS, WRITE_BUSY_LIMIT_MS, GuardedSDCard
+from miasma.sd_card import READY_LIMIT_MS, READY_POLL_MS, WRITE_BUSY_LIMIT_MS, GuardedSDCard, block_checksum
 from miasma.storage import SD_CHIP_SELECT_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_SCK_PIN, SD_SPI_ID
 
 # What every other transfer of a test may take on top of the wait that it is about.
@@ -72,6 +72,47 @@ def test_blocks_come_back_as_they_were_written():
         alone = bytearray(CARD_BLOCK_BYTES)
         driver.readblocks(6, alone)
         assert alone == block_of(2)
+
+
+def test_the_checksum_is_the_specifications():
+    # Section 4.5's example is a block of ones. The other value is the one that lists of CRCs give for XMODEM's.
+    assert block_checksum(block_of(0xFF)) == 0x7FA1
+    assert block_checksum(b"123456789") == 0x31C3
+    for block in (block_of(0xFF), block_of(0x5A), bytes(range(256)) * 2):
+        assert block_checksum(block).to_bytes(2, "big") == checksum(block)
+
+
+def test_a_block_that_a_reset_cut_short_leaves_the_old_one():
+    """The card waits for the rest of the block and takes the next start's commands for it. Without a checksum it would
+    write that down."""
+    card = small_card()
+    driver = started(card)
+    for blocks in (block_of(2), block_of(2) + block_of(3)):
+        driver.writeblocks(5, block_of(1) + block_of(1))
+        card.lose_contact_at = 200
+        expect_error(OSError, lambda blocks=blocks, driver=driver: driver.writeblocks(5, blocks))
+        card.touch_again()
+        driver = None
+        for _ in range(5):
+            try:
+                driver = started(card)
+                break
+            except OSError:
+                pass
+        assert driver is not None
+        found = bytearray(2 * CARD_BLOCK_BYTES)
+        driver.readblocks(5, found)
+        assert found == block_of(1) + block_of(1), bytes(found[190:220])
+
+
+def test_a_block_that_arrives_damaged_is_an_error():
+    for length in (CARD_BLOCK_BYTES, 2 * CARD_BLOCK_BYTES):
+        card = small_card()
+        driver = started(card)
+        card.damage_reads = True
+        error = expect_error(OSError, lambda length=length, driver=driver: driver.readblocks(1, bytearray(length)))
+        assert "damaged" in str(error), error
+        assert driver.failure == str(error)
 
 
 def test_an_empty_slot_is_found_out_in_one_short_step():

@@ -7,7 +7,10 @@ the fake clock by the time that each byte takes. The blocks live in any block de
 
 The card can also misbehave as real ones do. It stays busy for a while after a write, or for good, and a busy card
 ignores every command. It refuses a block, takes long to start, or leaves the slot. An empty slot reads as ones, because
-the data line has a pull-up.
+the data line has a pull-up. A card that loses contact inside a block waits for the rest of it, and takes whatever comes
+next for that.
+
+Every block carries a checksum, which a card in SPI mode looks at only after CMD59 has asked for that.
 """
 
 import time
@@ -21,6 +24,7 @@ READ_TOKEN = const(0xFE)
 WRITE_MANY_TOKEN = const(0xFC)
 STOP_TOKEN = const(0xFD)
 ACCEPTED = const(0xE5)
+CHECKSUM_ERROR = const(0xEB)
 WRITE_ERROR = const(0xED)
 # The block protocol's operation that counts a device's blocks, from MicroPython's `vfs.AbstractBlockDev.ioctl`.
 BLOCK_COUNT_OPERATION = const(4)
@@ -29,12 +33,24 @@ HIGH_CAPACITY_UNIT_BLOCKS = const(1024)
 FOR_EVER_MS = const(1_000_000_000)
 
 
+def checksum(block) -> bytes:
+    """The CRC-16 that follows a block on the wires, worked out bit by bit as section 4.5 of the specification shows."""
+    register = 0
+    for byte in block:
+        register ^= byte << 8
+        for _ in range(8):
+            register = (register << 1 ^ 0x1021) & 0xFFFF if register & 0x8000 else register << 1
+    return bytes((register >> 8, register & 0xFF))
+
+
 class FakeSdCard:
     """A card with `blocks` as its memory. `ready_after_polls` is how many times ACMD41 finds it still starting.
 
     `write_busy_ms` is how long the card stays busy after each block. `refuse_writes` makes it answer a block with a
-    write error. `stay_busy(duration_ms)` makes it busy now, as a reset in the middle of a write leaves it, and
-    `pull_out()` empties the slot.
+    write error. `damage_reads` turns over one bit of each block that it sends. `stay_busy(duration_ms)` makes it busy
+    now, as a reset in the middle of a write leaves it, and `pull_out()` empties the slot. With `lose_contact_at` set, the
+    card hears nothing more once it has that many bytes of a block, until `touch_again()`. It keeps its power, as through
+    a reset of the Presto.
     """
 
     def __init__(self, blocks, ready_after_polls: int = 0, write_busy_ms: int = 0):
@@ -44,6 +60,8 @@ class FakeSdCard:
         self.ready_after_polls = ready_after_polls
         self.write_busy_ms = write_busy_ms
         self.refuse_writes = False
+        self.damage_reads = False
+        self.lose_contact_at: "int | None" = None
         self.in_slot = True
         # Every command that the card took, so that a test can tell whether the driver touched it.
         self.commands = []
@@ -53,6 +71,7 @@ class FakeSdCard:
 
     def _power_on(self):
         self._started = False
+        self._checks = False
         self._polls_left = self.ready_after_polls
         self._application_command = False
         self._answer = bytearray()
@@ -73,6 +92,9 @@ class FakeSdCard:
         self.in_slot = True
         self._busy_until_ms = time.ticks_ms()
         self._power_on()
+
+    def touch_again(self):
+        self.in_slot = True
 
     def stay_busy(self, duration_ms: int = FOR_EVER_MS):
         self._busy_until_ms = time.ticks_add(time.ticks_ms(), duration_ms)
@@ -121,12 +143,18 @@ class FakeSdCard:
     def _send_block(self, block_number: int):
         block = bytearray(BLOCK_BYTES)
         self.blocks.readblocks(block_number, block)
-        self._answer = bytearray((READ_TOKEN,)) + block + bytearray(2)
+        sums = checksum(block)
+        if self.damage_reads:
+            block[100] ^= 0x10
+        self._answer = bytearray((READ_TOKEN,)) + block + sums
         self._answer_position = 0
 
     def _take(self, sent: int):
         if self._data is not None:
             self._data.append(sent)
+            if len(self._data) == self.lose_contact_at:
+                self.lose_contact_at = None
+                self.in_slot = False
             if len(self._data) == BLOCK_BYTES + 2:
                 self._finish_block()
             return
@@ -150,6 +178,8 @@ class FakeSdCard:
         assert self._data is not None and self._write_block is not None
         if self.refuse_writes:
             self._answer = bytearray((WRITE_ERROR,))
+        elif self._checks and self._data[BLOCK_BYTES:] != checksum(self._data[:BLOCK_BYTES]):
+            self._answer = bytearray((CHECKSUM_ERROR,))
         else:
             self.blocks.writeblocks(self._write_block, self._data[:BLOCK_BYTES])
             self._answer = bytearray((ACCEPTED,))
@@ -197,6 +227,9 @@ class FakeSdCard:
             self._reading_from = self._block_number(argument)
         elif number == 12:
             self._reading_from = None
+            self._reply(0)
+        elif number == 59:
+            self._checks = bool(argument & 1)
             self._reply(0)
         elif number in (24, 25):
             self._write_block = self._block_number(argument)
