@@ -31,7 +31,8 @@ MAX_SEQUENCE_LEAD_S = const(86_400)
 
 # The pack in `packs` that is for this Presto.
 TARGET = "presto"
-SECRETS_FILE_NAME = "secrets.py"
+# In a path with a slash put before it, either names a module or a package that would hide the Presto's secrets.py.
+_SECRETS_NAMES = ("/secrets.", "/secrets/")
 
 _HASH_BLOCK_BYTES = const(64)
 _SHA256_DIGITS = const(64)
@@ -205,12 +206,13 @@ def _sha256(fields: dict, where: str) -> str:
 
 
 def _path(fields: dict, where: str) -> str:
-    """Return the relative path in `fields`. Refuses one that could leave the release's directory, and secrets.py,
-    which would come before the Presto's own on sys.path."""
+    """Return the relative path in `fields`. Refuses one that could leave the release's directory, and any module or
+    package called `secrets`, which would come before the Presto's own secrets.py on sys.path."""
     path = _text(fields, "path", where)
     parts = path.split("/")
     if "" in parts or "." in parts or ".." in parts or min(path) <= " " or max(path) >= "\x7f":
         raise ManifestError(f"{where} is no plain relative path: {path!r}")
-    if "\\" in path or ":" in path or parts[-1].lower() == SECRETS_FILE_NAME:
+    lowered = "/" + path.lower()
+    if "\\" in path or ":" in path or _SECRETS_NAMES[0] in lowered or _SECRETS_NAMES[1] in lowered:
         raise ManifestError(f"{where} names a file that no release may hold: {path!r}")
     return path

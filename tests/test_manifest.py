@@ -162,6 +162,9 @@ def test_a_file_that_would_land_outside_the_release_is_refused():
         "secrets.py",
         "lib/secrets.py",
         "Secrets.py",
+        "secrets.mpy",
+        "secrets/__init__.py",
+        "lib/secrets/__init__.py",
     ):
         fields = with_pack(files=[{"path": path, "size": 1, "sha256": "0" * 64}])
         assert "path" in refusal(fields), path
