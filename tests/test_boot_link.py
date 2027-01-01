@@ -8,9 +8,12 @@ from boot_stage.note import last_run_end
 from boot_stage.start import BootLink
 from fake_boot_link import FakeBootLink, while_linked
 from fake_chip import outcome, switch_on
+from fake_flash import call_on_presto_file_systems, formatted_card
 
+import miasma.start
 from miasma import boot_link
 from miasma.start import APPLICATION_PARTS, start
+from miasma.storage import sd_card_mounted
 
 
 def real_link() -> BootLink:
@@ -121,6 +124,45 @@ def test_an_updater_that_fails_does_not_stop_the_application():
     application, updater = started_with(FakeBootLink(), ImportError("no module named 'miasma.installer'"))
     assert len(updater.links) == 1
     assert application.boot_counts == [7]
+
+
+def start_a_broken_application(card, sdcard_driver=None) -> "tuple[Exception | None, bool]":
+    """Start a release whose application cannot be imported, and return what reaches the boot stage and whether the card
+    was mounted by then. No module can be imported here, because the computer's file system is away."""
+    import sdcard
+
+    def operation(flash):
+        try:
+            started_with(FakeBootLink())
+        except Exception as error:  # noqa: BLE001 - the test looks at whatever arrives
+            return error, sd_card_mounted()
+        return None, sd_card_mounted()
+
+    real_parts, real_driver = miasma.start.APPLICATION_PARTS, sdcard.SDCard
+    miasma.start.APPLICATION_PARTS = ("miasma.broken",)
+    if sdcard_driver is not None:
+        sdcard.SDCard = sdcard_driver
+    try:
+        return call_on_presto_file_systems(operation, card)
+    finally:
+        miasma.start.APPLICATION_PARTS, sdcard.SDCard = real_parts, real_driver
+
+
+def test_an_application_that_cannot_be_imported_leaves_the_card_mounted_for_the_crash_file():
+    """The boot stage writes the crash file, and only the release can mount the card."""
+    error, card_mounted = start_a_broken_application(formatted_card())
+    assert isinstance(error, ImportError) and "miasma.broken" in str(error), error
+    assert card_mounted
+
+
+def test_without_a_card_to_mount_the_boot_stage_still_gets_the_applications_own_error():
+    def driver_without_memory(spi, cs):
+        raise MemoryError("no room for the card")
+
+    for driver in (None, driver_without_memory):
+        error, card_mounted = start_a_broken_application(None, driver)
+        assert isinstance(error, ImportError) and "miasma.broken" in str(error), error
+        assert not card_mounted
 
 
 def test_the_watchdog_is_fed_after_each_part_of_the_application_loads():
