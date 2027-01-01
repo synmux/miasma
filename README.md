@@ -78,7 +78,7 @@ For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the
 | `just commit "<message>"`  | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
 | `just push`                | Pushes the wiki, then the code                                                               | no               |
 
-`[presto]` is a Presto's name, such as `bench` or `mog`, and you can leave it out when only one is plugged in. [Development](https://github.com/synmux/miasma/wiki/Development) lists every recipe, and explains the checks and the editor setup.
+`[presto]` is a Presto's name, such as `bench` or `mog`, and you can leave it out when only one is plugged in. A recipe's own argument comes after it, so then write `auto` in its place, as in `just ls auto /sd`. [Development](https://github.com/synmux/miasma/wiki/Development) lists every recipe, and explains the checks and the editor setup.
 
 ## How the code fits together
 
