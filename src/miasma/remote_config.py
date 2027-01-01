@@ -17,8 +17,8 @@ lacks the newest keys, which are all optional, and a newer file holds keys that 
 
 MicroPython's `json` is looser than the standard: it reads `{"host": }` as `{}` and accepts a trailing comma. So the
 file goes through `miasma.strict_json`, which refuses a key without a value, and `parse_config()` checks every setting
-it uses, and names the first bad one by its path, such as `mqtt.ports.tcp.tls`. It ignores keys it does not know. The `ws` ports in the file are unused, because Miasma's MQTT client speaks plain
-TCP.
+it uses, and names the first bad one by its path, such as `mqtt.ports.tcp.tls`. It ignores keys it does not know. The
+`ws` ports in the file are unused, because Miasma's MQTT client speaks plain TCP.
 
 Either TCP port may be `null`, for a broker that takes only TLS or only plaintext, but each key must be there, so that
 one that somebody forgot is not taken for `null`. `mqtt.auth.enabled`, when true, says the broker wants the user name
@@ -559,9 +559,9 @@ class ConfigPoller:
         self, request: "Callable[..., Generator[None, None, HttpResponse]]" = http_request
     ) -> "Generator[None, None, RemoteConfig | None]":
         """Check the file, and return its settings when they differ from those in use, or None when they do not.
-        Raises ConfigError for a file that does not parse, or when there is no address to ask, and HttpError for a status other than 200, or OSError or
-        ValueError, as `miasma.http_client.http_request()` does, when the request fails. A failure leaves the settings
-        and the ETag as they were."""
+        Raises ConfigError for a file that does not parse, or when there is no address to ask, and HttpError for a
+        status other than 200, or OSError or ValueError, as `miasma.http_client.http_request()` does, when the request
+        fails. A failure leaves the settings and the ETag as they were."""
         if self.url is None:
             raise ConfigError("secrets.py has no UPDATE_URL with https, which says where the config file is")
         known_etag = self.etag if self.config is not None else None
