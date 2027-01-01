@@ -34,6 +34,8 @@ esac
 ZSTD = '#!/usr/bin/env bash\ntouch "$2.zst"\n'
 AGE = '#!/usr/bin/env bash\ntouch "$5"\n'
 SLEEP = "#!/usr/bin/env bash\n"
+# The real one refuses a folder that has no configuration for it, as the empty folder of these tests has none.
+TRUNK = "#!/usr/bin/env bash\n"
 # Called as `op run --env-file=.env -- uv ...`.
 OP = '#!/usr/bin/env bash\necho "$1 $2" >> calls.txt\nshift 3\nexec "$@"\n'
 MICROPYTHON = "#!/usr/bin/env bash\necho micropython >> calls.txt\n"
@@ -51,6 +53,7 @@ class DeviceRecipes(unittest.TestCase):
             ("zstd", ZSTD),
             ("age", AGE),
             ("sleep", SLEEP),
+            ("trunk", TRUNK),
             ("op", OP),
             ("micropython", MICROPYTHON),
         ):
