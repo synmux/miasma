@@ -31,6 +31,7 @@ Last updated: 2026-12-28
 | Write a test for a stuck, missing or lying board       | `tests/fake_boards.py`            | Builds the whole bus as wired from the `fake_*.py` chips                                                                                                                                                |
 | Look up measurements, history or a design reason       | `docs/Home.md`                    | Index of the wiki, a git submodule                                                                                                                                                                      |
 | See what is undecided or untested                      | `docs/Deferred-work.md`           | Open decisions, untested items and tech debt, each with a status                                                                                                                                        |
+| Read the plan for over-the-air updates                 | `OTA.md`                          | The short version of the wiki's design; nothing is built                                                                                                                                                |
 | Read the co-processor design                           | `COPRO.md`                        | Findings for a bus-resetting sensor co-processor; nothing is built                                                                                                                                      |
 
 ## Entry Points

@@ -110,7 +110,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 
 The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto. These parts are designed or planned but not built:
 
-- Over-the-air updates. The finished Presto goes to Mog, so a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) has the design and the decisions that syn still has to make.
+- Over-the-air updates. The finished Presto goes to Mog, so a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) has the design, and [`OTA.md`](OTA.md) is the short version, with the reasons. Updates will come from Cloudflare R2, and a second Presto will test each one first.
 - A calibration of the light. The colour temperature works, but nobody has checked it against a lamp of known colour, and the two matrices that Miasma can use disagree by about a fifth. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) explains. syn plans a calibration on the Presto, under "Light curves" in [`_human/TODO.md`](_human/TODO.md).
 - A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
 - Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
