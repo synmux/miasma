@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from device_secrets import SETTINGS, SecretsError, main, read_settings, secrets_file_for
@@ -86,6 +87,10 @@ class SecretsFileFor(unittest.TestCase):
             "https://updates.example/bench",
             "https://updates.example/workbench/manifest.json",
             "http://updates.example/bench/manifest.json",  # DevSkim: ignore DS137138
+            # Miasma looks for https:// as it stands here, and needs a host to ask.
+            "HTTPS://updates.example/bench/manifest.json",
+            "https:///bench/manifest.json",
+            "https://[updates.example/bench/manifest.json",
         ):
             self.write("secrets/secrets.bench.py", filled_in("bench", UPDATE_URL=address))
             with self.subTest(address):
@@ -103,6 +108,13 @@ class SecretsFileFor(unittest.TestCase):
     def test_a_file_that_is_no_python_stops_it_without_quoting_it(self):
         self.write("secrets/secrets.bench.py", filled_in("bench") + 'WIFI_PASSWORD = "half of bench\n')
         self.assertRegex(self.refusal(), r"secrets\.bench\.py is no Python: line 7$")
+
+    def test_a_file_that_cannot_be_read_stops_it_without_quoting_it(self):
+        secrets = self.repository / "secrets/secrets.bench.py"
+        secrets.write_bytes(b'WIFI_PASSWORD = "caf\xe9"\n')
+        self.assertRegex(self.refusal(), r"secrets\.bench\.py is not UTF-8 text$")
+        with unittest.mock.patch.object(Path, "read_text", side_effect=PermissionError(13, "Permission denied")):
+            self.assertRegex(self.refusal(), r"secrets\.bench\.py: .*Permission denied")
 
     def test_the_command_prints_the_file_or_the_reason(self):
         for identifier, status in (("0abb01", 0), ("ffee99", 1)):
@@ -134,12 +146,38 @@ class ReadSettings(unittest.TestCase):
             self.read(filled_in("bench") + 'UPDATE_KEY = ""\n')
 
     def test_it_never_runs_the_file(self):
-        settings = self.read("raise SystemExit\n" + filled_in("bench") + "UTC_OFFSET = 0\n")
+        with self.assertRaisesRegex(SecretsError, "line 1: "):
+            self.read("raise SystemExit\n" + filled_in("bench"))
+
+    def test_notes_and_settings_of_other_programs_are_fine(self):
+        settings = self.read('"""A note."""\n# Another.\n' + filled_in("bench") + "UTC_OFFSET = -1\n")
         self.assertEqual(tuple(settings), SETTINGS)
 
     def test_only_text_counts(self):
         with self.assertRaisesRegex(SecretsError, "has no WIFI_SSID, WIFI_PASSWORD, UPDATE_KEY$"):
             self.read(filled_in("bench") + "WIFI_SSID = 5\nWIFI_PASSWORD = None\nUPDATE_KEY = b'a key'\n")
+
+    def test_what_only_running_the_file_could_tell_stops_it(self):
+        """The Presto runs the file, so what it finds would not be what was checked here."""
+        for line in (
+            'UPDATE_URL = UPDATE_URL.replace("bench", "mog")',
+            'UPDATE_URL: str = "https://updates.example/mog/manifest.json"',
+            "if True: UPDATE_URL = ''",
+            "UPDATE_URL *= 0",
+            "del UPDATE_URL",
+            "UTC_OFFSET, UPDATE_URL = 0, ''",
+            "from shared import UPDATE_URL",
+            "from shared import *",
+            "def UPDATE_URL(): pass",
+            "globals().update(UPDATE_URL='')",
+            # ast.literal_eval takes set() for a value, and the Presto would call whatever `set` is by then.
+            "UTC_OFFSET = [set()]",
+        ):
+            with (
+                self.subTest(line),
+                self.assertRaisesRegex(SecretsError, r'^secrets\.bench\.py, line 7: .*NAME = "'),
+            ):
+                self.read(f"{filled_in('bench')}{line}\n")
 
 
 class TheSecretsFolder(unittest.TestCase):
