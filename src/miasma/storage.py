@@ -93,8 +93,7 @@ def _find_sd_card() -> "tuple[SDCard, int]":
     """Return the driver's card and the try at which it answered. Raises OSError if it never does.
 
     A reset does not cut the card's power. One that strikes in the middle of a write leaves the card busy, and it then
-    refuses the next start. On 2027-01-01 that happened on the second Presto in 17 of 25 tries, and the second or third
-    try, 100 ms later, always worked.
+    refuses the first try or two of the next start. docs/Storage.md has the test that showed it.
     """
     import sdcard
     from machine import SPI, Pin
@@ -112,7 +111,7 @@ def _find_sd_card() -> "tuple[SDCard, int]":
         try:
             return sdcard.SDCard(bus, Pin(SD_CHIP_SELECT_PIN)), tries
         except OSError:
-            if time.ticks_diff(time.ticks_ms(), began_ms) >= SD_CARD_PATIENCE_MS:
+            if time.ticks_diff(time.ticks_ms(), began_ms) + SD_CARD_PAUSE_MS > SD_CARD_PATIENCE_MS:
                 raise
         time.sleep_ms(SD_CARD_PAUSE_MS)
 

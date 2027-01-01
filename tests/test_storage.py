@@ -180,7 +180,6 @@ def mounted_with_a_busy_card(refusals: int, try_ms: int) -> "tuple[bool, list[st
 
 
 def test_a_card_that_a_reset_caught_in_a_write_gets_more_tries():
-    """On 2027-01-01 a reset in the middle of a write left the second Presto's card refusing once or twice."""
     mounted, messages, _ = mounted_with_a_busy_card(refusals=2, try_ms=60)
     assert mounted
     assert messages == ["storage: microSD card mounted at /sd, at try 3"]
@@ -190,7 +189,8 @@ def test_a_card_that_never_answers_keeps_the_start_waiting_for_two_seconds():
     mounted, messages, took_ms = mounted_with_a_busy_card(refusals=1_000, try_ms=60)
     assert not mounted
     assert messages == ["storage: no microSD card mounted at /sd: OSError: no SD card"]
-    assert 2_000 <= took_ms <= 2_200, took_ms
+    # The last try starts within the two seconds, and takes its 60 ms.
+    assert 1_850 <= took_ms <= 2_060, took_ms
 
 
 def test_slow_tries_never_keep_the_watchdog_waiting():
