@@ -12,7 +12,6 @@ without the Presto.
 import os
 import tempfile
 import threading
-import time
 import unittest
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -242,21 +241,28 @@ def pseudo_terminal() -> "Iterator[str]":
 @unittest.skipUnless(hasattr(os, "openpty"), "needs a pseudo-terminal, which only POSIX systems have")
 class LastLineTest(unittest.TestCase):
     def test_a_line_just_before_the_port_goes_is_kept(self):
-        """pyserial drops what a read has gathered when the port goes in the middle of it."""
+        """pyserial drops what a read has gathered when the port goes in the middle of it. The port goes as soon as the
+        line is in the log here, and a read that waits for more would take three times as long as this is ready to."""
         controller, device = os.openpty()
-        port = open_presto_port(os.ttyname(device))
+        port = serial.Serial(os.ttyname(device), BAUD_RATE, timeout=30)
         os.close(device)
+        logged = threading.Event()
+        lines: "list[str]" = []
+
+        def write_line(line: str):
+            lines.append(line)
+            if "restarting" in line:
+                logged.set()
 
         def restart_the_presto():
             os.write(controller, b"Miasma [  55.193] update: restarting to install release 7\r\n")
-            time.sleep(0.2)
+            logged.wait(10)
             os.close(controller)
 
-        lines: "list[str]" = []
         presto = threading.Thread(target=restart_the_presto)
         presto.start()
         run_logger(
-            lambda: port, lines.append, lambda: not any("PORT LOST" in line for line in lines), lambda seconds: None
+            lambda: port, write_line, lambda: not any("PORT LOST" in line for line in lines), lambda seconds: None
         )
         presto.join()
         self.assertEqual(lines[1], "Miasma [  55.193] update: restarting to install release 7")
