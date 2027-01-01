@@ -12,7 +12,7 @@ import struct
 from miasma.manifest import hmac_sha256, manifest_steps
 
 KEY = "a key that only the tests use, and no Presto"
-FIRMWARE = "b96a8cbe3ff0b22213141e3d3810e8217a288b89"
+FIRMWARE = "the firmware that the tests are for"
 SEQUENCE = 1_798_761_600
 FILES = (
     ("LICENSE", b"Do as you like.\n"),

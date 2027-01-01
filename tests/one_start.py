@@ -4,10 +4,11 @@ host/test_fire_drills.py runs this on the MicroPython Unix port, once for each s
 the chip's scratch registers carries over, as on the Presto. The flash is a folder, and the release that starts is the
 code in it. The chip, the clock, the radio and the web server are fakes, and the boot stage is the real one.
 
-It takes one argument, a JSON object:
+It reads a JSON object from its input, because the Unix port stops at an argument of more than 255 bytes:
 
 - `root` is the folder that stands for the flash, and `served` the one that the web server serves.
 - `registers` holds what `machine.mem_backup()` kept, or null after a power cut.
+- `firmware` is what the firmware's `version` module says it was built from.
 - `online` says whether the Presto can reach its network.
 - `power_cut_ms` and `power_cut_feeds` end the run after that long, or after that many feeds of the watchdog.
 
@@ -21,7 +22,7 @@ import json
 import os
 import sys
 
-settings = json.loads(sys.argv[1])
+settings = json.loads(sys.stdin.read())
 here = os.getcwd()
 sys.path[:] = [here + "/tests/fakes", here + "/boot", here + "/tests"]
 
@@ -31,8 +32,7 @@ import fake_chip
 from boot_stage import start
 from boot_stage.note import note_registers
 
-# The firmware that the fire drills' releases are for, and a time after all of them were built.
-FIRMWARE = "b96a8cbe3ff0b22213141e3d3810e8217a288b89"
+# A time after all of the fire drills' releases were built.
 NOW_S = 1_800_000_000
 
 
@@ -43,7 +43,7 @@ class PowerCut(BaseException):
 class Firmware:
     """The firmware's `version` module."""
 
-    PIMORONI_PICO_SHA = FIRMWARE
+    PIMORONI_PICO_SHA = settings["firmware"]
 
 
 def serve(method: str, url: str, tls_context=None, max_body_bytes: int = 0, timeout_ms: int = 0):

@@ -84,12 +84,14 @@ class Presto:
             "root": str(self.root),
             "served": str(self.served),
             "registers": self.registers,
+            "firmware": FIRMWARE,
             "online": self.online,
             "power_cut_ms": run_for_ms,
             "power_cut_feeds": power_cut_feeds,
         }
         completed = subprocess.run(
-            ["micropython", "-X", "heapsize=32M", "tests/one_start.py", json.dumps(settings)],
+            ["micropython", "-X", "heapsize=32M", "tests/one_start.py"],
+            input=json.dumps(settings),
             cwd=REPOSITORY,
             capture_output=True,
             text=True,

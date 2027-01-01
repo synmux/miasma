@@ -5,7 +5,7 @@ telemetry which release it runs and how far the boot stage trusts it, as `miasma
 cannot have the release yet, so whichever Presto reports it as confirmed is the one that tried it.
 
 The broker and the topic come from the config file that the Prestos read. Listening takes three kinds of MQTT 3.1.1
-packet, so this sends and reads them itself: http://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html
+packet, so this sends and reads them itself: https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html
 """
 
 import json
