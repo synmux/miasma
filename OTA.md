@@ -1,12 +1,12 @@
 # Over-the-air updates for Miasma
 
-A plan, written on 2026-12-31. Nothing here is built, and nothing was run on the Presto. This is the short version, with the reasons. The wiki's [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) page has the detail to build from, and wins where the two differ.
+How Miasma updates itself over Wi-Fi. It was planned on 2026-12-31 and built on 2027-01-01, after syn approved the plan. This is the short version, with the reasons. The wiki's [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) page has the detail, says what has been tested on a Presto and what hasn't, and wins where the two differ.
 
 ## The short answer
 
-- **There is no standard way to do this on a Presto.** MicroPython has a proper mechanism on ESP32 and none on the RP2350. So we build a small one, out of parts Miasma mostly has already.
+- **There is no standard way to do this on a Presto.** MicroPython has a proper mechanism on ESP32 and none on the RP2350. So Miasma has a small one of its own, out of parts that it mostly had already.
 - **Not Senko.** It overwrites the running files one at a time, can't roll back, and is GPL-3.0, which this repository doesn't allow.
-- **The plan:** keep whole releases side by side on the flash. The Presto notices a new one, restarts, installs it before the display starts, and runs it on trial. If the new release crashes, hangs, or can't prove that it could install the next one, the Presto goes back to the old one by itself.
+- **How it works:** keep whole releases side by side on the flash. The Presto notices a new one, restarts, installs it before the display starts, and runs it on trial. If the new release crashes, hangs, or can't prove that it could install the next one, the Presto goes back to the old one by itself.
 - **HTTPS carries the files. MQTT carries the "check now" and the report back.** If a nudge gets lost, a check every six hours catches up.
 - **This updates Miasma, not the firmware.** MicroPython itself still needs a USB cable. The Presto keeps the firmware it leaves with, so it should leave with the newest one there is (see [Firmware](#firmware)).
 
@@ -24,7 +24,7 @@ These were checked against their current source and documentation on 2026-12-31.
 | [`mip`](https://docs.micropython.org/en/latest/reference/packages.html)        | The official package installer                                                                                                                                                                                                          | Overwrites files in place and can't roll back. Good on a desk, wrong for this                                                            |
 | [Senko](https://github.com/RangerDigital/senko)                                | A 2021 library that syn suggested                                                                                                                                                                                                       | No, as explained below                                                                                                                   |
 
-Senko isn't really tied to the ESP chips, and would probably run with small changes. The trouble is what it does. It downloads each file into memory as text, so it can't carry the splash PNG. It writes straight over the live copy, and a file that fails to download is skipped without a word. A power cut half-way leaves half of one version and half of another, with nothing to put it right. It also has no signature check. Its one good idea, comparing hashes, is in this plan.
+Senko isn't really tied to the ESP chips, and would probably run with small changes. The trouble is what it does. It downloads each file into memory as text, so it can't carry the splash PNG. It writes straight over the live copy, and a file that fails to download is skipped without a word. A power cut half-way leaves half of one version and half of another, with nothing to put it right. It also has no signature check. Its one good idea, comparing hashes, is in this design.
 
 The approach below is the usual pattern for updating devices nobody can reach, done at the level of Python files instead of firmware images.
 
@@ -52,7 +52,7 @@ sequenceDiagram
 ### On the flash
 
 ```plaintext
-/main.py                    the boot stage: picks a release and starts it
+/main.py, /boot_stage/      the boot stage: picks a release and starts it
 /secrets.py                 Wi-Fi, MQTT, the update address and the update key
 /state.json                 which release is confirmed, on trial or rejected
 /factory/                   the release that `just deploy` wrote over USB
@@ -60,18 +60,18 @@ sequenceDiagram
 /releases/1798848000.partial/   one that is still being unpacked
 ```
 
-A release is everything Miasma needs: the `miasma` package, the images, the four third-party drivers, and the licence texts of Miasma and those drivers, because the MIT licence has to travel with every copy. Today that is 81 files and 885 KB. The Presto's file system is 14 MB, so it can hold the factory release and several others with room to spare.
+A release is everything Miasma needs: the `miasma` package, the images, the four third-party drivers, and the licence texts of Miasma and those drivers, because the MIT licence has to travel with every copy. That is about 90 files. The Presto's file system is 14 MB, so it can hold the factory release and several others with room to spare.
 
 Nothing ever changes a finished release. A new one is built under a `.partial` name and gets its real name in one rename at the end, so a power cut leaves either the old state or the new one.
 
-**The boot stage** is a small `/main.py` that no update can replace. It counts the boot, picks a release, starts the watchdog, and turns a crash into a restart. That last part is worth having even without OTA, because today a crash freezes the screen until somebody pulls the plug.
+**The boot stage** is a small program that no update can replace. It starts the watchdog, counts the boot, picks a release, and turns a crash into a restart. That last part is worth having even without OTA, because a crash used to freeze the screen until somebody pulled the plug.
 
 ### What gets published
 
 There are two files for each release:
 
-- **The pack**: all 81 files joined end to end and gzipped, which comes to 300 KB. The firmware can already unpack gzip.
-- **The manifest**: a 10 KB text file. Its first line is an HMAC-SHA256 signature, and the rest is JSON with the sequence number, version, commit, the firmware it was tested on, and a list of packs. Each pack has its size, its SHA-256, and the size and SHA-256 of every file in it. There is only one pack today, but it is a list from the start, because the format freezes once a Presto leaves and a co-processor would need a pack of its own.
+- **The pack**: all the files joined end to end and gzipped, which comes to 300 KB. The firmware can already unpack gzip.
+- **The manifest**: an 11 KB text file. Its first line is an HMAC-SHA256 signature, and the rest is JSON with the sequence number, version, commit, the firmware it was tested on, and a list of packs. Each pack has its size, its SHA-256, and the size and SHA-256 of every file in it. There is only one pack today, but it is a list from the start, because the format freezes once a Presto leaves and a co-processor would need a pack of its own.
 
 The first design stored every file separately and fetched only those that had changed. One pack is simpler: one request, one TLS handshake, and one hash to check before anything touches the flash. The cost is 300 KB for a one-line fix, which is fine for something this rare.
 
@@ -82,22 +82,22 @@ The first design stored every file separately and fetched only those that had ch
 - **MQTT:** a new command, `{"action": "check_update"}`, which works just like `check_config`. It only asks for a check, so somebody who got into the broker could not install anything with it.
 - **HTTPS:** the monitor asks whether the manifest has changed every six hours. This is the same kind of request as the config check, which runs 144 times a day already, so four more cost next to nothing.
 
-The Presto ignores retained commands today, and that should stay. If it is offline when the nudge goes out, the six-hour check finds the release anyway.
+The Presto ignores retained commands, as it always has. If it is offline when the nudge goes out, the six-hour check finds the release anyway.
 
 The Presto only restarts once it has seen a correctly signed manifest with a newer sequence. It shows a short "updating" page first.
 
 ### The install
 
-The install runs after the restart and before the display starts. It has to, because on this firmware a flash write while the display runs hangs the Presto. It also means that no sensor reading is competing for time. The screen stays dark meanwhile. A guess is one to three minutes, mostly Wi-Fi, and that needs timing on the Presto.
+The install runs after the restart and before the display starts. It has to, because on this firmware a flash write while the display runs hangs the Presto. It also means that no sensor reading is competing for time. The screen stays dark meanwhile.
 
 1. Join Wi-Fi, set the clock, and fetch the manifest. Check its signature, sequence, firmware and paths.
 2. Fetch the pack into memory. Miasma already does this with a 189 KB certificate bundle. Check its SHA-256.
 3. Unpack it into `.partial`, then read every file back from flash and check its hash.
 4. Rename the directory, record it as "on trial", and restart.
 
-If any step fails, the old release starts as normal and the Presto tries again later, waiting longer each time. About 3 in 10 single Wi-Fi joins fail even in syn's own room, so failed attempts are expected and must not count against the release.
+If any step fails, the old release starts as normal and the Presto tries again after half an hour, then after longer waits of up to six hours. `check_update` skips the wait. About 3 in 10 single Wi-Fi joins fail even in syn's own room, so failed attempts are expected and must not count against the release.
 
-An ordinary power-up skips all this, so the screen still comes up quickly after a power cut. A boot that follows a crash or a hang does check first. That way a release that crashes on start-up can still receive its own fix.
+An ordinary power-up skips all this, so the screen still comes up quickly after a power cut. A boot that follows a crash or a hang does check first. That way a release that crashes on start-up can still receive its own fix. An updater that hangs is the exception: a marker file makes the next start skip it, so that Miasma still shows its readings.
 
 ### The trial
 
@@ -119,7 +119,9 @@ A new release has to do three things to be confirmed:
 2. **Stay up for ten minutes** with the monitor running.
 3. **Check the manifest from the running monitor**, so that the six-hour check and the MQTT nudge are known to work.
 
-The first design had the second and third. The first is new. Without it, a release with a broken installer passes its trial and is then stuck for good.
+The first design had the second and third. Without the first, a release with a broken installer passes its trial and is then stuck for good.
+
+Once it has all three, the Presto restarts one more time, because only the boot stage can write the confirmation down. The plan had no such restart. A simulated Presto that somebody switched off every night showed why it needs one: it never confirmed a good release, and threw it away after ten nights.
 
 Running out of time isn't the same as failing. If Mog's internet goes down for a day in the middle of a trial, the Presto goes back to the old release, and tries the new one again once the old one can reach the host. After three such tries it gives up on that release.
 
@@ -129,17 +131,15 @@ One more safety net: if the monitor hasn't managed a single good check in 24 hou
 
 ### How "it worked" gets remembered
 
-The first design left this undecided: the boot stage has to record that a trial passed, but can't write to flash while the display runs.
-
-MicroPython 1.29 has an answer, [`machine.mem_backup()`](https://docs.micropython.org/en/v1.29.0/library/machine.html). It gives access to a few dozen bytes that survive a restart but not a power cut. The running release leaves its note there ("proven", "restarting to update", "crashed"), and the boot stage reads it at the next start and saves it to flash before the display comes up. No extra restart is needed. If the power goes first, the note is lost, and the release simply proves itself again.
+The boot stage has to record that a trial passed, but nothing can write to flash while the display runs. MicroPython 1.29 has an answer, [`machine.mem_backup()`](https://docs.micropython.org/en/v1.29.0/library/machine.html). It gives access to a few dozen bytes that survive a restart but not a power cut. The running release leaves its note there ("proven", "restarting to update", "crashed"), and the boot stage reads it at the next start and saves it to flash before the display comes up. If the power goes first, the note is lost, and the release simply proves itself again.
 
 The same bytes tell a planned restart, a crash and a power cut apart, which `machine.reset_cause()` can't do.
 
 ### The watchdog and the USB cable
 
-The boot stage starts the RP2350's watchdog, which resets the Presto if Miasma stops feeding it for 16.8 seconds. That turns a hang into a restart. Every long wait has to feed it, including the 10-second splash and the sensor check.
+The boot stage starts the RP2350's watchdog, which resets the Presto if Miasma stops feeding it for 16 seconds. That turns a hang into a restart. Every long wait has to feed it, including the 10-second splash and the sensor check. So does loading Miasma itself, which took a real Presto 10.3 seconds in one go and now happens in five parts.
 
-The first design assumed that nothing can stop the watchdog once it runs, and so planned a "service setting" to keep it off on the desk. The chip does have an off switch: Raspberry Pi's own SDK turns it off by clearing one bit, and MicroPython can write that bit. So when `mpremote` sends Ctrl-C, the boot stage switches the watchdog off and hands over the REPL. `just cycle`, `just backup` and the rest should then work as they do now, with no setting to forget. This is from reading the source, and needs one test on the Presto.
+MicroPython can't stop the watchdog, but the chip has an off switch: Raspberry Pi's own SDK clears one bit, and MicroPython can write that bit. So when `mpremote` sends Ctrl-C, the boot stage switches the watchdog off and hands over the REPL. The switch works on syn's second Presto. So there is no setting for the desk that somebody could forget before the Presto leaves.
 
 ### Who can publish
 
@@ -152,21 +152,21 @@ Each Presto has its own key and its own manifest. The Presto refuses absolute pa
 
 ### Reporting back
 
-The telemetry gains the running sequence, its state (factory, trial or confirmed), and the last rejected release with the reason. The last line of a crash's traceback goes to the microSD card, because the flash is off limits while the display runs, and is reported after the restart. The engineering screen shows the same. The first design put this in the web server's request log, before MQTT existed. Using MQTT means any plain file host will do.
+The telemetry has the running sequence, its state (factory, trial or confirmed), why updates don't come if they don't, and the last rejected release with the reason. The last line of a crash's traceback goes to the microSD card, because the flash is off limits while the display runs, and is reported after the restart. The engineering screen shows the same. The first design put this in the web server's request log, before MQTT existed. Using MQTT means any plain file host will do.
 
 ## What changed from the first design
 
-| First design, 2026-12-15                    | This plan                                             | Why                                            |
+| First design, 2026-12-15                    | What was built                                        | Why                                            |
 | ------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------- |
 | Separate files, fetch only the changed ones | One gzipped pack                                      | One request, one check, much less code         |
 | A counter for the sequence                  | Unix time of the build                                | Nothing to keep in step, and USB builds fit in |
 | Every boot checks for an update             | Only planned restarts, trials and boots after a crash | No dark wait after a power cut                 |
 | Trial: ten minutes and one manifest check   | The same, plus a full rehearsal install               | Catches a broken installer                     |
-| Recording a passed trial: undecided         | Backup memory, saved at the next boot                 | No flash write while the display runs          |
+| Recording a passed trial: undecided         | Backup memory, saved at one more restart              | No flash write while the display runs          |
 | A setting that keeps the watchdog off       | Ctrl-C switches it off                                | Nothing to forget before the Presto leaves     |
 | Reports in the web server's log             | Reports over MQTT                                     | Any static host works                          |
 
-The releases side by side, the boot stage that is never updated, the signed manifest, the single rename and the factory fallback all stay as they were. The wiki page and AGENTS.md were updated to match on 2026-12-31.
+The releases side by side, the boot stage that is never updated, the signed manifest, the single rename and the factory fallback all stay as they were.
 
 ## What OTA can't fix
 
@@ -184,10 +184,10 @@ If Mog's Presto ever does need new firmware, the realistic route is Mog, a lapto
 
 So the firmware it leaves with matters, and there is news on that:
 
-- **The hang on flash writes is a Pimoroni bug, not a law of nature.** It arrived with firmware v2.0.0, which the Presto runs. It is [issue 121](https://github.com/pimoroni/presto/issues/121), and [pull request 122](https://github.com/pimoroni/presto/pull/122) fixes it. It was reported on 30 September, the fix was written the same night, and a user confirmed on 23 October that it works. Nothing has happened on it since, and it isn't merged or released. This plan works with or without it.
-- **MicroPython 1.30 came out today.** It makes TLS handshakes faster and brings many security fixes. Pimoroni hasn't released a Presto build on it yet. When Miasma does move, note that `mpremote` 1.30 no longer soft-resets the board before each command. Miasma's recipes rely on that reset to stop the display before they write to flash, so they will need a small change.
+- **The hang on flash writes is a Pimoroni bug, not a law of nature.** It arrived with firmware v2.0.0, which the Presto runs. It is [issue 121](https://github.com/pimoroni/presto/issues/121), and [pull request 122](https://github.com/pimoroni/presto/pull/122) fixes it. It was reported on 30 September, the fix was written the same night, and a user confirmed on 23 October that it works. Nothing has happened on it since, and it isn't merged or released. Updates work with or without it.
+- **MicroPython 1.30 came out on 2026-12-31.** It makes TLS handshakes faster and brings many security fixes. Pimoroni hasn't released a Presto build on it yet. When Miasma does move, note that `mpremote` 1.30 no longer soft-resets the board before each command. Miasma's recipes rely on that reset to stop the display before they write to flash, so they will need a small change.
 
-The advice is to take the newest release that Pimoroni has published before the Presto leaves, soak it, and then freeze it. The fix would be good to have, but it isn't worth holding the Presto back for, because this plan never writes to the flash while the display runs.
+The advice is to take the newest release that Pimoroni has published before the Presto leaves, soak it, and then freeze it. The fix would be good to have, but it isn't worth holding the Presto back for, because Miasma never writes to the flash while the display runs.
 
 ### Wi-Fi at Mog's
 
@@ -203,19 +203,19 @@ A second network read from a file on the microSD card would be a good later addi
 
 Most useful first.
 
-| What                                                                                                    | What it buys                                                                                                                                                                                                                   | State                 |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
-| **A Cloudflare R2 bucket on a hostname that syn owns**, with a token that can write only to that bucket | `just release` can publish without anyone copying files about. The hostname goes in `secrets.py`, so it has to outlast any one host. Staying behind Cloudflare keeps to the certificate authorities that Miasma already trusts | Agreed, to be created |
-| **One 1Password item per Presto** for its update key                                                    | The key never appears in the repository in the clear                                                                                                                                                                           | To be created         |
-| **A second Presto that stays with syn.** A bare one is enough, because Miasma runs without sensors      | Every release proves itself on the desk before Mog's Presto sees it                                                                                                                                                            | syn has one           |
-| **An alert when Mog's Presto goes quiet**, fed from the MQTT broker                                     | syn finds out before Mog does                                                                                                                                                                                                  | Recommended           |
-| **A smart plug at Mog's that syn can control**                                                          | Clears a stuck bus from a distance, which no software can do                                                                                                                                                                   | Nice to have          |
+| What                                                                                                    | What it buys                                                                                                                                                                                                                   | State            |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| **A Cloudflare R2 bucket on a hostname that syn owns**, with a token that can write only to that bucket | `just release` can publish without anyone copying files about. The hostname goes in `secrets.py`, so it has to outlast any one host. Staying behind Cloudflare keeps to the certificate authorities that Miasma already trusts | syn is making it |
+| **One 1Password item per Presto** for its update key                                                    | The key never appears in the repository in the clear                                                                                                                                                                           | To be created    |
+| **A second Presto that stays with syn.** A bare one is enough, because Miasma runs without sensors      | Every release proves itself on the desk before Mog's Presto sees it                                                                                                                                                            | syn has one      |
+| **An alert when Mog's Presto goes quiet**, fed from the MQTT broker                                     | syn finds out before Mog does                                                                                                                                                                                                  | Recommended      |
+| **A smart plug at Mog's that syn can control**                                                          | Clears a stuck bus from a distance, which no software can do                                                                                                                                                                   | Nice to have     |
 
 The existing MQTT broker is enough for the nudge and the reports. Cloudflare doesn't cache JSON by default, which is right for the manifest and the config file, because a cached copy would hide a new release.
 
 Moving the config file means a new address in the code, so the copy on syn.horse stays until every Presto runs the new one.
 
-A Raspberry Pi on the Presto's USB port would solve everything, firmware included. It is also the box that syn set out to get rid of, so this plan leaves it out.
+A Raspberry Pi on the Presto's USB port would solve everything, firmware included. It is also the box that syn set out to get rid of, so this design leaves it out.
 
 ## The workflow
 
@@ -223,62 +223,44 @@ A Raspberry Pi on the Presto's USB port would solve everything, firmware include
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `just deploy`, `just cycle`       | Same command. They check the clock, write the boot stage and `/factory/`, and make that release the one that runs |
 | `just run`                        | None. No boot stage, no watchdog and no update checks                                                             |
-| `just release`                    | New. Runs the checks, refuses uncommitted changes, then builds, signs and uploads for the bench Presto            |
-| `just promote`                    | New. Signs the _same_ pack for Mog's Presto, and refuses unless the bench one has reported it as confirmed        |
-| `just zero-restarts`, `just soak` | Need a small change, because the boot stage takes over the boot count                                             |
+| `just release`                    | Runs the checks, refuses uncommitted changes, then builds, signs and uploads for the bench Presto                 |
+| `just promote`                    | Signs the _same_ pack for Mog's Presto, and refuses unless the bench one has reported it as confirmed             |
+| `just zero-restarts`, `just soak` | Same commands. The boot stage keeps the boot count now                                                            |
 | `just mip`                        | No longer needed to set up a device, because each release carries its drivers                                     |
 
-## Order of work
+## What is left
 
-Each step is useful by itself, so the work can stop after any of them.
+The code is built and passes its tests, and a simulated Presto comes through every fire drill below. The [wiki page](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested) lists what has run on a real one. What is left before the Presto goes to Mog:
 
-1. **Try the unknowns on the Presto**, with throwaway scripts (listed below).
-2. **The boot stage, release directories and watchdog**, with `just deploy` changed to match. This alone fixes "a crash freezes the screen".
-3. **The bucket, the updater and `just release`**, with the config file moved to the bucket too. The updater is tested on the Unix port first, with power cuts at every flash write.
-4. **The trial rules, the MQTT command and the reports.**
-5. **Fire drills**, then a soak of the exact factory release that will ship.
-
-### To try on the Presto first
-
-- Do notes in `machine.mem_backup()` survive a restart and a watchdog reset, and vanish on a power cut?
-- Does clearing the watchdog's enable bit really stop it, and do `mpremote`'s commands work afterwards?
-- How long do the join, the download, the unpacking and the read-back take, and what is the longest stretch between watchdog feeds?
-- Does the 3.3 V supply hold up with Wi-Fi and flash writes running together?
+1. **Real updates on the second Presto**, and the fire drills with real releases. The bucket is there, at `miasma.syn.horse`, and the second Presto has already thrown out a crash and two kinds of hang by itself.
+2. **The config file**, which still has to move to the bucket.
+3. **A soak** of the boot stage and the exact factory release that will ship.
 
 ### Fire drills
 
-Publish each of these on purpose, and check that the Presto ends up on a good release with nobody touching it:
+`just test-host` runs each of these on a simulated Presto, and checks that it ends up on a good release with nobody touching it:
 
-- a syntax error, a crash at import, and a crash a minute after start-up
+- a syntax error, a crash at import, and a crash some time after start-up
 - a loop that never feeds the watchdog
 - a release that can't join Wi-Fi
 - **a release whose installer is broken but whose monitor is fine**
 - a bad signature, a bad hash, an older sequence, a sequence far in the future, and a pack that is cut short
-- the plug pulled at each stage of an install and a trial
+- the plug pulled at eight points of an install
 - the Wi-Fi switched off for more than a day during a trial, then back on
-- `just cycle` against a Presto with its watchdog running
+- a Presto that somebody switches off every night
 
 ## Decisions
 
-syn settled these on 2026-12-31:
+syn settled these on 2026-12-31 and 2027-01-01:
 
-- **Releases live on Cloudflare R2**, and the config file moves there from syn.horse at the same time.
+- **Build it**, and try it on the second Presto.
+- **Releases live on Cloudflare R2**, and the config file moves there from syn.horse too. syn makes the bucket.
 - **The second Presto tests every release first.** It has no sensors to speak of yet, which doesn't matter for testing updates.
 - **The update key may sit in the encrypted backups**, although this public repository tracks them.
 
 Still to settle:
 
-1. **When to start building.** Nothing gets built until syn asks.
-2. **What Mog can do on site.** Pulling the plug is enough for everything here. Copying a firmware file from a laptop would be a bonus.
+1. **What Mog can do on site.** Pulling the plug is enough for everything here. Copying a firmware file from a laptop would be a bonus.
+2. **Which firmware the Presto leaves with.** The advice is above, under "Firmware".
 
-## What was checked, and how
-
-**Tested on a desktop build of MicroPython 1.29.0, not on the Presto:**
-
-- The current release was packed, then unpacked with the firmware's own `deflate` module. All 81 files matched their hashes.
-- An HMAC-SHA256 written with `hashlib` alone passed two of the published test vectors ([RFC 4231](https://www.rfc-editor.org/rfc/rfc4231), cases 2 and 6).
-- On a simulated littlefs flash holding two releases of 76 small files each, the power was cut at every flash operation of a directory rename and of a state file replacement, both cleanly and half-way through a write. Every cut left either the old version or the new one, complete. The first design listed the directory rename as untested.
-
-**Read in the source, not yet tried on the Presto:** the backup memory, the watchdog's off switch, and the reformat when the flash won't mount.
-
-**Guesses:** the one to three minutes of dark screen, and the trial limits (three crashes, ten boots, ten minutes, 24 hours, three tries).
+The trial limits (three crashes, ten starts, ten minutes, 24 hours, three tries) are still first guesses.
