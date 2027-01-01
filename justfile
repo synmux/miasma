@@ -60,7 +60,7 @@ check: lint typecheck compile test test-host
 up:
     git fetch --all --prune --tags --prune-tags --recurse-submodules=yes
     git pull --all --prune --rebase
-    git submodule update --remote
+    git submodule update
 
 # Lint and check formatting with ruff
 lint:
