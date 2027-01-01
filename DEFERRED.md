@@ -181,7 +181,7 @@ Importing the application takes about 10 s of the 36 s to the first reading, and
 
 **Waits for:** syn, to say when to build it, and for a check that the sensor is sound.
 
-syn took gas out of the verdicts on 2027-01-01, because its reading wanders too much for fixed numbers, and chose a learned baseline that keeps learning as the way back in. Until then, gas has a level only when the config file gives `verdicts.gas_kohm`, so leaving that key out keeps it out of every verdict. A running Presto keeps the old levels until it has loaded the new file, so look for `config: loaded` in its log. The Verdicts tile then shows the resistance alone, once the sensor has settled. `remote/config.example.json` still holds example numbers, so delete the key from a live file that starts as a copy of it.
+syn took gas out of the verdicts on 2027-01-01, because its reading wanders too much for fixed numbers, and chose a learned baseline that keeps learning as the way back in. Until then, gas has a level only when the config file gives `verdicts.gas_kohm`, so leaving that key out keeps it out of every verdict. A running Presto keeps the old levels until it has loaded the new file, and then logs `config: gas limits removed`. The Verdicts tile then shows the resistance alone, once the sensor has settled. `remote/config.example.json` still holds example numbers, so delete the key from a live file that starts as a copy of it.
 
 What the dev Presto's card logs from 2026-12-17 to 2027-01-01 showed, over 14.2 days of judged minutes:
 
