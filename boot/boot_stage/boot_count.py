@@ -1,16 +1,9 @@
 """Count the Presto's boots in RESTARTS.txt on its flash, so that a brownout overnight leaves a trace.
 
-`src/main.py` calls `count_boot()` before the application starts, so every start of main.py from flash adds one.
-That covers power-on, the resets that `just reset` and `just deploy` send, a soft reset at the REPL, and any reset the
-RP2350 makes by itself, such as one after a brownout. Note the count before a soak test and compare it afterwards.
-`just restarts` prints it.
-
-Under `just run`, main.py runs from the /remote mount, and `just run` must never write to flash. `count_boot()`
-therefore counts only when `miasma.storage.running_from_flash()` says the working directory is the flash root.
-
-The new count goes to a temporary file first, and a rename then puts that file in RESTARTS.txt's place, as
-`miasma.storage.replace_file_text()` does. The Presto's flash holds littlefs, whose rename replaces the old file in one
-step, so a brownout during the write leaves the previous count in place.
+The boot stage calls `count_boot()` before it starts a release, so every start from the flash adds one. That covers
+power-on, the resets that `just reset` and `just deploy` send, a soft reset at the REPL, a crash or a hang of the
+release, and any reset the RP2350 makes by itself, such as one after a brownout. Note the count before a soak test and
+compare it afterwards. `just restarts` prints it. `just run` starts Miasma without the boot stage, so it counts nothing.
 
 `just zero-restarts` sets the count to 0 before a soak test. It calls `request_count_reset()` on the Presto, which
 writes the word in `RESET_REQUEST` in place of the count, then resets the Presto. The boot that follows finds the word,
@@ -18,10 +11,7 @@ writes 0, and does not count itself, so the Presto runs from flash with a count 
 in through the Presto's own code, so a Presto running older code fails with ImportError and keeps its count.
 """
 
-import os
-
-from miasma.console import log
-from miasma.storage import read_saved_text, replace_file_text, running_from_flash
+from boot_stage.files import read_saved_text, replace_file_text
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -67,23 +57,13 @@ def request_count_reset(path: str = RESTARTS_PATH) -> None:
     replace_file_text(path, f"{RESET_REQUEST}\n")
 
 
-def count_boot(
-    path: str = RESTARTS_PATH,
-    working_directory: "str | None" = None,
-    report: "Callable[[str], object]" = log,
-) -> "int | None":
-    """Count this boot in `path` and report the new count, if main.py runs from the flash root.
+def count_boot(path: str = RESTARTS_PATH, report: "Callable[[str], object]" = print) -> "int | None":
+    """Count this boot in `path` and report the new count.
 
     When `path` holds RESET_REQUEST, set the count to 0 instead, report that, and return 0, so this boot is not
-    counted. Returns the new count, or None when nothing was counted. A failure is reported, not raised, because the count must
-    never stop Miasma from starting. `working_directory` defaults to `os.getcwd()`, and `report` to
-    `miasma.console.log`, which writes to the serial console.
+    counted. Returns the new count, or None when nothing was counted. A failure is reported, not raised, because the
+    count must never stop a release from starting.
     """
-    if working_directory is None:
-        working_directory = os.getcwd()
-    if not running_from_flash(working_directory):
-        report(f"boot not counted in {path}, because Miasma runs from {working_directory}, not from flash")
-        return None
     try:
         if read_saved_text(path) == RESET_REQUEST:
             replace_file_text(path, "0\n")

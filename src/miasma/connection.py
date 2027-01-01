@@ -75,6 +75,11 @@ class NetworkError(OSError):
     """A network failure, with a message that names what failed."""
 
 
+def describe_error(error: BaseException) -> str:
+    """An error's type and message on one line, for the log."""
+    return f"{type(error).__name__}: {error}".replace("\n", " ").strip()
+
+
 _default_addresses = None
 
 

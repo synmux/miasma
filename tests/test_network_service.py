@@ -2,16 +2,19 @@
 
 import json
 
+from fake_boot_link import FakeBootLink
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
 from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_COMMANDS_ALLOWED
+from sample_release import FIRMWARE, KEY, SEQUENCE, manifest_fields, signed
 
-from miasma.commands import CHECK_CONFIG, CommandHandler
+from miasma.boot_link import UPDATE
+from miasma.commands import CHECK_CONFIG, CHECK_UPDATE, CommandHandler
 from miasma.connection import NetworkError
 from miasma.local_time import epoch_from_civil
 from miasma.log_relay import LogRelay
-from miasma.mqtt import disconnect_packet, publish_packet
+from miasma.mqtt import InboundMessage, disconnect_packet, publish_packet
 from miasma.mqtt_link import MqttLink
 from miasma.network_service import FAULT_PAUSE_MS, LOG_LINES_PER_TICK, OPERATION_TIMEOUT_MS, NetworkService
 from miasma.network_time import NTP_SERVERS, NetworkTime, NtpError
@@ -19,6 +22,7 @@ from miasma.network_time import RETRY_DELAYS_MS as TIME_RETRY_DELAYS_MS
 from miasma.remote_config import CHECK_INTERVAL_MS, CONFIG_URL, RETRY_DELAYS_MS, ConfigPoller
 from miasma.telemetry import TELEMETRY_INTERVAL_MS
 from miasma.trust_bundle import TRUST_BUNDLE_URL, TrustBundle
+from miasma.update_check import UpdateCheck
 
 
 class StubLink:
@@ -655,6 +659,99 @@ def test_a_fault_inside_an_operation_counts_as_its_failure_so_it_backs_off():
     assert "MemoryError" in bundle.last_problem
     assert not bundle.due()
     assert len(messages.containing("network: MemoryError: memory allocation failed")) == 1, messages.lines
+
+
+UPDATE_URL = "https://updates.example.org/bench/manifest.json"
+
+
+def update_service(*answers, link: "StubLink | None" = None, clock: "Clock | None" = None, highest: int = SEQUENCE):
+    """A service whose config check succeeds, then checks for an update with `answers`. Returns what it restarted for
+    as well."""
+    server = FakeHttpServer(("GET", response(body=PUBLISHED)), *answers)
+    messages = Messages()
+    restarts = []
+    service = NetworkService(
+        StubLink() if link is None else link,
+        Clock() if clock is None else clock,
+        poller=ConfigPoller(report=messages),
+        request=server,
+        report=messages,
+        update_check=UpdateCheck(
+            FakeBootLink(sequence=SEQUENCE - 1_000, highest=highest),  # pyright: ignore[reportArgumentType] - a stand-in
+            UPDATE_URL,
+            KEY,
+            FIRMWARE,
+            lambda: SEQUENCE,
+            messages,
+        ),
+        on_update=lambda reason, words: restarts.append((reason, words)),
+    )
+    return service, server, messages, restarts
+
+
+def test_the_update_check_follows_the_config_and_uses_the_built_in_roots():
+    """The updater has only those roots, so a check that needed the trust bundle would prove nothing about it."""
+    service, server, messages, restarts = update_service(("GET", response(body=signed(manifest_fields()))))
+    service.trust_bundle = TrustBundle(report=messages, make_context=RecordingContext)
+    server.answer(("GET", response(body=BUNDLE)))
+    tick_times(service, 20)
+    assert [request[1] for request in server.requests][:3] == [CONFIG_URL, UPDATE_URL, TRUST_BUNDLE_URL]
+    assert restarts == []
+    assert "update checked 0 min ago" in service.status_text(), service.status_text()
+
+
+def test_a_newer_release_restarts_the_presto_from_the_next_tick():
+    service, _, _, restarts = update_service(("GET", response(body=signed(manifest_fields()))), highest=0)
+    for _ in range(20):
+        service.tick()
+        advance(20)
+        if restarts:
+            break
+    assert len(restarts) == 1 and restarts[0][0] == UPDATE and str(SEQUENCE) in restarts[0][1], restarts
+
+
+def test_an_update_check_that_fails_holds_nothing_up_and_shows_in_the_status():
+    service, _, messages, restarts = update_service(("GET", NetworkError("timed out connecting")))
+    tick_times(service, 12)
+    assert restarts == []
+    assert "last update check failed: NetworkError: timed out connecting" in service.status_text()
+    assert len(messages.containing("update: the check failed")) == 1
+
+
+def test_an_update_check_waits_for_the_clock():
+    service, server, _, _ = update_service(clock=Clock(ready=False))
+    tick_times(service, 12)
+    assert server.requests == []
+
+
+def test_a_day_without_wifi_restarts_the_presto():
+    """The reason for that restart is a Wi-Fi chip that has stopped answering, so it must not need Wi-Fi."""
+    service, _, _, restarts = update_service(link=StubLink(connected=False))
+    for _ in range(24 * 60 + 1):
+        if restarts:
+            break
+        service.tick()
+        advance(60_000)
+    assert len(restarts) == 1 and "24 h" in restarts[0][1], restarts
+
+
+def test_the_check_update_command_checks_at_once_and_says_how_it_went():
+    service, server, messages, _ = update_service(
+        ("GET", response(body=signed(manifest_fields()))), ("HEAD", response(body=b""))
+    )
+    tick_times(service, 12)
+    handler = CommandHandler({CHECK_UPDATE: lambda command: service.request_update_check()}, messages)
+    handler.handle(InboundMessage("miasma/commands", b'{"action": "check_update"}', False, 0, None))
+    tick_times(service, 6)
+    assert server.requests[-1][:2] == ("HEAD", UPDATE_URL)
+    assert len(messages.containing("nothing newer")) == 1, messages.lines
+
+
+def test_the_check_update_command_says_when_updates_are_off():
+    """As under `just run`, or with no update address in secrets.py."""
+    service, messages, _ = service_with(FakeHttpServer(("GET", response(body=PUBLISHED))))
+    service.request_update_check()
+    assert len(messages.containing("update: off")) == 1, messages.lines
 
 
 def test_each_new_session_sends_the_telemetry_at_once():

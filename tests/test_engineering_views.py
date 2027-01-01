@@ -3,6 +3,7 @@
 import json
 import time
 
+from fake_boot_link import FakeBootLink
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
@@ -39,8 +40,10 @@ from miasma.mqtt_link import MqttLink
 from miasma.navigation import LOG_TAB, MQTT_TAB, NETWORK_TAB, SENSORS_TAB, SYSTEM_TAB
 from miasma.network_service import NetworkService
 from miasma.network_time import NetworkTime
+from miasma.release_report import ReleaseReport
 from miasma.remote_config import ConfigPoller, parse_config
 from miasma.trust_bundle import TrustBundle
+from miasma.update_check import UpdateCheck
 from miasma.wifi import WifiLink
 from miasma.wifi_events import RadioTrace
 from miasma.wifi_scan import SCAN_LIMIT_MS
@@ -316,6 +319,40 @@ def test_the_system_tab_shows_the_version_the_rows_and_storage():
     assert shown["card"] == ("not mounted", WARN)
     assert shown["history"][0] == "RAM only"
     assert shown["running"][0] == "nothing"
+
+
+def test_the_system_tab_names_the_release_and_what_keeps_updates_away():
+    """So that somebody in the room can read it out."""
+    sources = sources_with()
+    link = FakeBootLink(sequence=1_798_761_600, standing="trial", last_end="hung")
+    link.rejected = {"sequence": 1_798_761_000, "reason": "crashed"}
+    sources.release = ReleaseReport(link, "1798761000 ValueError: no such cat", None)  # pyright: ignore[reportArgumentType] - a stand-in
+    shown = values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))
+    assert shown["release"] == ("1798761600, trial", WARN)
+    assert shown["proved"] == ("nothing yet", NORMAL)
+    assert shown["last run"] == ("hung", BAD)
+    assert shown["rejected"] == ("1798761000, crashed", BAD)
+    assert shown["crash"] == ("1798761000 ValueError: no such cat", BAD)
+    assert "off" in shown["updates"][0] and shown["updates"][1] == BAD
+
+
+def test_the_system_tab_says_when_there_is_no_boot_stage():
+    sources = sources_with()
+    sources.release = ReleaseReport(None, None, None)
+    assert values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))["release"] == ("none, no boot stage", NORMAL)
+
+
+def test_a_good_release_shows_when_it_last_checked():
+    sources = sources_with()
+    link = FakeBootLink(sequence=1_798_761_600)
+    check = UpdateCheck(link, "https://updates.example.org/m.json", "key", "firmware")  # pyright: ignore[reportArgumentType] - a stand-in
+    check.check_succeeded()
+    sources.release = ReleaseReport(link, None, check)  # pyright: ignore[reportArgumentType] - as above
+    shown = values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))
+    assert shown["release"] == ("1798761600, confirmed", GOOD)
+    assert shown["last run"] == ("power lost", NORMAL)
+    assert shown["updates"] == ("update checked 0 min ago", NORMAL)
+    assert "rejected" not in shown and "crash" not in shown
 
 
 def test_the_system_tab_names_the_light_matrix_and_every_file_passed_over():

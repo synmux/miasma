@@ -16,6 +16,7 @@ without redrawing anything behind it.
 
 from micropython import const
 
+from miasma.boot_link import feed
 from miasma.components import NO_WRAP_WIDTH, badge_width, draw_status_badge
 from miasma.console import log
 from miasma.draw import draw_icon, icon_size
@@ -96,6 +97,7 @@ def show_sensor_check(presto: "Presto", checks: "list[ModuleCheck]", theme: str 
 
     passed_count = 0
     for row_index, check in enumerate(checks):
+        feed()
         result = check.run()
         log(f"sensor check: {result.name}: {result.outcome}: {result.message}")
         if result.passed:

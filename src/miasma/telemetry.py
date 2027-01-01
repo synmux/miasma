@@ -10,13 +10,16 @@ JSON reader accepts.
 
 An example, shortened to two quantities:
 
-    {"device":"miasma","version":"0.1.0","time":"2026-12-17T20:30:00Z","uptime_s":312,
+    {"device":"miasma","id":"0abb01","version":"0.1.0","release":{"sequence":1798761600,"standing":"confirmed",
+     "last_run":"restarted","last_install":null,"last_crash":null,"update_problem":null,"waiting":null,
+     "rejected":null},"time":"2026-12-17T20:30:00Z","uptime_s":312,
      "quantities":{"temperature":{"value":21.23,"unit":"°C","source":"BME690","age_s":1,"stale":false,
      "sources":{"BME690":{"value":21.23,"age_s":1},"SCD-41":{"value":22.1,"age_s":3}}},"co2":null},
      "particles_settling_s":0,"light":null,
      "lightning":{"storm_distance_km":null,"disturbers_last_minute":0,"last_strike":null}}
 
-`time` is null until the DS3231 has set the clock.
+`id` tells two Prestos on one topic apart. `release` is null without a boot stage, as under `just run`, and
+`miasma.release_report` explains its fields. `time` is null until the DS3231 has set the clock.
 """
 
 import json
@@ -108,11 +111,20 @@ def _lightning(conditions: "Conditions") -> dict:
     }
 
 
-def telemetry_document(conditions: "Conditions", uptime_s: int, epoch_s: "int | None") -> dict:
-    """Everything that the telemetry message holds. `epoch_s` is UTC seconds, or None until the clock is set."""
+def telemetry_document(
+    conditions: "Conditions",
+    uptime_s: int,
+    epoch_s: "int | None",
+    release: "dict | None" = None,
+    device_id: "str | None" = None,
+) -> dict:
+    """Everything that the telemetry message holds. `epoch_s` is UTC seconds, or None until the clock is set. `release`
+    is `miasma.release_report`'s, and `device_id` tells this Presto from another on the same topic."""
     return {
         "device": "miasma",
+        "id": device_id,
         "version": VERSION,
+        "release": release,
         "time": None if epoch_s is None else utc_stamp(epoch_s),
         "uptime_s": uptime_s,
         "quantities": {quantity: _quantity(conditions, quantity) for quantity in SOURCES},
@@ -122,6 +134,13 @@ def telemetry_document(conditions: "Conditions", uptime_s: int, epoch_s: "int | 
     }
 
 
-def telemetry_payload(conditions: "Conditions", uptime_s: int, epoch_s: "int | None") -> bytes:
+def telemetry_payload(
+    conditions: "Conditions",
+    uptime_s: int,
+    epoch_s: "int | None",
+    release: "dict | None" = None,
+    device_id: "str | None" = None,
+) -> bytes:
     """The telemetry message's bytes: `telemetry_document()` as compact JSON in UTF-8."""
-    return json.dumps(telemetry_document(conditions, uptime_s, epoch_s), separators=(",", ":")).encode()
+    document = telemetry_document(conditions, uptime_s, epoch_s, release, device_id)
+    return json.dumps(document, separators=(",", ":")).encode()

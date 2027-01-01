@@ -4,8 +4,9 @@ A command is a JSON object with an `action` string, and any other fields that th
 
     {"action": "restart"}
 
-CommandHandler runs the action that the command names. `restart` restarts the Presto, and `check_config` has the
-network service check the config file at its next tick, instead of at the end of its interval.
+CommandHandler runs the action that the command names. `restart` restarts the Presto. `check_config` has the network
+service check the config file at its next tick, instead of at the end of its interval, and `check_update` does the same
+for the manifest of the newest release. Neither takes a setting or a release from the command itself.
 
 The firmware's `json` module parses a command, in C. MicroPython's `json` is looser than the standard, and reads
 `{"action": }` as `{}`, so `parse_command()` checks the action itself, and refuses anything that is not a JSON object
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 MAX_COMMAND_BYTES = const(4_096)
 RESTART = "restart"
 CHECK_CONFIG = "check_config"
+CHECK_UPDATE = "check_update"
 
 
 class CommandError(ValueError):

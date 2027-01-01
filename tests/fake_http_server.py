@@ -19,7 +19,7 @@ class FakeHttpServer:
         """Queue more answers."""
         self.script.extend(script)
 
-    def __call__(self, method: str, url: str, tls_context=None, max_body_bytes: int = 0):
+    def __call__(self, method: str, url: str, tls_context=None, max_body_bytes: int = 0, timeout_ms: int = 0):
         self.requests.append((method, url, max_body_bytes))
         if not self.script:
             raise AssertionError(f"no scripted answer for {method} {url}")

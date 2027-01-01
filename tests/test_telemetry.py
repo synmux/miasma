@@ -56,6 +56,16 @@ def test_each_quantity_carries_the_value_shown_and_every_sources_reading():
     assert document["quantities"]["co2"] is None
 
 
+def test_the_release_and_the_presto_are_named_so_that_two_can_share_a_topic():
+    release = {"sequence": 1_798_761_600, "standing": "trial"}
+    document = telemetry_document(Conditions(), 0, NOW_S, release=release, device_id="0abb01")
+    assert document["release"] == release
+    assert document["id"] == "0abb01"
+    document = telemetry_document(Conditions(), 0, NOW_S)
+    assert document["release"] is None
+    assert document["id"] is None
+
+
 def test_counts_are_whole_numbers():
     conditions = Conditions()
     conditions.note_pmsa003i(pmsa003i_reading(7), settling_seconds_left=0)

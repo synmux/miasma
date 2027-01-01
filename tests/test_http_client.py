@@ -1,6 +1,7 @@
 """Tests for miasma.http_client: HTTP/1.1 HEAD and GET requests, stepped, over a plain or TLS connection."""
 
 from assertions import expect_error
+from fake_boot_link import FakeBootLink, while_linked
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer
@@ -184,6 +185,26 @@ def test_a_server_that_never_answers_times_out_and_the_connection_is_closed():
     error = expect_error(NetworkError, lambda: next(steps))
     assert "timed out" in str(error), str(error)
     assert connection.closed
+
+
+class SlowConnection(FakeConnection):
+    """A connection whose every read finds more bytes and takes a second, as a large file does on a good link."""
+
+    def read_some(self, size: int = 1024) -> "bytes | None":
+        advance(1_000)
+        return super().read_some(size)
+
+
+def test_a_long_download_feeds_the_watchdog_and_may_take_longer_than_other_requests():
+    body = bytes(40 * 1024)
+    connection = SlowConnection([b"HTTP/1.1 200 OK\r\nContent-Length: 40960\r\n\r\n", None, body, None])
+    steps = http_request(
+        "GET", "https://example.org/pack", connect=FakeConnector(connection), max_body_bytes=65_536, timeout_ms=60_000
+    )
+    link = FakeBootLink()
+    response = while_linked(link, lambda: run_steps(steps, limit=100))
+    assert response.body == body
+    assert link.feed_count >= 40, link.feed_count
 
 
 def test_an_abandoned_request_closes_its_connection():

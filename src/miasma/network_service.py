@@ -10,8 +10,10 @@ lookup of about 100 ms, or one step of a TLS handshake's arithmetic, up to 650 m
 One operation runs at a time. Network time, which `miasma.network_time` describes, comes first whenever it is due,
 because it needs no clock and the rest do: every other operation needs verified HTTPS or TLS, or settings that came
 over it, and mbedtls checks every certificate's dates. So nothing else starts until network time or the DS3231 has
-set the clock. Then the config check, which `miasma.remote_config` describes, comes first whenever it is due, then the
-trust bundle, which `miasma.trust_bundle` describes, so that a broker or a CA file that the new config names can be
+set the clock. Then the config check, which `miasma.remote_config` describes, comes first whenever it is due. The
+update check, which `miasma.update_check` describes, comes next, before the trust bundle, because the updater that runs
+before the display has only the built-in roots, and a check that needed more would hide that. Then comes the trust
+bundle, which `miasma.trust_bundle` describes, so that a broker or a CA file that the new config names can be
 verified against every root that a browser trusts. Otherwise the MQTT link, which `miasma.mqtt_link` describes, hands out its next step towards a session: fetching the
 broker's CA, or connecting. An operation is
 abandoned, and counts as a failure, when the Wi-Fi link drops or when it runs past OPERATION_TIMEOUT_MS. Abandoning it
@@ -38,6 +40,9 @@ it again. Whatever else a config check brings goes to `on_config`. The `check_co
 calls `request_config_check()`, which makes the config check due at the next tick that no other operation holds. That
 check says how it ended, and a routine one that finds nothing new stays silent.
 
+At the start of each tick the update check says whether the Presto should restart, for an update or because updates have
+stopped coming. That needs no Wi-Fi link, because a lost one can be the reason. `on_update` then does the restart.
+
 Nothing in the network may stop the monitor. An Exception that escapes anything a tick calls, whether a fault in the
 Wi-Fi interface, the telemetry, a command's action or a bug, is logged with its type and message. The tick then
 abandons the operation in progress, ends the MQTT session, and rests the network for FAULT_PAUSE_MS. The heartbeat
@@ -48,6 +53,7 @@ import time
 
 from micropython import const
 
+from miasma.connection import describe_error
 from miasma.console import log
 from miasma.http_client import http_request
 from miasma.local_time import utc_stamp
@@ -66,6 +72,7 @@ if TYPE_CHECKING:
     from miasma.network_time import NetworkTime
     from miasma.remote_config import RemoteConfig
     from miasma.trust_bundle import TrustBundle
+    from miasma.update_check import UpdateCheck
 
     class Link(Protocol):
         """What the service needs of the Wi-Fi link: WifiLink, or a stub in the tests. For the type checker only."""
@@ -88,6 +95,7 @@ RESTART_FLUSH_MS = const(500)
 CONFIG_CHECK = "config check"
 NETWORK_TIME = "network time"
 TRUST_BUNDLE = "trust bundle"
+UPDATE_CHECK = "update check"
 
 
 class _Operation:
@@ -112,16 +120,12 @@ def _clock_error(offset_s: int) -> str:
     return f"the clock was {abs(offset_s)} s {'slow' if offset_s > 0 else 'fast'}"
 
 
-def describe_error(error: BaseException) -> str:
-    """An error's type and message on one line, for the log."""
-    return f"{type(error).__name__}: {error}".replace("\n", " ").strip()
-
-
 class NetworkService:
     """Runs the network's work from the loop. `clock_ready()` says whether the clock holds the real time, as
     `Monitor.clock_set` does. `on_config(config)` gets each new set of settings from the config file, after `mqtt`,
     the MqttLink, and the service itself have taken what they use. `telemetry()` returns the telemetry message's bytes,
-    and `log_relay` holds the console's lines for MQTT."""
+    and `log_relay` holds the console's lines for MQTT. `on_update(reason, words)` restarts the Presto when
+    `update_check` says that it should. Without an `update_check`, updates are off."""
 
     def __init__(
         self,
@@ -138,6 +142,8 @@ class NetworkService:
         network_time: "NetworkTime | None" = None,
         on_network_time: "Callable[[int], object] | None" = None,
         trust_bundle: "TrustBundle | None" = None,
+        update_check: "UpdateCheck | None" = None,
+        on_update: "Callable[[int, str], object] | None" = None,
     ):
         self.wifi = wifi
         self.clock_ready = clock_ready
@@ -152,6 +158,8 @@ class NetworkService:
         self.network_time = network_time
         self.on_network_time = on_network_time
         self.trust_bundle = trust_bundle
+        self.update_check = update_check
+        self.on_update = on_update
         self.telemetry_sent = 0
         self.telemetry_skipped = 0
         self.log_lines_sent = 0
@@ -227,6 +235,12 @@ class NetworkService:
         self._paused_until_ms = time.ticks_add(time.ticks_ms(), FAULT_PAUSE_MS)
 
     def _tick(self):
+        update_check = self.update_check
+        if update_check is not None and self.on_update is not None:
+            wanted = update_check.restart_wanted()
+            if wanted is not None:
+                self.on_update(*wanted)
+                return
         self.wifi.poll(time.ticks_ms())
         if not self.wifi.connected:
             self._abandon("the Wi-Fi link is down")
@@ -270,6 +284,8 @@ class NetworkService:
             parts.append(f"config checked {minutes} min ago")
         if self.config_problem:
             parts.append(f"last config check failed: {self.config_problem}")
+        if self.update_check is not None:
+            parts.append(self.update_check.status_text())
         bundle = self.trust_bundle
         if bundle is not None:
             loaded = bundle.certificate_count
@@ -308,6 +324,11 @@ class NetworkService:
         if self.poller.due():
             steps = self.poller.check_steps(self.request)
             self._start(_Operation(CONFIG_CHECK, steps, self._config_checked, self._config_failed))
+            return
+        update_check = self.update_check
+        if update_check is not None and update_check.due():
+            steps = update_check.check_steps(self.request)
+            self._start(_Operation(UPDATE_CHECK, steps, update_check.check_succeeded, update_check.check_failed))
             return
         bundle = self.trust_bundle
         if bundle is not None and bundle.due():
@@ -441,6 +462,17 @@ class NetworkService:
         at once and cannot fail. A check already running answers the request."""
         self._config_check_requested = True
         self.poller.check_now()
+
+    def request_update_check(self):
+        """The `check_update` command: make the update check due at the next tick that no other operation holds, and
+        have it say how it ended. It only sets a flag, and only the manifest says what to install."""
+        if self.update_check is None:
+            self.report(
+                "update: off, because Miasma runs without its boot stage, or secrets.py lacks UPDATE_KEY or an"
+                " UPDATE_URL with https"
+            )
+            return
+        self.update_check.request_check()
 
     def _config_checked(self, config: object):
         commanded = self._config_check_requested

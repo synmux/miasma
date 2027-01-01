@@ -8,7 +8,26 @@ tests/fake_bus_lines.py does. Then the pins behave as rp2's do, from `ports/rp2/
 - `Pin(number)` with no mode leaves the pin's function alone, and `value()` reads the wire whatever that function is.
 - `init(Pin.OPEN_DRAIN, ...)` makes the pin a GPIO that either pulls its wire low or lets it go.
 - Building an `I2C` hands its two pins back to the I2C controller, which lets go of both wires.
+
+The chip's reset, its watchdog and its scratch registers are here for the boot stage. `reset()` raises FakeReset, which
+no `except Exception` catches, because the real one never returns. The watchdog goes off, as FakeWatchdogReset, when
+the fake clock shows that a feed came too late. tests/fake_chip.py starts each test with a cold chip.
 """
+
+import array
+import time
+
+from micropython import const
+
+PWRON_RESET = const(1)
+WDT_RESET = const(3)
+
+# WDT_TIMEOUT_MAX for the RP2350 in `ports/rp2/machine_wdt.c` at MicroPython v1.29.0.
+MAX_WATCHDOG_TIMEOUT_MS = const(16_777)
+# The address of the RP2350's watchdog control register through the alias that clears the bits written to it, and the
+# bit that enables the watchdog, from pico-sdk 2.2.0: WATCHDOG_BASE, REG_ALIAS_CLR_BITS and WATCHDOG_CTRL_ENABLE_BITS.
+WATCHDOG_CTRL_CLEAR_ADDRESS = 0x400D_8000 + 0x3000
+WATCHDOG_ENABLE_BIT = 1 << 30
 
 # The microSD card's clock and data pins, which `miasma.storage.mount_sd_card()` makes outputs.
 SD_CARD_SPI_PINS = (34, 35, 36)
@@ -102,3 +121,74 @@ class SPI:
 
     def __init__(self, bus_id: int, *, sck: Pin, mosi: Pin, miso: Pin):
         pass
+
+
+class FakeReset(BaseException):
+    """The chip has reset: `machine.reset()` never returns on the Presto."""
+
+
+class FakeWatchdogReset(BaseException):
+    """The watchdog has reset the chip, because nothing fed it in time."""
+
+
+_reset_cause = PWRON_RESET
+# The watchdog's timeout while it runs, or None, and when it was last fed.
+watchdog_timeout_ms = None
+_fed_at_ms = 0
+# The three regions that `mem_backup()` gives on the RP2350: the watchdog's scratch registers 0 to 3 and 5 to 7, and
+# the power manager's eight, from `ports/rp2/machine_mem_backup.c` at MicroPython v1.29.0.
+_backup_regions = tuple(memoryview(array.array("I", [0] * length)) for length in (4, 3, 8))
+
+
+def start_chip(reset_cause: int, keep_backup: bool):
+    """Start the chip again, as a test asks: `mem_backup()` keeps its contents through every reset but a power cut."""
+    global _reset_cause, watchdog_timeout_ms
+    _reset_cause = reset_cause
+    watchdog_timeout_ms = None
+    if not keep_backup:
+        for region in _backup_regions:
+            for index in range(len(region)):
+                region[index] = 0
+
+
+def reset_cause() -> int:
+    return _reset_cause
+
+
+def reset():
+    raise FakeReset()
+
+
+def mem_backup(region: int = 0):
+    return _backup_regions if region == -1 else _backup_regions[region]
+
+
+class WDT:
+    def __init__(self, id: int = 0, timeout: int = 5000):
+        global watchdog_timeout_ms, _fed_at_ms
+        if id != 0:
+            raise ValueError(f"WDT({id}) doesn't exist")
+        if timeout > MAX_WATCHDOG_TIMEOUT_MS:
+            raise ValueError(f"timeout exceeds {MAX_WATCHDOG_TIMEOUT_MS}")
+        watchdog_timeout_ms = timeout
+        _fed_at_ms = time.ticks_ms()
+
+    def feed(self):
+        global _fed_at_ms
+        now_ms = time.ticks_ms()
+        if watchdog_timeout_ms is not None and time.ticks_diff(now_ms, _fed_at_ms) > watchdog_timeout_ms:
+            raise FakeWatchdogReset()
+        _fed_at_ms = now_ms
+
+
+class _Memory32:
+    """`mem32`, for the one write that the boot stage makes: clearing the watchdog's enable bit."""
+
+    def __setitem__(self, address: int, value: int):
+        global watchdog_timeout_ms
+        if address != WATCHDOG_CTRL_CLEAR_ADDRESS or value != WATCHDOG_ENABLE_BIT:
+            raise AssertionError(f"the fake mem32 models no write of {value:#x} to {address:#x}")
+        watchdog_timeout_ms = None
+
+
+mem32 = _Memory32()

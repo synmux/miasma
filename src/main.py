@@ -1,11 +1,12 @@
-"""Miasma entry point.
+"""Miasma's entry point for `just run`, which runs this file with src/ mounted at /remote, without the boot stage.
 
-`just run` runs this file with src/ mounted at /remote. `just deploy` copies it to the Presto's
-flash, where MicroPython runs it at every boot. Each boot from flash first adds one to the count in
-RESTARTS.txt, as `miasma.restarts` explains, so a brownout leaves a trace, and the engineering screen shows the count.
+On the Presto's flash, boot/main.py takes its place: the boot stage calls `miasma.start.start()` itself. The
+third-party drivers are not in src/, so they come from the release that `just deploy` left on the flash.
 """
 
-from miasma.app import run
-from miasma.restarts import count_boot
+import sys
 
-run(boot_count=count_boot())
+from miasma.start import start
+
+sys.path.append("/factory/lib")
+start()

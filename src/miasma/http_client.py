@@ -14,6 +14,7 @@ import time
 from micropython import const
 
 from miasma import VERSION
+from miasma.boot_link import feed as feed_watchdog
 from miasma.connection import NetworkError, open_connection, send_all
 from miasma.trust import web_tls_context
 
@@ -256,10 +257,12 @@ def http_request(
     max_body_bytes: int = MAX_BODY_BYTES,
     addresses: "AddressCache | None" = None,
     connect: "Callable[..., Generator[None, None, ByteConnection]]" = open_connection,
+    timeout_ms: int = RESPONSE_TIMEOUT_MS,
 ) -> "Generator[None, None, HttpResponse]":
     """Send one request and return the response, stepping as `miasma.connection` describes. An https URL connects
-    with `tls_context`, or with `miasma.trust.web_tls_context()` when it is None. Waits up to RESPONSE_TIMEOUT_MS for
-    the response after sending, and always closes the connection. Raises ValueError for a bad URL or a certificate that
+    with `tls_context`, or with `miasma.trust.web_tls_context()` when it is None. Waits up to `timeout_ms` for the whole
+    response after sending, and always closes the connection. While bytes keep arriving it does not yield, so it feeds
+    the watchdog itself. Raises ValueError for a bad URL or a certificate that
     fails verification, and OSError, HttpError included, for a failed connection or response."""
     scheme, host, port, target = parse_url(url)
     context = None
@@ -273,7 +276,7 @@ def http_request(
         while not reader.complete:
             chunk = connection.read_some()
             if chunk is None:
-                if time.ticks_diff(time.ticks_ms(), waiting_since_ms) >= RESPONSE_TIMEOUT_MS:
+                if time.ticks_diff(time.ticks_ms(), waiting_since_ms) >= timeout_ms:
                     raise NetworkError(f"timed out waiting for {host} to answer")
                 yield
                 continue
@@ -281,6 +284,7 @@ def http_request(
                 reader.finish()
                 break
             reader.feed(chunk)
+            feed_watchdog()
         return reader.response()
     finally:
         connection.close()

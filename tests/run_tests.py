@@ -4,14 +4,15 @@ Each tests/test_*.py module defines functions whose names start with `test_`. Th
 calls each test function with no arguments, and counts any exception as a failure. It exits with status 1 when a test
 fails, so `just check` stops.
 
-Four folders go on sys.path, in this order:
+Five folders go on sys.path, in this order:
 
 1. tests/fakes holds stand-ins for firmware modules (breakout_scd41, machine, ...). The Unix port lets a file on
    sys.path shadow a built-in module, so these replace the real ones.
 2. src holds the miasma package under test.
-3. stubs/drivers holds the real source of the drivers that `just mip` installs on the Presto, so the tests exercise
+3. boot holds the boot stage, the `boot_stage` package that `just deploy` puts at the flash root.
+4. stubs/drivers holds the real source of the drivers that `just mip` installs on the Presto, so the tests exercise
    those drivers against the fake bus.
-4. tests holds the test modules themselves, and the chip models and helpers that they import, such as fake_i2c and
+5. tests holds the test modules themselves, and the chip models and helpers that they import, such as fake_i2c and
    assertions.
 """
 
@@ -20,7 +21,7 @@ import os
 import sys
 
 TESTS_DIRECTORY = "tests"
-SEARCH_PATHS = ("tests/fakes", "src", "stubs/drivers", TESTS_DIRECTORY)
+SEARCH_PATHS = ("tests/fakes", "src", "boot", "stubs/drivers", TESTS_DIRECTORY)
 
 
 def discover_test_modules() -> "list[str]":

@@ -12,7 +12,6 @@ from missing_module import call_without_module
 from scratch_files import empty_scratch_folder, read_text, write_text
 
 from miasma.storage import (
-    FLASH_ROOT,
     SD_MOUNT_POINT,
     TEMPORARY_SUFFIX,
     FlashWriteForbiddenError,
@@ -23,9 +22,12 @@ from miasma.storage import (
     make_directory,
     mount_sd_card,
     on_sd_card,
+    open_for_writing,
     read_saved_text,
+    remove_directory,
+    remove_file,
+    rename_path,
     replace_file_text,
-    running_from_flash,
 )
 
 SCRATCH_FOLDER_NAME = "miasma-storage-test"
@@ -35,23 +37,8 @@ def ignore_report(message: str):
     """Take a report that a test does not check."""
 
 
-def test_the_flash_root_is_the_top_of_the_presto_file_system():
-    assert FLASH_ROOT == "/"
-
-
 def test_the_temporary_file_takes_the_suffix_new():
     assert TEMPORARY_SUFFIX == ".new"
-
-
-def test_running_from_flash_is_true_only_in_the_flash_root():
-    assert running_from_flash(FLASH_ROOT)
-    assert not running_from_flash("/remote")
-    assert not running_from_flash("/lib")
-    assert not running_from_flash("")
-
-
-def test_running_from_flash_defaults_to_the_current_working_directory():
-    assert running_from_flash() == (os.getcwd() == FLASH_ROOT)
 
 
 def test_replace_file_text_replaces_what_the_file_held_and_leaves_no_temporary_file_behind():
@@ -218,3 +205,39 @@ def test_append_and_make_directory_refuse_the_flash_while_writes_are_forbidden()
     assert read_text(folder + "/logs/log.txt") == "one\ntwo\n"
     os.remove(folder + "/logs/log.txt")
     os.rmdir(folder + "/logs")
+
+
+def test_the_helpers_that_install_a_release_write_rename_and_delete():
+    folder = empty_scratch_folder(SCRATCH_FOLDER_NAME)
+    make_directory(folder + "/release")
+    with open_for_writing(folder + "/release/part") as release_file:
+        release_file.write(b"\x00\xff")
+    rename_path(folder + "/release", folder + "/whole")
+    with open(folder + "/whole/part", "rb") as release_file:
+        assert release_file.read() == b"\x00\xff"
+    remove_file(folder + "/whole/part")
+    remove_directory(folder + "/whole")
+    assert os.listdir(folder) == []
+
+
+def test_each_of_those_helpers_refuses_the_flash_while_writes_are_forbidden():
+    """An install that went on after the display started would hang the Presto at its next step, whichever that is."""
+    folder = empty_scratch_folder(SCRATCH_FOLDER_NAME)
+    make_directory(folder + "/release")
+    write_text(folder + "/release/part", "kept")
+    forbid_flash_writes()
+    try:
+        for write in (
+            lambda: open_for_writing(folder + "/release/part"),
+            lambda: rename_path(folder + "/release", folder + "/whole"),
+            lambda: rename_path("/sd/release", folder + "/whole"),
+            lambda: rename_path(folder + "/release", "/sd/whole"),
+            lambda: remove_file(folder + "/release/part"),
+            lambda: remove_directory(folder + "/release"),
+        ):
+            expect_error(FlashWriteForbiddenError, write)
+    finally:
+        allow_flash_writes()
+    assert read_text(folder + "/release/part") == "kept"
+    remove_file(folder + "/release/part")
+    remove_directory(folder + "/release")
