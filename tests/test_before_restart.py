@@ -200,6 +200,18 @@ def test_a_planned_restart_writes_what_waits_and_what_the_goodbye_logs():
     assert "commands: restarting" in lines[0] and "mqtt: session ended" in lines[1], lines
 
 
+def test_a_planned_restart_goes_ahead_when_the_goodbye_fails():
+    """The exception would end up in the network service, which logs it and carries on, and nothing would restart."""
+
+    def operation(run):
+        network = FakeNetwork(run.card_log, error=MemoryError("no room"))
+        finish_before_restart(run.card_log, network.prepare_for_restart)
+
+    run = Run(good_card(), operation)
+    assert run.ended == "returned"
+    assert "MemoryError: no room" in run.card_text
+
+
 def test_a_crash_writes_the_lines_that_led_to_it_and_its_own():
     def operation(run):
         log("live readout: values: BME690 live")
@@ -207,6 +219,7 @@ def test_a_crash_writes_the_lines_that_led_to_it_and_its_own():
 
     run = Run(good_card(), operation)
     assert run.ended == "returned"
+    assert run.link.feed_count == 0, "writing to the card counted as the monitor's running"
     lines = run.card_text.split("\n")
     assert "values: BME690 live" in lines[0], lines
     assert lines[1].endswith("crashed: OSError: the sensor fell off"), lines
@@ -219,4 +232,11 @@ def test_a_crash_is_never_hidden_by_a_log_that_cannot_be_saved():
         def flush_everything(self):
             raise MemoryError("no room to write the log")
 
-    save_log_after_crash(BrokenLog(), ValueError("no such cat"))  # pyright: ignore[reportArgumentType] - a stand-in
+    def no_room_for_a_line(line: str):
+        raise MemoryError("no room to log anything")
+
+    add_line_sink(no_room_for_a_line)
+    try:
+        save_log_after_crash(BrokenLog(), ValueError("no such cat"))  # pyright: ignore[reportArgumentType] - a stand-in
+    finally:
+        remove_line_sink(no_room_for_a_line)

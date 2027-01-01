@@ -23,46 +23,61 @@ if TYPE_CHECKING:
     from miasma.card_log import CardLog
 
 
+def _attempt(what: str, job: "Callable[[], object]") -> None:
+    """Run `job`, and log that Miasma could not do `what` if it fails. Never raises, because what comes next matters
+    more, and a full heap can fail the log line too."""
+    try:
+        job()
+    except Exception as error:  # noqa: BLE001 - see the docstring
+        try:
+            log(f"before the restart: could not {what}: {type(error).__name__}: {error}")
+        except Exception:  # noqa: BLE001, S110 - see the docstring
+            pass
+
+
 def finish_before_restart(card_log: "CardLog", say_goodbye: "Callable[[], object] | None") -> None:
     """Save the card log, then send what the log relay holds and end the MQTT session with `say_goodbye`, or skip that
-    when it is None because the network is off.
+    when it is None because the network is off. A failure is logged and stops nothing, so the restart always follows.
 
     The card goes first. A broker that takes nothing can hold up one `send()` for 10 s, and when a trial has run out the
     watchdog is counting. It goes again afterwards, for the lines that the goodbye logged."""
-    card_log.flush_everything()
-    if say_goodbye is not None:
-        say_goodbye()
-        card_log.flush_everything()
     drain()
+    _attempt("save the log", card_log.flush_everything)
+    if say_goodbye is not None:
+        _attempt("end the MQTT session", say_goodbye)
+        _attempt("save the log", card_log.flush_everything)
+    drain()
+
+
+def _log_end_of_trial() -> None:
+    link = boot_link.current()
+    if link is None:
+        return
+    unproven = ", ".join(proof_names(boot_link.ALL_PROOFS & ~link.proofs))
+    if unproven:
+        log(f"update: release {link.sequence} has used up its time on trial, so it goes; unproven: {unproven}")
+    else:
+        log(f"update: release {link.sequence} has proved itself just in time; restarting to confirm it")
 
 
 def restart_out_of_time(card_log: "CardLog", say_goodbye: "Callable[[], object] | None") -> None:
     """Restart because this release has used up its time on trial, after saving the log and what it still had to prove.
     Never returns. The boot stage has already written down that the trial is over, so nothing here can change that."""
-    try:
-        link = boot_link.current()
-        if link is not None:
-            unproven = ", ".join(proof_names(boot_link.ALL_PROOFS & ~link.proofs))
-            if unproven:
-                log(f"update: release {link.sequence} has used up its time on trial, so it goes; unproven: {unproven}")
-            else:
-                log(f"update: release {link.sequence} has proved itself just in time; restarting to confirm it")
-        finish_before_restart(card_log, say_goodbye)
-    except Exception as error:  # noqa: BLE001 - the restart matters more than the log
-        log(f"update: could not finish before the restart: {type(error).__name__}: {error}")
-        card_log.flush_everything()
-    finally:
-        boot_link.restart()
+    _attempt("log why", _log_end_of_trial)
+    finish_before_restart(card_log, say_goodbye)
+    boot_link.restart()
 
 
 def save_log_after_crash(card_log: "CardLog", error: Exception) -> None:
     """Save the lines that led to a crash, and the crash itself. Never raises, because the boot stage needs `error`. It
     writes that down by itself, in /sd/crash.txt, but only its last line."""
-    try:
-        # The crash may have been a full heap.
-        gc.collect()
-        boot_link.feed()
+
+    def log_crash():
         log(f"crashed: {type(error).__name__}: {error}")
-        card_log.flush_everything()
-    except Exception as save_error:  # noqa: BLE001 - the first error matters more
-        log(f"card log: could not save the log: {type(save_error).__name__}: {save_error}")
+
+    boot_link.stop_feeding()
+    # The crash may have been a full heap.
+    gc.collect()
+    _attempt("log the crash", log_crash)
+    drain()
+    _attempt("save the log", card_log.flush_everything)

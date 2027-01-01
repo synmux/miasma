@@ -7,6 +7,7 @@ import scratch_files
 
 from miasma.card_log import (
     BUFFER_LINES,
+    FLUSH_EVERYTHING_LIMIT_MS,
     FLUSH_INTERVAL_MS,
     LONGEST_PAUSE_MS,
     MOST_CHARACTERS_PER_FLUSH,
@@ -247,6 +248,24 @@ def test_a_flush_before_a_restart_writes_everything():
     log.flush_everything()
     assert log.waiting == 0
     assert read(folder + "/20261217.txt").count("\n") == BUFFER_LINES
+
+
+def test_a_flush_before_a_restart_leaves_the_watchdog_time_for_the_restart():
+    """After a crash and at the end of a trial nothing feeds the watchdog, which allows 16 s."""
+    log, _, _, _ = card_log()
+    for number in range(BUFFER_LINES):
+        log.add(f"{number:0100d}")
+
+    def a_second_for_each_flush() -> int:
+        fake_clock.advance(1_000)
+        return DAY_S
+
+    log.wall_clock = a_second_for_each_flush
+    started_ms = fake_clock.now_ms()
+    log.flush_everything()
+    lasted_ms = fake_clock.now_ms() - started_ms
+    assert FLUSH_EVERYTHING_LIMIT_MS <= lasted_ms <= FLUSH_EVERYTHING_LIMIT_MS + 1_000, lasted_ms
+    assert 0 < log.waiting < BUFFER_LINES
 
 
 def test_flush_if_due_waits_for_the_interval():

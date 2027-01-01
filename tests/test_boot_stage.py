@@ -529,6 +529,23 @@ def test_nothing_that_a_release_does_after_its_time_brings_it_back():
         assert presto.links[-1].waiting == FIRST, end
 
 
+def test_a_crash_after_the_end_of_a_trial_is_no_third_crash():
+    """A trial that runs out is set aside and may come back. With two crashes before it, one that came while the release
+    saved its log would reject it for good instead."""
+    presto = presto_on_trial()
+    assert [presto.start(crashes), presto.start(crashes)] == ["reset", "reset"]
+
+    def crashes_when_its_time_is_up(link):
+        until_out_of_time(link)
+        crashes(link)
+
+    assert presto.start(crashes_when_its_time_is_up) == "reset"
+    assert presto.standing() == (FACTORY_SEQUENCE, FACTORY)
+    assert presto.links[-1].last_end == "restarted"
+    assert presto.links[-1].waiting == FIRST
+    assert presto.links[-1].rejected is None
+
+
 def test_the_last_proof_still_counts_between_the_end_of_the_trial_and_the_reset():
     presto = presto_on_trial()
 

@@ -297,7 +297,9 @@ def _run(
     try:
         # The release may have failed for want of memory.
         gc.collect()
-        link.note(CRASHED)
+        # A trial that has run out of time is over already, and a crash after that is no mark against the release.
+        if not link.out_of_time:
+            link.note(CRASHED)
         last_line = "the release returned"
         if failure is not None:
             sys.print_exception(failure)
