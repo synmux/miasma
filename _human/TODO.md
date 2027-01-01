@@ -13,6 +13,10 @@ Flash Tasmota (or maybe ESPHome). Control over MQTT with our private broker. All
 
 Maybe also add to Home Assistant.
 
+## Pressure bands
+
+Need to ask Mog what their pressure bands are. I believe anything below 1000 hPa is bad for them.
+
 ## Update progress
 
 Maybe bring back the I2C OLED, upstream of the multiplexer, to display update progress, status, and information, as we
