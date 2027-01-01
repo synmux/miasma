@@ -22,7 +22,7 @@ from unittest import mock
 import serial
 from mpremote.transport import TransportError
 from mpremote.transport_serial import SerialTransport
-from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, SeveralPrestosError
+from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, UnclearPrestoError
 from serial_logger import (
     UNFINISHED_LINE_MARK,
     LineAssembler,
@@ -34,7 +34,7 @@ from serial_logger import (
     run_logger,
     stamp_line,
 )
-from test_presto_port import BENCH, MOG, FakePort
+from test_presto_port import BENCH, MOG, NAMES, FakePort
 
 
 class FakeSerialPort:
@@ -278,7 +278,7 @@ class LastLineTest(unittest.TestCase):
 class PortLockTest(unittest.TestCase):
     def test_mpremote_cannot_open_the_port_while_the_logger_holds_it(self):
         with pseudo_terminal() as device_name:
-            port = open_presto_port(device_name)
+            port = open_presto_port(device_name, NAMES)
             try:
                 with self.assertRaisesRegex(TransportError, "failed to access"):
                     SerialTransport(device_name, baudrate=BAUD_RATE)
@@ -287,7 +287,7 @@ class PortLockTest(unittest.TestCase):
 
     def test_the_port_is_free_again_once_the_logger_closes_it(self):
         with pseudo_terminal() as device_name:
-            open_presto_port(device_name).close()
+            open_presto_port(device_name, NAMES).close()
             serial.Serial(device_name, BAUD_RATE, exclusive=True).close()
 
     def test_the_logger_cannot_open_a_port_that_mpremote_holds_and_raises_oserror_so_it_waits(self):
@@ -295,7 +295,7 @@ class PortLockTest(unittest.TestCase):
             held_as_mpremote_holds_it = serial.Serial(device_name, BAUD_RATE, exclusive=True)
             try:
                 with self.assertRaisesRegex(OSError, "Could not exclusively lock port"):
-                    open_presto_port(device_name)
+                    open_presto_port(device_name, NAMES)
             finally:
                 held_as_mpremote_holds_it.close()
 
@@ -306,7 +306,7 @@ def real_lock_error() -> OSError:
     with pseudo_terminal() as device_name:
         holder = serial.Serial(device_name, BAUD_RATE, exclusive=True)
         try:
-            open_presto_port(device_name)
+            open_presto_port(device_name, NAMES)
         except OSError as error:
             return error
         finally:
@@ -369,6 +369,7 @@ class PrestoPortOpenerTest(unittest.TestCase):
         self.ports: "list[FakePort]" = []
         for target, stand_in in (
             ("serial_logger.list_ports", lambda: self.ports),
+            ("serial_logger.local_names", lambda: NAMES),
             ("serial_logger.serial.Serial", lambda device, *settings, **more: FakeSerialPort(device, [])),
         ):
             patch = mock.patch(target, stand_in)
@@ -377,40 +378,48 @@ class PrestoPortOpenerTest(unittest.TestCase):
 
     def test_a_log_stays_with_the_presto_that_it_began_with(self):
         """The Presto's port goes at every restart, and another Presto may be the only one there then."""
-        opener = PrestoPortOpener(AUTO_PORT, self.lines.append)
+        opener = PrestoPortOpener(AUTO_PORT, NAMES, self.lines.append)
         self.ports = [BENCH]
         self.assertEqual(opener().port, BENCH.device)
         self.ports = [MOG]
-        with self.assertRaisesRegex(PortNotFoundError, "no Presto 0abb01"):
+        with self.assertRaisesRegex(PortNotFoundError, "no Presto bench"):
             opener()
         self.ports = [MOG, FakePort("/dev/cu.usbmodem3301", serial_number=BENCH.serial_number)]
         self.assertEqual(opener().port, "/dev/cu.usbmodem3301")
 
     def test_the_log_says_once_whose_it_is(self):
-        opener = PrestoPortOpener(AUTO_PORT, self.lines.append)
+        opener = PrestoPortOpener(AUTO_PORT, NAMES, self.lines.append)
         self.ports = [BENCH]
         opener()
         opener()
         self.assertEqual(self.lines, ["PRESTO 0abb01"])
 
     def test_a_named_port_is_opened_again_by_its_name(self):
-        opener = PrestoPortOpener("/dev/cu.usbmodem9999", self.lines.append)
+        opener = PrestoPortOpener("/dev/cu.usbmodem9999", NAMES, self.lines.append)
         self.assertEqual(opener().port, "/dev/cu.usbmodem9999")
         self.assertEqual(opener().port, "/dev/cu.usbmodem9999")
         self.assertEqual(self.lines, [])
 
-    def test_two_prestos_stop_the_logger_because_waiting_would_never_end(self):
+    def test_a_presto_is_logged_by_its_name(self):
         self.ports = [BENCH, MOG]
-        with self.assertRaises(SeveralPrestosError):
-            run_logger(
-                PrestoPortOpener(AUTO_PORT, self.lines.append), self.lines.append, lambda: True, lambda seconds: None
-            )
+        self.assertEqual(PrestoPortOpener("mog", NAMES, self.lines.append)().port, MOG.device)
+        self.assertEqual(self.lines, ["PRESTO 0abb02"])
+
+    def test_what_waiting_would_never_settle_stops_the_logger(self):
+        for requested, ports in ((AUTO_PORT, [BENCH, MOG]), ("mgo", [BENCH, MOG]), ("mgo", [])):
+            self.ports = ports
+            opener = PrestoPortOpener(requested, NAMES, self.lines.append)
+            with self.subTest(requested, ports=ports), self.assertRaises(UnclearPrestoError):
+                run_logger(opener, self.lines.append, lambda: True, self.fail_to_stop)
+
+    def fail_to_stop(self, seconds: float) -> None:
+        self.fail("the logger went on waiting")
 
     def test_main_says_why_it_stopped(self):
         self.ports = [BENCH, MOG]
         with tempfile.TemporaryDirectory() as log_directory:
             self.assertEqual(main(["--log-directory", log_directory], echo=self.lines.append), 1)
-        self.assertIn("PRESTO_PORT=0abb01", self.lines[-1])
+        self.assertIn("`just repl bench`", self.lines[-1])
 
 
 class MainTest(unittest.TestCase):

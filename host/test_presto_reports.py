@@ -6,6 +6,7 @@ A thread plays the broker on the other end of a real pair of sockets, with the p
 import json
 import socket
 import subprocess
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -15,12 +16,13 @@ from presto_reports import (
     MIN_REPORT_INTERVAL_SECONDS,
     Broker,
     ReportError,
-    SharedNameError,
-    device_names,
-    identifier_of,
     read_broker,
     wait_for_confirmation,
 )
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "scripts"))
+
+from presto_names import parse_names
 
 SEQUENCE = 1_798_761_600
 TOPIC = "syn.horse/miasma/out/telemetry"
@@ -173,7 +175,7 @@ class ReadBroker(unittest.TestCase):
                 str(broker.report_interval_seconds),
                 str(MIN_REPORT_INTERVAL_SECONDS),
                 str(MAX_REPORT_INTERVAL_SECONDS),
-                *(word for entry in sorted(device_names(EXAMPLE_CONFIG.read_bytes()).items()) for word in entry),
+                *(word for entry in sorted(parse_names(EXAMPLE_CONFIG.read_bytes()).items()) for word in entry),
             ],
         )
 
@@ -202,32 +204,6 @@ class ReadBroker(unittest.TestCase):
         for text in ("nope", "[]", "{}", '{"mqtt": {"host": "a", "ports": {"tcp": {"tls": null}}}}'):
             with self.subTest(text), self.assertRaisesRegex(ReportError, "the config file names no broker"):
                 read_broker(text)
-
-
-class DeviceNames(unittest.TestCase):
-    def test_it_finds_the_name_of_each_presto(self):
-        self.assertEqual(device_names(EXAMPLE_CONFIG.read_bytes()), {"0abb01": "bench", "0abb02": "mog"})
-
-    def test_a_file_without_names_names_nobody(self):
-        self.assertEqual(device_names('{"mqtt": {}}'), {})
-
-    def test_a_file_that_holds_something_else_there_raises(self):
-        for text in (
-            "nope",
-            "[]",
-            '{"devices": ["0abb01"]}',
-            '{"devices": {"0abb01": 7}}',
-            # The Prestos refuse a key that no identifier can be, and a promotion would wait in vain for its report.
-            '{"devices": {"0ABB01": "bench"}}',
-        ):
-            with self.subTest(text), self.assertRaisesRegex(ReportError, "devices"):
-                device_names(text)
-
-    def test_two_prestos_with_one_name_raise(self):
-        """The Prestos refuse such a file, and keep the names that they had."""
-        for find_out in (device_names, lambda text: identifier_of("bench", text)):
-            with self.assertRaisesRegex(SharedNameError, "0abb01 and 0abb02.*bench"):
-                find_out('{"devices": {"0abb01": "bench", "0abb02": "bench"}}')
 
 
 if __name__ == "__main__":

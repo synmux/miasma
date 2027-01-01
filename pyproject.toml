@@ -42,10 +42,10 @@ exclude-newer = "7 days"
 include = ["src", "boot", "tools", "tests"]
 exclude = ["**/__pycache__", ".venv", "typings", "stubs", "backups"]
 # Vendored and generated stubs are third-party code: resolve them, but report nothing in them.
-# host/ runs under CPython, which this configuration cannot describe, because typeshedPath and venv apply to every
-# file. `just typecheck` checks it with host/pyrightconfig.json instead. Ignoring it here keeps editors that read this
-# table from reporting CPython's standard library as missing.
-ignore = ["typings", "stubs", "host"]
+# host/ and scripts/ run under CPython, which this configuration cannot describe, because typeshedPath and venv apply to
+# every file. `just typecheck` checks them with host/pyrightconfig.json instead. Ignoring them here keeps editors that
+# read this table from reporting CPython's standard library as missing.
+ignore = ["typings", "stubs", "host", "scripts"]
 
 # MicroPython stubs from PyPI (see the `stubs` dependency group).
 # stubPath wins over every other import source; typeshedPath swaps CPython's stdlib
@@ -123,7 +123,8 @@ banned-module-level-imports = ["__future__", "abc", "enum", "types", "typing", "
 # The environment self-test imports modules only so the type checker resolves them, and groups
 # them by stub source, so import sorting would scramble its section comments.
 "tests/typecheck_environment.py" = ["E402", "F401", "I001"]
-# host/ runs on the computer under CPython, which has the typing module that the Presto lacks.
+# host/ and scripts/ run on the computer under CPython, which has the typing module that the Presto lacks.
 "host/**" = ["TID253"]
+"scripts/**" = ["TID253"]
 # So do the design system's and the light matrix's build tools.
 "frontend/tools/**" = ["TID253"]

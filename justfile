@@ -4,13 +4,11 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Which Presto the device recipes are for. `auto` is the only one that is plugged in, and with two every recipe stops and
-# lists them. Name one by its identifier, which `just id` prints, or by its port:
-# PRESTO_PORT=0abb01 just repl
-presto_port := env("PRESTO_PORT", "auto")
+# Every recipe that talks to a Presto over USB takes which one as its first argument, before any of its own, as in
+# `just cycle mog`. It can be a name, which scripts/presto_names.py looks up under `devices` in config/config.json, an
+# identifier or a port. Without one it is `auto`, the only Presto that is plugged in, and with two the recipe stops and
+# lists them. host/presto_port.py decides, for mpremote too.
 presto_tool := "uv run --frozen python host/presto_port.py"
-presto := presto_tool + " " + quote(presto_port)
-mpremote := presto + " mpremote"
 
 # Runs another recipe of this file, from inside a recipe.
 just := quote(just_executable()) + " --justfile " + quote(justfile()) + " --working-directory ."
@@ -73,7 +71,7 @@ fix:
     uv run --frozen ruff check --fix
     uv run --frozen ruff format
 
-# Type check src/, boot/, tools/ and tests/ against the MicroPython and Presto stubs, and host/ against CPython
+# Type check src/, boot/, tools/ and tests/ against the MicroPython and Presto stubs, and host/ and scripts/ against CPython
 typecheck:
     uv run --frozen basedpyright
     uv run --frozen basedpyright --project host
@@ -103,8 +101,9 @@ test:
     # The default heap, 2 MB, left some tests without a free block as large as the card that they fill.
     micropython -X heapsize=4M tests/run_tests.py
 
-# Run the tests for host/, the scripts that run on this computer, under the CPython in .venv
+# Run the tests for host/ and scripts/, which run on this computer, under the CPython in .venv
 test-host:
+    uv run --frozen python -m unittest discover --start-directory scripts --top-level-directory scripts
     uv run --frozen python -m unittest discover --start-directory host --top-level-directory host
 
 # ─── Commits and pushes ──────────────────────────────────────────────────────
@@ -144,32 +143,33 @@ devices:
     uv run --frozen mpremote devs
 
 # This never opens the port, so Miasma runs on, and two Prestos are listed rather than refused.
-# Print the identifier of each connected Presto, which the config file's `devices` and PRESTO_PORT take
+# Print the name, the identifier and the port of each connected Presto
 id:
     @{{ presto_tool }} list
 
 # Open a REPL on the Presto (Ctrl-] or Ctrl-x to leave)
-repl:
-    {{ mpremote }} repl
+repl presto="auto":
+    {{ presto_tool }} {{ quote(presto) }} mpremote repl
 
 # Show the Presto's filesystem
-ls path="/":
-    {{ mpremote }} fs tree -s :{{ path }}
+ls presto="auto" path="/":
+    {{ presto_tool }} {{ quote(presto) }} mpremote fs tree -s :{{ path }}
 
 # The credentials are the Presto's own, which the last `just deploy` left at the flash root.
 # Run a script with src/ mounted at /remote. Writes nothing to flash.
-run script="src/main.py":
-    {{ mpremote }} mount src run {{ script }}
+run presto="auto" script="src/main.py":
+    {{ presto_tool }} {{ quote(presto) }} mpremote mount src run {{ script }}
 
 # Set the DS3231 to this computer's clock, in UTC, then reset the Presto. Writes the clock chip, not flash.
-set-clock:
+set-clock presto="auto":
     #!/usr/bin/env bash
     set -uo pipefail
+    identifier="$({{ presto_tool }} {{ quote(presto) }} identify)" || exit 1
     # Reset even when setting the clock failed, so the application runs again, then report the first failure.
     set_status=0
-    uv run --frozen python host/set_clock.py --port {{ quote(presto_port) }} --source src || set_status=$?
+    uv run --frozen python host/set_clock.py --port "$identifier" --source src || set_status=$?
     reset_status=0
-    {{ mpremote }} reset || reset_status=$?
+    {{ presto_tool }} "$identifier" mpremote reset || reset_status=$?
     if [ "$set_status" -ne 0 ]; then
         exit "$set_status"
     fi
@@ -177,29 +177,30 @@ set-clock:
 
 # Stopping Miasma for the screenshot means the reset counts one more boot.
 # Save a PNG of the Presto's display in screenshots/, or at `output`, then reset it. Writes nothing to the Presto.
-screenshot output="":
+screenshot presto="auto" output="":
     #!/usr/bin/env bash
     set -uo pipefail
+    identifier="$({{ presto_tool }} {{ quote(presto) }} identify)" || exit 1
     # Taking the screenshot stops Miasma, so reset even when it failed, then report the first failure.
-    arguments=(--port {{ quote(presto_port) }})
+    arguments=(--port "$identifier")
     if [ -n "{{ output }}" ]; then
         arguments+=(--output "{{ output }}")
     fi
     capture_status=0
     uv run --frozen python host/screenshot.py "${arguments[@]}" || capture_status=$?
     reset_status=0
-    {{ mpremote }} reset || reset_status=$?
+    {{ presto_tool }} "$identifier" mpremote reset || reset_status=$?
     if [ "$capture_status" -ne 0 ]; then
         exit "$capture_status"
     fi
     exit "$reset_status"
 
 # Copy the Presto's whole filesystem, secrets.py included, into backups/, compress, and encrypt
-backup:
+backup presto="auto":
     #!/usr/bin/env bash
     set -euo pipefail
     # A backup holds one Presto's secrets, so its name says which.
-    identifier="$({{ presto }} identify)"
+    identifier="$({{ presto_tool }} {{ quote(presto) }} identify)"
     date="$(date +%Y%m%dT%H%M%S)"
     destination="backups/miasma-${identifier}-${date}"
     recipient="age1pq10x664vwvg5au2plrxq8tujysx8p3lkrrk5m4j6vgze535scp5f9c7hj6jjz2xelcuycqdvr5k69ka8l9c67xq6f8zay8ncn8fqaxspd42xgu904x75mqf3d5fh6enqc6rfq550kljpyu2c43xggs4fsf2mxk2l3vyjnd2aqnxsenldc397c926yw5rxf54s65stqae5q3untyhl2evvmfzypwvjy45wysezljzyplpll0ke2t43t3dy3gcntdr8rts9ghken9x2uxd7ywc9049dpsgmq6vdum0xtrj0s235xttnj08r9unz626s8kw68gvsrwl7nzqw0l5rh2efxuggnnzh948gjq5qaq4709xzmyfmqgagzd09kjvmxmwv48kz2wy6hkjhvhw2zkc057ftg5nzypc9udr2s03sk6gv98yqtep5twdmmv56xpyzac3ushr9krauc93vq9p7lzm6tca2vvwe8xqarzfp3zfah2kwqstx58745svnue9cn322fwtnrfq5hdvxtwsu65thyn753ds9h5s2u5ygq8k4uwtlhsrppvrurvuc3gz95zt6k5dcnqsxw40lq7gmwpujatyjkjnrzg96kxwh0pg5a3arjmp6qjyj3jx2wj874ldjqgpcswyrhzpdprfx6vds0up36sqgenwr4gapsx78psmsysjta2698hlde6m2xrdfwt3t4xj230xq02aag9qy6z9sxxj93gaa08snnwpdxnx9t3u7vzdp3sq0wkqur7zp2pdqevceayxpwv3ctsqgcymz8f52sntyh3j9phq4xw7sg7f9vx8kn3vcy5l98kxssr65xc3pxc7u9z7kmwkpvk2ajnyeh6h68f00ekxcs2nu630rfd5dzfcq8svsrrxzs5ryxzqrenq9xn3jg7n945n49zmuyjvf3dv5jkwk8keltepfed9apuz6fuxvjwryuk8yhnljzgzg20263mzpj9yyq7e63024hvwepnxv909et0zucn9ehyf70hfzzes2hkzd44gvee5ye4gwsgghwltqvmjwdm6sum7c2fwdgrdagufnkpac3m43vll0g3rgj4fscguarn5d7anqmmk5pw3tl0d2ws3hqxds5yjm43c8ep995gj8d5559ymy8hsdvywe2xajn58wdeyxrf7u3ytt5hdjy27u9xh6mgyv67f4trvnx6kcyxpl69tpdyevg35sqatsfyjjxj6jhjmus7x32095sqay9kd6nknxajzq8pjd5wu4lj2y35acxjqlrgtn4vfwwfdc6hatxlnyfgwjwvvxh2snv5jwddsegpa8hz7d32q9j5zx3d2rt3dn8xmhpwrwa59vdxawz0547lqtx6xlsem8x0qj3ff7z4a3j6knv90d4spqxe97tpj48autn3mvzupns3dnrz0l45pqkaunxkvatag5ee2rrsmppqemz8jzlcmj3p60ndrlwzzk38zx67lywc4jfek5gkeflj6x2xe8jqjv74zggk8v25swnyy4dg3lgpz4nkkt4f4re9uvszyp92n9q7w5qa4esd2vx4275vwxs56j7n8pdf8z2cdhzts60kr9vvq3qaayhfy4uw2uttg9wn0jkqwhzuecsxczrqakuq4rnetj2n3gvlwff8udr30hjk5d2yyes8jau3sjtee3k34vqvhqvk0rzgwrx5gt7f8p8tzfescj7p8ut3gg6uagcl59ex37gk7mlvedekvaupj5hsfas2sa3hcxh0sw94ykakdqdm42qkn8pxtn0v5lgyza9exf5r7tekazqgzy05j7frjhhszsnm0sfvfkspz9eg4052g54frlvhz3t88hgdfpgdxnf9le5rlxwaj27qjvmwwjlhx2m6xnp4278zzjtpncwz7ewc5hslvpdr8m5yv0sfdqxzuv74h0gcdxky2umpvknxgye"
@@ -217,27 +218,27 @@ backup:
 # `just --list` shows the doc attribute below, not this commented-out confirm attribute.
 # [confirm("This writes to the Presto's flash and replaces its boot stage. Run `just backup` first. Continue? [y/N]")]
 [doc("Write the boot stage and src/, as the factory release, to the Presto's flash, without asking. Run `just backup` first.")]
-deploy: _deploy
+deploy presto="auto": (_deploy presto)
 
 # Back up the Presto, then deploy to it
-cycle: (_deploy "backup")
+cycle presto="auto": (_deploy presto "backup")
 
 # Staging comes first, because it holds every check that can refuse the deploy, and it leaves the Presto alone. The
 # backup stops Miasma, and only the reset at the end starts it again.
 # Each step names the Presto that was plugged in at the start, so none can reach another one that took its place. That
 # one's secrets file is the one that `devices` in config/config.json leads to, and the deploy stops if none does.
 # Deploy, running the recipes in `before_writing` between the checks and the first write
-_deploy *before_writing:
+_deploy presto *before_writing:
     #!/usr/bin/env bash
     set -euo pipefail
-    identifier="$({{ presto }} identify)"
+    identifier="$({{ presto_tool }} {{ quote(presto) }} identify)"
     secrets_file="$(uv run --frozen python host/device_secrets.py "$identifier")"
     echo "Presto $identifier gets $secrets_file"
     staged="$(mktemp -d)"
     trap 'rm -rf "$staged"' EXIT
     uv run --frozen python host/release.py stage "$staged" --secrets "$secrets_file"
     for recipe in {{ before_writing }}; do
-        {{ just }} presto_port="$identifier" "$recipe"
+        {{ just }} "$recipe" "$identifier"
     done
     {{ presto_tool }} "$identifier" mpremote fs cp "$secrets_file" :secrets.py
     # mpremote compares SHA-256 hashes and skips files that are already up to date. It copies in this order, so the
@@ -246,18 +247,19 @@ _deploy *before_writing:
     {{ presto_tool }} "$identifier" mpremote reset
 
 # Hard-reset the Presto, which runs its boot.py and main.py
-reset:
-    {{ mpremote }} reset
+reset presto="auto":
+    {{ presto_tool }} {{ quote(presto) }} mpremote reset
 
 # Print the boot count in the Presto's RESTARTS.txt, then reset it so Miasma runs again. That reset counts one more boot.
-restarts:
+restarts presto="auto":
     #!/usr/bin/env bash
     set -uo pipefail
+    identifier="$({{ presto_tool }} {{ quote(presto) }} identify)" || exit 1
     # Reading the file stops main.py, so reset even when the read failed, then report the first failure.
     read_status=0
-    {{ mpremote }} fs cat :RESTARTS.txt || read_status=$?
+    {{ presto_tool }} "$identifier" mpremote fs cat :RESTARTS.txt || read_status=$?
     reset_status=0
-    {{ mpremote }} reset || reset_status=$?
+    {{ presto_tool }} "$identifier" mpremote reset || reset_status=$?
     if [ "$read_status" -ne 0 ]; then
         exit "$read_status"
     fi
@@ -266,47 +268,48 @@ restarts:
 # The boot after the reset writes 0 and does not count itself. The Presto's own code writes the request, so a Presto
 # that cannot read it fails with ImportError.
 # Set the boot count in the Presto's RESTARTS.txt to 0, then reset it. Writes to flash.
-zero-restarts:
+zero-restarts presto="auto":
     #!/usr/bin/env bash
     echo "Sleeping 10 for the Presto to become available"
     sleep 10
     set -uo pipefail
+    identifier="$({{ presto_tool }} {{ quote(presto) }} identify)" || exit 1
     # Writing the request stops main.py, so reset even when the write failed, then report the first failure.
     request_status=0
-    {{ mpremote }} exec "from boot_stage.boot_count import request_count_reset; request_count_reset()" || request_status=$?
+    {{ presto_tool }} "$identifier" mpremote exec "from boot_stage.boot_count import request_count_reset; request_count_reset()" || request_status=$?
     reset_status=0
-    {{ mpremote }} reset || reset_status=$?
+    {{ presto_tool }} "$identifier" mpremote reset || reset_status=$?
     if [ "$request_status" -ne 0 ]; then
         exit "$request_status"
     fi
     exit "$reset_status"
 
 # Prep for soak test by backing up, deploying the live code, zeroing the restart counter and starting the serial logger
-soak:
+soak presto="auto":
     #!/usr/bin/env bash
     set -euo pipefail
     # Every recipe here is for the Presto that is plugged in now, whichever one turns up while this one restarts.
-    identifier="$({{ presto }} identify)"
-    exec {{ just }} presto_port="$identifier" cycle zero-restarts logger
+    identifier="$({{ presto_tool }} {{ quote(presto) }} identify)"
+    exec {{ just }} cycle "$identifier" zero-restarts "$identifier" logger "$identifier"
 
 # Copy the Presto's serial console to a new logs/<start time>.log, timestamping each line, until Ctrl-C or --hours N. Read-only.
-logger *arguments:
-    uv run --frozen python host/serial_logger.py --port {{ quote(presto_port) }} {{ arguments }}
+logger presto="auto" *arguments:
+    uv run --frozen python host/serial_logger.py --port {{ quote(presto) }} {{ arguments }}
 
 # Each release carries its own drivers, so a Presto needs nothing from this recipe to run Miasma.
 # Install a micropython-lib or GitHub package into the Presto's /lib (writes to flash)
-mip package:
-    {{ mpremote }} mip install {{ package }}
+mip presto package:
+    {{ presto_tool }} {{ quote(presto) }} mpremote mip install {{ package }}
 
 # ─── Firmware stubs ──────────────────────────────────────────────────────────
 
 # Regenerate stubs/device by introspecting the connected Presto's C modules (read-only on the device)
-stubs-device:
+stubs-device presto="auto":
     #!/usr/bin/env bash
     set -euo pipefail
     raw_output="$(mktemp)"
     trap 'rm -f "$raw_output"' EXIT
-    {{ mpremote }} run tools/describe_modules.py > "$raw_output"
+    {{ presto_tool }} {{ quote(presto) }} mpremote run tools/describe_modules.py > "$raw_output"
     rm -rf stubs/device
     mkdir -p stubs/device
     # The device prints CRLF line endings and starts each file with a marker line.

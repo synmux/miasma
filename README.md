@@ -53,32 +53,32 @@ You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), the Mi
 ```fish
 just setup          # install host tools into .venv, and MicroPython stubs into ./typings
 just check          # lint, format check, type check, MicroPython compile check, logic and host tests
-just run            # run src/main.py on the Presto without writing to its flash
+just run            # run src/main.py on the Presto without writing to its flash; `just run bench` with two plugged in
 ```
 
 Run `just` with no arguments to list every recipe. The recipes run under bash, so they behave the same from fish, zsh, or bash.
 
-For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the Presto a name under `devices` in `config/config.json`, then copy `secrets/secrets.devicename.example.py` to `secrets/secrets.<name>.py`, and fill it in. Git ignores the copy. `just deploy` puts the right file on the Presto that is plugged in, with the sensor drivers, and `just run` uses what the last deploy left there. [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) has the details. With two Prestos plugged in, a recipe stops and asks which one you mean. Answer with the last six digits of its unique ID, as in `PRESTO_PORT=0abb01 just run`.
+For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the Presto a name under `devices` in `config/config.json`, then copy `secrets/secrets.devicename.example.py` to `secrets/secrets.<name>.py`, and fill it in. Git ignores the copy. `just deploy` puts the right file on the Presto that is plugged in, with the sensor drivers, and `just run` uses what the last deploy left there. [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) has the details. With two Prestos plugged in, put the one that you mean after the recipe's name, as in `just run bench`. The names are the ones under `devices`, and a recipe that isn't told stops and lists them. [Two Prestos on one computer](https://github.com/synmux/miasma/wiki/Development#two-prestos-on-one-computer) has the rest.
 
 ## Everyday commands
 
-| Recipe                    | What it does                                                                                 | Writes to flash? |
-| ------------------------- | -------------------------------------------------------------------------------------------- | ---------------- |
-| `just up`                 | Brings your checkout up to date with GitHub, with the wiki pages that go with it in `docs/`  | no               |
-| `just check`              | Runs every check. It must pass before each commit.                                           | no               |
-| `just run`                | Runs the code in your editor on the Presto, over USB                                         | no               |
-| `just cycle`              | Backs the Presto up, then deploys the boot stage and `src/` to it, and resets it             | **yes**          |
-| `just reset`              | Resets the Presto, which starts Miasma again                                                 | no               |
-| `just logger`             | Copies the serial console to `logs/`, with timestamps, until Ctrl-C                          | no               |
-| `just screenshot`         | Saves a PNG of the display in `screenshots/`, then resets the Presto                         | no               |
-| `just soak`               | Backs up, deploys, clears the boot count, then logs a long unattended soak test              | **yes**          |
-| `just release bench`      | Publishes an update and the config file for the bench Presto, which takes them over Wi-Fi    | over the air     |
-| `just release mog`        | Offers Mog's Presto the release that the bench one has confirmed, and its config file        | over the air     |
-| `just config`             | Gives both Prestos `config/config.json`; `just config bench` or `just config mog` only one   | no               |
-| `just commit "<message>"` | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
-| `just push`               | Pushes the wiki, then the code                                                               | no               |
+| Recipe                     | What it does                                                                                 | Writes to flash? |
+| -------------------------- | -------------------------------------------------------------------------------------------- | ---------------- |
+| `just up`                  | Brings your checkout up to date with GitHub, and `docs/` to the newest wiki there            | no               |
+| `just check`               | Runs every check. It must pass before each commit.                                           | no               |
+| `just run [presto]`        | Runs the code in your editor on the Presto, over USB                                         | no               |
+| `just cycle [presto]`      | Backs the Presto up, then deploys the boot stage and `src/` to it, and resets it             | **yes**          |
+| `just reset [presto]`      | Resets the Presto, which starts Miasma again                                                 | no               |
+| `just logger [presto]`     | Copies the serial console to `logs/`, with timestamps, until Ctrl-C                          | no               |
+| `just screenshot [presto]` | Saves a PNG of the display in `screenshots/`, then resets the Presto                         | no               |
+| `just soak [presto]`       | Backs up, deploys, clears the boot count, then logs a long unattended soak test              | **yes**          |
+| `just release bench`       | Publishes an update and the config file for the bench Presto, which takes them over Wi-Fi    | over the air     |
+| `just release mog`         | Offers Mog's Presto the release that the bench one has confirmed, and its config file        | over the air     |
+| `just config`              | Gives both Prestos `config/config.json`; `just config bench` or `just config mog` only one   | no               |
+| `just commit "<message>"`  | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
+| `just push`                | Pushes the wiki, then the code                                                               | no               |
 
-[Development](https://github.com/synmux/miasma/wiki/Development) lists every recipe, and explains the checks and the editor setup.
+`[presto]` is a Presto's name, such as `bench` or `mog`, and you can leave it out when only one is plugged in. [Development](https://github.com/synmux/miasma/wiki/Development) lists every recipe, and explains the checks and the editor setup.
 
 ## How the code fits together
 
@@ -96,7 +96,7 @@ The `src/miasma/` package falls into seven groups:
 - `network_service` runs `wifi` (through `wifi_test`), `network_time`, `remote_config`, `update_check`, `trust_bundle`, and `mqtt_link`, each in small steps, and `device_identity` says which Presto the messages come from.
 - `update_check` notices a new release, `updater`, `manifest`, and `installer` put it on the flash before the display starts, `boot_link` talks to the boot stage, and `before_restart` saves the log before a restart or after a crash.
 
-Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree, and [`ATLAS.md`](ATLAS.md) says which file to open for a given task.
+Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `scripts/` looks up the Prestos' names for them, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree, and [`ATLAS.md`](ATLAS.md) says which file to open for a given task.
 
 ## Things to remember
 

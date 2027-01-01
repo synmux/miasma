@@ -26,7 +26,7 @@ from typing import Protocol
 
 from mpremote.transport import TransportError, TransportExecError
 from mpremote.transport_serial import SerialTransport
-from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, choose_port, list_ports
+from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, choose_port, list_ports, local_names
 
 # The lines that `miasma.screenshot.write_frame()` writes. Keep them in step with that module.
 HEADER = "miasma-screenshot"
@@ -151,13 +151,13 @@ def describe_device_error(error: TransportExecError) -> str:
 def main(arguments: "Sequence[str]") -> int:
     parser = argparse.ArgumentParser(description="Save a PNG of what the Presto's display shows.")
     parser.add_argument(
-        "--port", default=AUTO_PORT, help="the Presto's port, its identifier, or `auto` for the only one"
+        "--port", default=AUTO_PORT, help="the Presto's name, its identifier, its port, or `auto` for the only one"
     )
     parser.add_argument("--output", default="", help=f"PNG to write; by default {DEFAULT_DIRECTORY}/<UTC time>.png")
     options = parser.parse_args(arguments)
     output_path = options.output or default_output_path(datetime.now(timezone.utc))
     try:
-        port = choose_port(options.port, list_ports())
+        port = choose_port(options.port, list_ports(), local_names())
         transport = SerialTransport(port, baudrate=BAUD_RATE)
         try:
             frame = capture(transport)

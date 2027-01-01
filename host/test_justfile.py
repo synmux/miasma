@@ -2,8 +2,8 @@
 on the computer with `just test-host`.
 
 They run the real recipes in an empty folder, with stand-ins on the PATH for the programs that would reach a Presto, or
-that this computer may lack. The stand-in for `uv` writes down what each recipe runs, and answers for a Presto with the
-identifier 0abb01.
+that this computer may lack. The stand-in for `uv` writes down what each recipe runs. It answers for a Presto with the
+identifier 0abb01, whatever it is asked for, but for the name `bnech`, which no Presto has.
 """
 
 import os
@@ -16,12 +16,14 @@ from pathlib import Path
 REPOSITORY = Path(__file__).resolve().parent.parent
 JUST = shutil.which("just") or "just"
 IDENTIFIER = "0abb01"
+UNKNOWN_NAME = "bnech"
 SECRETS_FILE = "secrets/secrets.bench.py"
 UV = f"""#!/usr/bin/env bash
 # The first three arguments are `run --frozen python`.
 shift 3
 echo "$*" >> calls.txt
 case "$*" in
+    "host/presto_port.py {UNKNOWN_NAME} "*) exit 1 ;;
     *" identify") echo {IDENTIFIER} ;;
     "host/device_secrets.py {IDENTIFIER}")
         [ "$SECRETS_STATUS" -eq 0 ] && echo {SECRETS_FILE}
@@ -57,7 +59,6 @@ class DeviceRecipes(unittest.TestCase):
             (programs / name).write_text(text, encoding="utf-8")
             (programs / name).chmod(0o755)
         self.environment = {**os.environ, "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}"}
-        self.environment.pop("PRESTO_PORT", None)
 
     def run_recipe(self, *recipe: str, secrets_status: int = 0, stage_status: int = 0) -> "tuple[int, list[str]]":
         """Run a recipe. Return its status, and what it ran, without the folder that the release was staged in."""
@@ -71,10 +72,10 @@ class DeviceRecipes(unittest.TestCase):
         calls = (self.folder / "calls.txt").read_text(encoding="utf-8").splitlines()
         return finished.returncode, calls
 
-    def assert_every_step_names_the_presto(self, calls: "list[str]") -> None:
-        """Each call but the first, which asks which Presto is plugged in, must name that one. `auto` would take
-        another one that was plugged in since. Staging reaches no Presto, and takes the file that was chosen for it."""
-        self.assertEqual(calls[0], "host/presto_port.py auto identify")
+    def assert_every_step_names_the_presto(self, calls: "list[str]", requested: str = "auto") -> None:
+        """Each call but the first, which asks which Presto is meant, must name that one. `auto` would take another one
+        that was plugged in since. Staging reaches no Presto, and takes the file that was chosen for it."""
+        self.assertEqual(calls[0], f"host/presto_port.py {requested} identify")
         for call in calls[1:]:
             with self.subTest(call):
                 self.assertRegex(
@@ -83,9 +84,49 @@ class DeviceRecipes(unittest.TestCase):
                     f"|^host/release.py stage .* --secrets {SECRETS_FILE}$",
                 )
 
-    def test_id_lists_every_presto_whichever_one_the_recipes_are_for(self):
-        self.environment["PRESTO_PORT"] = "0abb02"
+    def test_id_lists_every_presto(self):
         self.assertEqual(self.run_recipe("id"), (0, ["host/presto_port.py list"]))
+
+    def test_a_recipe_hands_on_the_presto_it_is_given_and_then_its_own_arguments(self):
+        for arguments, call in (
+            (("repl", "mog"), "host/presto_port.py mog mpremote repl"),
+            (("reset", "mog"), "host/presto_port.py mog mpremote reset"),
+            (("ls", "mog"), "host/presto_port.py mog mpremote fs tree -s :/"),
+            (("ls", "mog", "/sd"), "host/presto_port.py mog mpremote fs tree -s :/sd"),
+            (("run", "mog"), "host/presto_port.py mog mpremote mount src run src/main.py"),
+            (("run", "mog", "probe.py"), "host/presto_port.py mog mpremote mount src run probe.py"),
+            (("mip", "mog", "aioble"), "host/presto_port.py mog mpremote mip install aioble"),
+            (("logger", "mog"), "host/serial_logger.py --port mog"),
+            (("logger", "mog", "--hours", "10"), "host/serial_logger.py --port mog --hours 10"),
+            (("logger",), "host/serial_logger.py --port auto"),
+            (("reset",), "host/presto_port.py auto mpremote reset"),
+        ):
+            (self.folder / "calls.txt").unlink(missing_ok=True)
+            with self.subTest(arguments):
+                status, calls = self.run_recipe(*arguments)
+                self.assertEqual((status, [line.rstrip() for line in calls]), (0, [call]))
+
+    def test_a_recipe_of_several_steps_keeps_to_the_presto_it_is_given(self):
+        for recipe in ("set-clock", "screenshot", "backup", "deploy", "cycle", "restarts", "zero-restarts", "soak"):
+            (self.folder / "calls.txt").unlink(missing_ok=True)
+            with self.subTest(recipe):
+                status, calls = self.run_recipe(recipe, "bench")
+                self.assertEqual(status, 0)
+                self.assertGreater(len(calls), 1)
+                # A recipe that runs others asks again for each, by the identifier.
+                self.assert_every_step_names_the_presto(calls, "bench")
+
+    def test_a_screenshot_goes_where_it_is_told(self):
+        _, calls = self.run_recipe("screenshot", "bench", "glass.png")
+        self.assertEqual(calls[1], f"host/screenshot.py --port {IDENTIFIER} --output glass.png")
+
+    def test_a_name_that_no_presto_has_stops_a_recipe_at_its_first_step(self):
+        for recipe in ("set-clock", "screenshot", "backup", "deploy", "cycle", "restarts", "zero-restarts", "soak"):
+            (self.folder / "calls.txt").unlink(missing_ok=True)
+            with self.subTest(recipe):
+                status, calls = self.run_recipe(recipe, UNKNOWN_NAME)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(calls, [f"host/presto_port.py {UNKNOWN_NAME} identify"])
 
     def test_a_release_for_the_bench_is_checked_first(self):
         for arguments in (("release",), ("release", "bench")):

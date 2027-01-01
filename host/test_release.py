@@ -19,6 +19,7 @@ from config_file import ConfigFileError
 from device_secrets import SecretsError
 from fake_web_server import FakeWebServer
 from network_clock import ClockCheckError
+from presto_names import NamesError
 from presto_reports import ReportError
 from release import (
     CONFIG_FILE_NAME,
@@ -394,7 +395,7 @@ class PublishConfig(Checkout):
             document = json.loads(EXAMPLE_CONFIG.read_bytes())
             document["devices"] = names
             self.write("config/config.json", json.dumps(document))
-            with self.subTest(names), self.assertRaisesRegex(ReportError, "names no Presto"):
+            with self.subTest(names), self.assertRaisesRegex(NamesError, "names no Presto"):
                 self.publish_config("bench")
         self.assertEqual(self.puts(), [])
 
@@ -443,13 +444,15 @@ class CommandLine(unittest.TestCase):
                 self.assertEqual([call.args[2] for call in publish_config_mock.call_args_list], devices)
 
     def test_mog_keeps_its_config_file_when_the_bench_cannot_have_the_new_one(self):
-        with (
-            mock.patch("sys.stderr"),
-            mock.patch("release.updates_from"),
-            mock.patch("release.publish_config", side_effect=ReleaseError("no")) as publish_config_mock,
-        ):
-            self.assertEqual(main(("config",)), 1)
-        self.assertEqual([call.args[2] for call in publish_config_mock.call_args_list], ["bench"])
+        for error in (ReleaseError("no"), NamesError("no")):
+            with (
+                self.subTest(error),
+                mock.patch("sys.stderr"),
+                mock.patch("release.updates_from"),
+                mock.patch("release.publish_config", side_effect=error) as publish_config_mock,
+            ):
+                self.assertEqual(main(("config",)), 1)
+                self.assertEqual([call.args[2] for call in publish_config_mock.call_args_list], ["bench"])
 
     def test_a_name_that_no_presto_has_is_refused(self):
         for command in ("release", "config"):
@@ -500,7 +503,7 @@ class ConfirmationFrom(unittest.TestCase):
         config = json.loads(EXAMPLE_CONFIG.read_bytes())
         for names in ({}, {"0abb02": "mog"}):
             config["devices"] = names
-            with self.subTest(names), self.assertRaisesRegex(ReportError, "devices names no Presto bench"):
+            with self.subTest(names), self.assertRaisesRegex(NamesError, "devices names no Presto bench"):
                 self.wait_for([], json.dumps(config).encode())
             self.assertEqual(self.connections, [])
 

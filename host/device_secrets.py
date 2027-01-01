@@ -18,11 +18,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from commit_and_push import SECRETS_TEMPLATE
-from presto_reports import ReportError, device_names
 
-REPOSITORY = Path(__file__).resolve().parent.parent
-CONFIG_FILE = "config/config.json"
-CONFIG_TEMPLATE = "config/config.example.json"
+sys.path.append(str(Path(__file__).resolve().parent.parent / "scripts"))
+
+from presto_names import CONFIG_FILE, REPOSITORY, NamesError, read_names
+
 # What Miasma reads from secrets.py. The template's UTC_OFFSET is for Pimoroni's examples.
 SETTINGS = ("WIFI_SSID", "WIFI_PASSWORD", "MQTT_USERNAME", "MQTT_PASSWORD", "UPDATE_URL", "UPDATE_KEY")
 
@@ -77,13 +77,9 @@ def read_settings(secrets: Path) -> "dict[str, str]":
 def _name_of(identifier: str, repository: Path) -> str:
     """Return the name that the local config file gives this Presto."""
     try:
-        name = device_names((repository / CONFIG_FILE).read_bytes()).get(identifier)
-    except FileNotFoundError:
-        raise SecretsError(
-            f"there is no {CONFIG_FILE}, whose `devices` says which Presto is which. Copy {CONFIG_TEMPLATE} to it"
-        ) from None
-    except (OSError, ReportError) as error:
-        raise SecretsError(f"{CONFIG_FILE}: {error}") from None
+        name = read_names(repository).get(identifier)
+    except NamesError as error:
+        raise SecretsError(str(error)) from None
     if name is None:
         raise SecretsError(
             f'{CONFIG_FILE} gives Presto {identifier} no name. Add "{identifier}" to its `devices`, with the name that '

@@ -11,14 +11,16 @@ from unittest import mock
 from presto_port import (
     AUTO_PORT,
     BAUD_RATE,
+    NamesError,
     PortNotFoundError,
-    SeveralPrestosError,
+    UnclearPrestoError,
     choose_port,
     identifier_at,
     main,
 )
 
 MICROPYTHON = (0x2E8A, 0x0005)
+NAMES = {"0abb01": "bench", "0abb02": "mog"}
 
 
 class FakePort:
@@ -37,44 +39,73 @@ OTHER_BOARD = FakePort("/dev/cu.usbmodem0001", (0x303A, 0x1001), "AA:BB:CC")
 
 
 class ChoosePortTest(unittest.TestCase):
+    def test_a_name_finds_its_presto_whichever_port_it_is_on(self):
+        self.assertEqual(choose_port("mog", [BLUETOOTH, BENCH, MOG], NAMES), MOG.device)
+        self.assertEqual(choose_port("bench", [MOG, BENCH], NAMES), BENCH.device)
+
+    def test_a_name_that_no_presto_has_is_refused_even_with_one_plugged_in(self):
+        """A slip of the finger must not send a deploy to the Presto that happens to be there."""
+        for requested in ("mgo", "Mog", "", "/sd", "--hours"):
+            with self.subTest(requested), self.assertRaises(UnclearPrestoError) as caught:
+                choose_port(requested, [BENCH], NAMES)
+            self.assertRegex(str(caught.exception), f"no Presto {requested}[.] .*: bench, mog[.]")
+
+    def test_a_named_presto_that_is_not_plugged_in_raises_and_never_takes_another(self):
+        with self.assertRaisesRegex(PortNotFoundError, r"no Presto mog \(0abb02\) found") as caught:
+            choose_port("mog", [BLUETOOTH, BENCH], NAMES)
+        # The logger waits for this one to come back, and not for one that nothing can name.
+        self.assertNotIsInstance(caught.exception, UnclearPrestoError)
+
     def test_auto_takes_the_only_presto(self):
-        self.assertEqual(choose_port(AUTO_PORT, [BLUETOOTH, BENCH]), BENCH.device)
+        self.assertEqual(choose_port(AUTO_PORT, [BLUETOOTH, BENCH], NAMES), BENCH.device)
 
     def test_auto_refuses_to_guess_between_two_prestos_and_says_how_to_choose(self):
-        with self.assertRaises(SeveralPrestosError) as caught:
-            choose_port(AUTO_PORT, [BLUETOOTH, BENCH, MOG])
+        with self.assertRaises(UnclearPrestoError) as caught:
+            choose_port(AUTO_PORT, [BLUETOOTH, BENCH, MOG], NAMES)
         message = str(caught.exception)
-        for words in ("0abb01 on /dev/cu.usbmodem1101", "0abb02 on /dev/cu.usbmodem2201", "PRESTO_PORT=0abb01"):
+        for words in (
+            "bench (0abb01) on /dev/cu.usbmodem1101",
+            "mog (0abb02) on /dev/cu.usbmodem2201",
+            "`just repl bench`",
+        ):
             self.assertIn(words, message)
 
-    def test_a_presto_without_a_unique_id_is_named_by_its_port(self):
-        nameless = FakePort("/dev/cu.usbmodem0001", serial_number=None)
-        with self.assertRaises(SeveralPrestosError) as caught:
-            choose_port(AUTO_PORT, [nameless, BENCH])
+    def test_a_presto_without_a_name_is_chosen_by_its_identifier(self):
+        with self.assertRaises(UnclearPrestoError) as caught:
+            choose_port(AUTO_PORT, [BENCH, MOG], {"0abb02": "mog"})
         message = str(caught.exception)
-        self.assertIn(f"PRESTO_PORT={nameless.device}", message)
-        self.assertIn("0abb01 on /dev/cu.usbmodem1101", message)
+        self.assertIn("0abb01 on /dev/cu.usbmodem1101, mog (0abb02) on", message)
+        self.assertIn("`just repl 0abb01`", message)
+
+    def test_a_presto_without_a_unique_id_is_chosen_by_its_port(self):
+        nameless = FakePort("/dev/cu.usbmodem0001", serial_number=None)
+        with self.assertRaises(UnclearPrestoError) as caught:
+            choose_port(AUTO_PORT, [nameless, BENCH], NAMES)
+        message = str(caught.exception)
+        self.assertIn(f"`just repl {nameless.device}`", message)
+        self.assertIn("bench (0abb01) on /dev/cu.usbmodem1101", message)
         self.assertNotIn("None", message)
 
     def test_auto_passes_over_another_kind_of_board_beside_a_presto(self):
-        self.assertEqual(choose_port(AUTO_PORT, [OTHER_BOARD, BENCH]), BENCH.device)
+        self.assertEqual(choose_port(AUTO_PORT, [OTHER_BOARD, BENCH], NAMES), BENCH.device)
 
-    def test_an_identifier_finds_its_presto_whichever_port_it_is_on(self):
+    def test_an_identifier_finds_its_presto_named_or_not(self):
         for requested in ("0abb02", "0ABB02"):
-            with self.subTest(requested):
-                self.assertEqual(choose_port(requested, [BLUETOOTH, BENCH, MOG]), MOG.device)
+            for names in (NAMES, {}):
+                with self.subTest(requested, names=names):
+                    self.assertEqual(choose_port(requested, [BLUETOOTH, BENCH, MOG], names), MOG.device)
 
     def test_an_identifier_that_is_not_plugged_in_raises_and_never_takes_another_presto(self):
-        with self.assertRaisesRegex(PortNotFoundError, "no Presto 0abb02"):
-            choose_port("0abb02", [BLUETOOTH, BENCH])
+        with self.assertRaisesRegex(PortNotFoundError, "no Presto ffee99"):
+            choose_port("ffee99", [BLUETOOTH, BENCH], NAMES)
 
     def test_a_named_port_is_used_as_given(self):
-        self.assertEqual(choose_port("/dev/cu.usbmodem2201", []), "/dev/cu.usbmodem2201")
+        self.assertEqual(choose_port("/dev/cu.usbmodem2201", [], NAMES), "/dev/cu.usbmodem2201")
 
     def test_auto_without_a_presto_raises_and_never_takes_another_kind_of_board(self):
         for ports in ([], [BLUETOOTH], [BLUETOOTH, OTHER_BOARD]):
             with self.subTest(ports), self.assertRaisesRegex(PortNotFoundError, "no Presto found"):
-                choose_port(AUTO_PORT, ports)
+                choose_port(AUTO_PORT, ports, NAMES)
 
 
 class IdentifierAtTest(unittest.TestCase):
@@ -105,10 +136,14 @@ class IdentifierAtTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     """What the justfile runs."""
 
-    def run_main(self, *arguments: str, ports: "list[FakePort]") -> "tuple[int, str, str]":
+    def run_main(
+        self, *arguments: str, ports: "list[FakePort]", names: "dict[str, str] | NamesError" = NAMES
+    ) -> "tuple[int, str, str]":
+        """Run it with these ports on the computer, and these names in the config file, or this trouble with it."""
         output, errors = io.StringIO(), io.StringIO()
         with (
             mock.patch("presto_port.list_ports", return_value=ports),
+            mock.patch("presto_port.read_names", side_effect=[names]),
             mock.patch("presto_port.os.execv") as self.execv,
             contextlib.redirect_stdout(output),
             contextlib.redirect_stderr(errors),
@@ -117,7 +152,7 @@ class MainTest(unittest.TestCase):
         return status, output.getvalue(), errors.getvalue()
 
     def test_mpremote_runs_on_the_presto_that_was_found(self):
-        self.run_main("0abb02", "mpremote", "fs", "ls", ":/", ports=[BENCH, MOG])
+        self.run_main("mog", "mpremote", "fs", "ls", ":/", ports=[BENCH, MOG])
         self.execv.assert_called_once_with(
             sys.executable, [sys.executable, "-m", "mpremote", "connect", MOG.device, "fs", "ls", ":/"]
         )
@@ -125,17 +160,36 @@ class MainTest(unittest.TestCase):
     def test_mpremote_never_runs_while_two_prestos_could_be_meant(self):
         status, _, errors = self.run_main(AUTO_PORT, "mpremote", "reset", ports=[BENCH, MOG])
         self.assertEqual(status, 1)
-        self.assertIn("PRESTO_PORT", errors)
+        self.assertIn("more than one Presto", errors)
         self.execv.assert_not_called()
 
-    def test_identify_prints_the_identifier(self):
-        self.assertEqual(self.run_main(AUTO_PORT, "identify", ports=[BLUETOOTH, BENCH]), (0, "0abb01\n", ""))
+    def test_mpremote_never_runs_for_a_name_that_no_presto_has(self):
+        status, _, errors = self.run_main("mgo", "mpremote", "reset", ports=[BENCH])
+        self.assertEqual(status, 1)
+        self.assertIn("bench, mog", errors)
+        self.execv.assert_not_called()
 
-    def test_list_prints_the_identifier_and_port_of_every_presto(self):
+    def test_without_a_config_file_only_the_names_are_lost(self):
+        trouble = NamesError("there is no config/config.json")
+        for requested, expected in (("0abb02", (0, "0abb02\n")), ("mog", (1, ""))):
+            with self.subTest(requested):
+                status, output, errors = self.run_main(requested, "identify", ports=[BENCH, MOG], names=trouble)
+                self.assertEqual((status, output), expected)
+                self.assertIn("there is no config/config.json", errors)
+
+    def test_identify_prints_the_identifier(self):
+        for requested in (AUTO_PORT, "bench"):
+            with self.subTest(requested):
+                self.assertEqual(self.run_main(requested, "identify", ports=[BLUETOOTH, BENCH]), (0, "0abb01\n", ""))
+
+    def test_list_prints_the_name_identifier_and_port_of_every_presto(self):
         """It asks nobody to choose, unlike the jobs that talk to one Presto."""
         cases = (
-            ([BLUETOOTH, BENCH], "0abb01 on /dev/cu.usbmodem1101\n"),
-            ([OTHER_BOARD, BENCH, MOG], "0abb01 on /dev/cu.usbmodem1101\n0abb02 on /dev/cu.usbmodem2201\n"),
+            ([BLUETOOTH, BENCH], "bench (0abb01) on /dev/cu.usbmodem1101\n"),
+            (
+                [OTHER_BOARD, BENCH, MOG],
+                "bench (0abb01) on /dev/cu.usbmodem1101\nmog (0abb02) on /dev/cu.usbmodem2201\n",
+            ),
         )
         for ports, expected in cases:
             with self.subTest(expected):
