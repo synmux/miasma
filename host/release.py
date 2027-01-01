@@ -22,11 +22,11 @@ future would stand in the way of every later one. The update keys, and what open
 the environment. `op run` fills them in from 1Password, as .env.example describes.
 
 Each Presto has a name, `bench` or `mog`, which is its folder in the bucket and its name in the config file's `devices`.
-`stage` refuses the secrets of one Presto for the other, and `promote` waits for the bench one's own word.
+`host/device_secrets.py` finds the secrets of the one that is plugged in, and `promote` waits for the bench one's own
+word.
 """
 
 import argparse
-import ast
 import gzip
 import hashlib
 import hmac
@@ -36,7 +36,6 @@ import re
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -45,13 +44,11 @@ from pathlib import Path, PurePosixPath
 from bucket import USER_AGENT, Bucket, BucketError
 from commit_and_push import WIKI_DIRECTORY, SyncError, changed_paths, run_git
 from config_file import ConfigFileError, difference, read_config_file
+from device_secrets import SecretsError, read_settings
 from network_clock import ClockCheckError, require_good_clock
-from presto_port import PortNotFoundError, list_ports, require_identifier
 from presto_reports import (
     ReportError,
-    SharedNameError,
     connect,
-    device_names,
     identifier_of,
     read_broker,
     wait_for_confirmation,
@@ -120,15 +117,13 @@ class Updates:
 
 
 def tracked_files(repository: Path, folder: str) -> "list[str]":
-    """Return every file in `folder` that git has or would take, new ones included, in order. .gitignore keeps
-    src/secrets.py out, and this refuses a file that looks like another copy of it, and a package or a module that would
-    come before the Presto's own."""
+    """Return every file in `folder` that git has or would take, new ones included, in order. The
+    Prestos' credentials are in secrets/, and this refuses a file that looks like a copy of one, and a package or a
+    module that would come before the Presto's own."""
     listing = run_git(repository, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder)
     paths = sorted({path for path in listing.split("\0") if path and (repository / path).is_file()})
     for path in paths:
-        if path != "src/secrets.example.py" and any(
-            part.lower().startswith("secrets") for part in PurePosixPath(path).parts
-        ):
+        if any(part.lower().startswith("secrets") for part in PurePosixPath(path).parts):
             raise ReleaseError(f"{path} may hold credentials, and git does not ignore it. Move it out of {folder}/.")
     return paths
 
@@ -156,8 +151,8 @@ def build_release(repository: Path, sequence: int) -> Release:
     files = [ReleaseFile("release.json", json.dumps(about, indent=2).encode() + b"\n")]
     sources = {"LICENSE": "LICENSE"}
     for path in tracked_files(repository, "src"):
-        # The boot stage takes main.py's place, and the template is for people.
-        if path not in ("src/main.py", "src/secrets.example.py"):
+        # The boot stage takes main.py's place.
+        if path != "src/main.py":
             sources[path.removeprefix("src/")] = path
     for path in tracked_files(repository, "stubs/drivers"):
         sources["lib/" + path.removeprefix("stubs/drivers/")] = path
@@ -381,79 +376,35 @@ def promote(
 # ─── Deploying over USB ──────────────────────────────────────────────────────
 
 
-def _update_settings(secrets: Path) -> "tuple[str, str]":
-    """Return the update address and key in a secrets.py. Raises ReleaseError unless it has both. It reads the file
-    without running it, and says nothing about what else the file holds."""
-    values = {"UPDATE_URL": "", "UPDATE_KEY": ""}
-    try:
-        statements = ast.parse(secrets.read_text(encoding="utf-8")).body
-    except SyntaxError as error:
-        raise ReleaseError(f"{secrets.name} is no Python: line {error.lineno}") from None
-    for statement in statements:
-        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Constant):
-            for target in statement.targets:
-                if isinstance(target, ast.Name) and target.id in values:
-                    values[target.id] = str(statement.value.value)
-    if not any(values.values()):
-        raise ReleaseError(
-            f"{secrets.name} has no UPDATE_URL and no UPDATE_KEY. That Presto would get no updates and no config file, "
-            "which is beside them, so it would send its telemetry and its log to the default broker, which is public"
-        )
-    if not all(values.values()):
-        raise ReleaseError(f"{secrets.name} has only one of UPDATE_URL and UPDATE_KEY, and updates need both")
-    return values["UPDATE_URL"], values["UPDATE_KEY"]
-
-
-def _check_secrets_fit(secrets: Path, address: str, presto: str, report: Report) -> None:
-    """Raise ReleaseError if the secrets file is for another Presto than `presto`, the identifier of the one that is
-    plugged in. Its update address says which it is for. The config file beside the updates says what the Presto is
-    called, and when it cannot, this only warns, because a deploy is also the way to mend a Presto. A file that gives two
-    Prestos one name raises too, because a name in it may be the wrong one."""
-    config_url = f"{address.rpartition('/')[0]}/{CONFIG_FILE_NAME}"
-    try:
-        content = fetch_public(config_url)
-        if content is None:
-            raise ReportError(f"there is nothing at {config_url}. Put the config file there with `just config`")
-        name = device_names(content).get(presto)
-        problem = f"{config_url} has no name for it"
-    except SharedNameError as error:
-        raise ReleaseError(f"{error}, so nothing says whose {secrets.name} is. Mend {config_url} first") from None
-    except (ReleaseError, ReportError) as error:
-        name, problem = None, str(error)
-    if name is None:
-        report(f"warning: nothing says whether {secrets.name} is for Presto {presto}: {problem}")
-        return
-    folder = PurePosixPath(urllib.parse.urlsplit(address).path).parent.name
-    if name != folder:
-        raise ReleaseError(
-            f"{secrets.name} is for {folder}, and Presto {presto} is {name}. Name its own file in PRESTO_SECRETS, or "
-            "the other Presto in PRESTO_PORT"
-        )
-    report(f"{secrets.name} is for {folder}, and so is Presto {presto}")
-
-
 def stage(
     repository: Path,
     directory: Path,
-    secrets: "Path | None" = None,
-    presto: "str | None" = None,
+    secrets: Path,
     now: "Callable[[], int]" = _now,
     check_clock: "Callable[[], object]" = require_good_clock,
     report: Report = print,
 ) -> None:
     """Lay out what `just deploy` copies to the flash in `directory`: the boot stage, and the checkout as the factory
-    release. `secrets` is the secrets.py that goes with them, which says what that Presto is offered already and which
-    one it is. `presto` is the identifier of the one that is plugged in, if it is known."""
+    release. `secrets` is the secrets file that goes with them, which says where to look for what that Presto is offered
+    already. `device_secrets.secrets_file_for()` has checked that it is that Presto's."""
+    settings = read_settings(secrets)
     check_clock()
     sequence = now()
-    if secrets is not None:
-        address, key = _update_settings(secrets)
-        if presto is not None:
-            _check_secrets_fit(secrets, address, presto, report)
-        content = fetch_public(address)
-        published = 0 if content is None else read_signed(content, key)["sequence"]
-        if published >= sequence:
-            raise ReleaseError(f"release {published} is already published for this Presto, and {sequence} is not newer")
+    address = settings["UPDATE_URL"]
+    content = fetch_public(address)
+    published = 0 if content is None else read_signed(content, settings["UPDATE_KEY"])["sequence"]
+    if published >= sequence:
+        raise ReleaseError(f"release {published} is already published for this Presto, and {sequence} is not newer")
+    config_url = f"{address.rpartition('/')[0]}/{CONFIG_FILE_NAME}"
+    try:
+        if fetch_public(config_url) is None:
+            report(
+                f"warning: there is nothing at {config_url}, so this Presto will have no config file, and will send "
+                "its telemetry and its log to the default broker, which is public. Put the file there with "
+                "`just config`"
+            )
+    except ReleaseError as error:
+        report(f"warning: this computer could not read this Presto's config file, so look at it yourself. {error}")
     release = build_release(repository, sequence)
     files = {path.removeprefix("boot/"): (repository / path).read_bytes() for path in tracked_files(repository, "boot")}
     files.update({f"factory/{each.path}": each.content for each in release.files})
@@ -461,8 +412,6 @@ def stage(
         (directory / path).parent.mkdir(parents=True, exist_ok=True)
         (directory / path).write_bytes(content)
     report(f"factory release {sequence}: {release.version} from {release.commit}, {len(release.files)} files")
-    if secrets is None:
-        report("no secrets file here, so the Presto keeps the one it has")
 
 
 # ─── Command line ────────────────────────────────────────────────────────────
@@ -534,8 +483,9 @@ def main(arguments: "Sequence[str]") -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     stage_parser = commands.add_parser("stage", help="lay out the boot stage and the factory release for a deploy")
     stage_parser.add_argument("directory", type=Path, help="an empty folder")
-    stage_parser.add_argument("--secrets", type=Path, help="the secrets.py that goes to the same Presto, if it exists")
-    stage_parser.add_argument("--port", help="the port of that Presto, `auto`, or its identifier, to check the secrets")
+    stage_parser.add_argument(
+        "--secrets", type=Path, required=True, help="the secrets file that host/device_secrets.py gives for the Presto"
+    )
     release_parser = commands.add_parser(
         "release", help="offer the bench Presto a new release, or Mog's the one that the bench one has confirmed"
     )
@@ -548,9 +498,7 @@ def main(arguments: "Sequence[str]") -> int:
     repository = Path(__file__).resolve().parent.parent
     try:
         if options.command == "stage":
-            secrets = options.secrets if options.secrets is not None and options.secrets.is_file() else None
-            presto = None if options.port is None else require_identifier(options.port, list_ports())
-            stage(repository, options.directory, secrets, presto)
+            stage(repository, options.directory, options.secrets)
         elif options.command == "config":
             updates = updates_from(os.environ)
             # The bench Presto comes first, because Mog's gets only a file that the bench one has.
@@ -564,9 +512,9 @@ def main(arguments: "Sequence[str]") -> int:
         BucketError,
         ClockCheckError,
         ConfigFileError,
-        PortNotFoundError,
         ReleaseError,
         ReportError,
+        SecretsError,
         SyncError,
     ) as error:
         print(f"error: {error}", file=sys.stderr)

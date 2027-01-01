@@ -15,11 +15,6 @@ mpremote := presto + " mpremote"
 # Runs another recipe of this file, from inside a recipe.
 just := quote(just_executable()) + " --justfile " + quote(justfile()) + " --working-directory ."
 
-# The credentials that `just deploy` copies to the Presto. Each Presto has its own update key, so name the other one's
-# file for it: PRESTO_SECRETS=src/secrets.bench.py just deploy
-# The deploy stops when the config file's `devices` says that the Presto and the file don't belong together.
-presto_secrets := env("PRESTO_SECRETS", "src/secrets.py")
-
 # Pinned sources for the vendored firmware modules. Keep these in step with the Presto firmware;
 # see "Update the firmware" in docs/The-Presto.md.
 presto_ref := "v2.0.0"
@@ -161,6 +156,7 @@ repl:
 ls path="/":
     {{ mpremote }} fs tree -s :{{ path }}
 
+# The credentials are the Presto's own, which the last `just deploy` left at the flash root.
 # Run a script with src/ mounted at /remote. Writes nothing to flash.
 run script="src/main.py":
     {{ mpremote }} mount src run {{ script }}
@@ -228,21 +224,22 @@ cycle: (_deploy "backup")
 
 # Staging comes first, because it holds every check that can refuse the deploy, and it leaves the Presto alone. The
 # backup stops Miasma, and only the reset at the end starts it again.
-# Each step names the Presto that was plugged in at the start, so none can reach another one that took its place.
+# Each step names the Presto that was plugged in at the start, so none can reach another one that took its place. That
+# one's secrets file is the one that `devices` in remote/config.json leads to, and the deploy stops if none does.
 # Deploy, running the recipes in `before_writing` between the checks and the first write
 _deploy *before_writing:
     #!/usr/bin/env bash
     set -euo pipefail
     identifier="$({{ presto }} identify)"
+    secrets_file="$(uv run --frozen python host/device_secrets.py "$identifier")"
+    echo "Presto $identifier gets $secrets_file"
     staged="$(mktemp -d)"
     trap 'rm -rf "$staged"' EXIT
-    uv run --frozen python host/release.py stage "$staged" --secrets {{ quote(presto_secrets) }} --port "$identifier"
+    uv run --frozen python host/release.py stage "$staged" --secrets "$secrets_file"
     for recipe in {{ before_writing }}; do
         {{ just }} presto_port="$identifier" "$recipe"
     done
-    if [ -f {{ quote(presto_secrets) }} ]; then
-        {{ presto_tool }} "$identifier" mpremote fs cp {{ quote(presto_secrets) }} :secrets.py
-    fi
+    {{ presto_tool }} "$identifier" mpremote fs cp "$secrets_file" :secrets.py
     # mpremote compares SHA-256 hashes and skips files that are already up to date. It copies in this order, so the
     # entry point comes last.
     {{ presto_tool }} "$identifier" mpremote fs cp -r "$staged/factory" "$staged/boot_stage" "$staged/main.py" :
@@ -290,7 +287,7 @@ soak:
     set -euo pipefail
     # Every recipe here is for the Presto that is plugged in now, whichever one turns up while this one restarts.
     identifier="$({{ presto }} identify)"
-    exec {{ just }} presto_port="$identifier" presto_secrets={{ quote(presto_secrets) }} cycle zero-restarts logger
+    exec {{ just }} presto_port="$identifier" cycle zero-restarts logger
 
 # Copy the Presto's serial console to a new logs/<start time>.log, timestamping each line, until Ctrl-C or --hours N. Read-only.
 logger *arguments:

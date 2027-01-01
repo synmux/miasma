@@ -1,8 +1,8 @@
 """The credentials in secrets.py: the Wi-Fi network's name and password, the MQTT broker's user name and password, and
 where this Presto's updates and its config file are, and the key that signs the updates.
 
-secrets.py is gitignored. `just deploy` copies src/secrets.py to the Presto, and src/secrets.example.py is its
-template. A credential counts only when both of its values are strings that are not empty, so a template copied and
+Each Presto has its own, at the flash root. `just deploy` copies it there from secrets/secrets.<name>.py, which git
+ignores, and secrets/secrets.devicename.example.py is the template. A credential counts only when both of its values are strings that are not empty, so a template copied and
 never filled in reads as no credentials at all. Nothing here logs a value, and nothing else may either, because the
 log reaches the serial console, the microSD card and MQTT.
 
