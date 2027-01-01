@@ -7,15 +7,16 @@ use, because Cloudflare's edge may answer the HEAD and the GET from different co
 copy, and the file's own `cache-control: max-age=0, must-revalidate` tells the edge to check with the origin. A
 check that fails keeps the settings in use and tries again after RETRY_DELAYS_MS, each delay longer than the last.
 
-MicroPython's `json` is looser than the standard: it reads `{"host": }` as `{}` and accepts a trailing comma. So
-`parse_config()` checks every setting it uses, and names the first bad one by its path, such as `mqtt.ports.tcp.tls`.
-It ignores keys it does not know, so the file can grow before the code does. The `ws` ports in the file are unused,
-because Miasma's MQTT client speaks plain TCP.
+MicroPython's `json` is looser than the standard: it reads `{"host": }` as `{}` and accepts a trailing comma. So the
+file goes through `miasma.strict_json`, which refuses a key without a value, and `parse_config()` checks every setting
+it uses, and names the first bad one by its path, such as `mqtt.ports.tcp.tls`. It ignores keys it does not know, so the
+file can grow before the code does. The `ws` ports in the file are unused, because Miasma's MQTT client speaks plain
+TCP.
 
-Either TCP port may be `null`, for a broker that takes only TLS or only plaintext, but each key must be there, so that a
-key left without a value, which the firmware's `json` drops, still reads as missing. `mqtt.auth.enabled`, when true,
-says the broker wants the user name and password in secrets.py, which `miasma.credentials` reads. Miasma sends them
-only over TLS, so a broker with auth enabled must have a TLS port.
+Either TCP port may be `null`, for a broker that takes only TLS or only plaintext, but each key must be there, so that
+one that somebody forgot is not taken for `null`. `mqtt.auth.enabled`, when true, says the broker wants the user name
+and password in secrets.py, which `miasma.credentials` reads. Miasma sends them only over TLS, so a broker with auth
+enabled must have a TLS port.
 
 Until a config file loads, the MQTT link uses DEFAULT_MQTT_SETTINGS: test.mosquitto.org, which takes anyone over TLS
 or plaintext, with the topics of the file that syn published on 2026-12-17. It keeps those settings while every check
@@ -58,7 +59,6 @@ code for its blue share alone, so `light_kelvin` also decides that the light is 
 instead.
 """
 
-import json
 import time
 
 from micropython import const
@@ -66,6 +66,7 @@ from micropython import const
 from miasma.console import log
 from miasma.device_identity import IDENTIFIER_DIGITS, is_identifier
 from miasma.http_client import get_if_changed, http_request, parse_url
+from miasma.strict_json import parse_json
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -247,9 +248,7 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
     """Parse the config file's text, pretty or minified. Raises ConfigError, naming the setting, for anything that is
     not a JSON object holding every setting Miasma uses."""
     try:
-        if isinstance(text, bytes):
-            text = text.decode()
-        document = json.loads(text)
+        document = parse_json(text if isinstance(text, bytes) else text.encode())
     except ValueError as error:
         raise ConfigError(f"the config file is not JSON: {error}") from None
     _require_object(document, "the config file")
@@ -333,8 +332,7 @@ def _child_object(parent: dict, key: str, path: str) -> dict:
 
 
 def _enabled(section: dict, path: str) -> bool:
-    """A section's `enabled` flag. The key must be there, because the firmware's `json` drops a key left without a
-    value, and it must be true or false. JSON's true and false arrive as bool."""
+    """A section's `enabled` flag, which must be there, and be true or false. JSON's true and false arrive as bool."""
     if "enabled" not in section:
         raise ConfigError(f"{path}.enabled is missing")
     enabled = section["enabled"]
@@ -364,10 +362,9 @@ def _device_names(devices: dict) -> "dict[str, str]":
 
 
 def _telemetry_interval(telemetry: dict, path: str) -> int:
-    """The seconds between telemetry messages, a whole number from MIN_TELEMETRY_INTERVAL_S to
-    MAX_TELEMETRY_INTERVAL_S. The key must be there, because the firmware's `json` drops a key left without a value.
-    JSON's true and false arrive as bool, which Python counts as int, and a number with a fraction arrives as a float,
-    so neither passes."""
+    """The seconds between telemetry messages, which must be there, and be a whole number from MIN_TELEMETRY_INTERVAL_S
+    to MAX_TELEMETRY_INTERVAL_S. JSON's true and false arrive as bool, which Python counts as int, and a number with a
+    fraction arrives as a float, so neither passes."""
     if "interval_s" not in telemetry:
         raise ConfigError(f"{path} is missing")
     seconds = telemetry["interval_s"]
@@ -383,8 +380,7 @@ def _telemetry_interval(telemetry: dict, path: str) -> int:
 
 
 def _verdict_limits(verdicts: dict) -> VerdictLimits:
-    """The `verdicts` object: each reading in it is optional, and one that is there must hold every boundary. The
-    reading's key must hold an object when it is there, as the firmware's `json` drops a key left without a value."""
+    """The `verdicts` object: each reading in it is optional, and one that is there must hold every boundary."""
     return VerdictLimits(
         co2_ppm=_boundaries(verdicts, "co2_ppm", "verdicts.co2_ppm"),
         pm2_5_ug_per_m3=_boundaries(verdicts, "pm2_5_ug_per_m3", "verdicts.pm2_5_ug_per_m3"),

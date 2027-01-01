@@ -319,16 +319,20 @@ def test_text_that_is_not_a_json_object_raises_config_error():
         expect_error(ConfigError, lambda text=text: parse_config(text))
 
 
-def test_a_key_left_without_a_value_counts_as_missing():
-    # MicroPython's json reads {"a": 1, "host": } as {"a": 1} rather than raising, when the brace follows the colon, so
-    # only the check for the key catches it.
-    document = published()
-    del document["mqtt"]["host"]
-    text = config_text(document)
+def test_a_key_left_without_a_value_fails_the_file():
+    """MicroPython's json drops the key instead of raising, and a file that lost a Presto's name that way, or its
+    verdicts, would apply without them."""
+    text = config_text(published())
     assert text.endswith("}}"), text[-10:]
-    text = text[:-2] + ', "host": }}'
-    error = expect_error(ConfigError, lambda: parse_config(text))
-    assert "mqtt.host" in str(error), str(error)
+    for ending, key in (
+        (', "host": }}', "host"),
+        ('}, "devices": }', "devices"),
+        ('}, "devices": {"0abb01": "bench", "0abb02": }}', "0abb02"),
+        ('}, "verdicts": }', "verdicts"),
+        ('}, "allow_commands"}', "allow_commands"),
+    ):
+        error = expect_error(ConfigError, lambda ending=ending: parse_config(text[:-2] + ending))
+        assert f'"{key}" has no value' in str(error), str(error)
 
 
 def test_settings_compare_by_value():

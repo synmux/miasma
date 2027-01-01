@@ -15,24 +15,23 @@ CommandHandler runs the action that the command names. `restart` restarts the Pr
 service check the config file at its next tick, instead of at the end of its interval, and `check_update` does the same
 for the manifest of the newest release. Neither takes a setting or a release from the command itself.
 
-The firmware's `json` module parses a command, in C. MicroPython's `json` is looser than the standard, and reads
-`{"action": }` as `{}`, so `parse_command()` checks the action itself, and refuses anything that is not a JSON object
-with a non-empty `action` string, a payload over MAX_COMMAND_BYTES, and bytes that are not UTF-8. `json` also reads
-`{"action": "restart", "device": }` as a command without `device`, which would send one meant for a single Presto to
-them all. So a command whose text mentions "device" must have a non-empty `device` string once it is parsed. A command
-names an action that `CommandHandler` knows, or it is logged and ignored.
+The firmware's `json` module parses a command, in C, through `miasma.strict_json`, which refuses a key without a value.
+`json` alone would read `{"action": "restart", "device": }` as a command without `device`, and so send one meant for a
+single Presto to them all. `parse_command()` also refuses anything that is not a JSON object with a non-empty `action`
+string, a `device` that is not a non-empty string, a payload over MAX_COMMAND_BYTES, and bytes that are not UTF-8. A
+command names an action that `CommandHandler` knows, or it is logged and ignored.
 
 The handler ignores a retained command, which the broker keeps and sends again to every new session. A retained
 `restart` would otherwise restart the Presto at every connection, for good. Every other command runs as it arrives.
 syn chose on 2026-12-17 not to limit commands further, because the broker will become a private one.
 """
 
-import json
 import time
 
 from micropython import const
 
 from miasma.console import log
+from miasma.strict_json import parse_json
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -57,11 +56,9 @@ def parse_command(payload: bytes) -> dict:
     if len(payload) > MAX_COMMAND_BYTES:
         raise CommandError(f"it is {len(payload)} bytes, over {MAX_COMMAND_BYTES}")
     try:
-        text = payload.decode()
+        command = parse_json(payload)
     except UnicodeError:
         raise CommandError("it is not UTF-8") from None
-    try:
-        command = json.loads(text)
     except ValueError as error:
         raise CommandError(f"it is not JSON: {error}") from None
     if not isinstance(command, dict):
@@ -69,8 +66,8 @@ def parse_command(payload: bytes) -> dict:
     action = command.get("action")
     if not isinstance(action, str) or not action:
         raise CommandError("its action is missing, or not a string")
-    if "device" in command or '"device"' in text:
-        device = command.get("device")
+    if "device" in command:
+        device = command["device"]
         if not isinstance(device, str) or not device:
             raise CommandError("its device is empty, or not a string")
     return command

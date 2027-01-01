@@ -47,16 +47,17 @@ def test_a_payload_that_is_not_a_command_raises_and_says_why():
         (b'{"action": ""}', "action"),
         (b'{"action": 1}', "action"),
         (b'{"action": null}', "action"),
-        # MicroPython's json reads this as {}, so only the check for the key catches it.
-        (b'{"action": }', "action"),
+        # MicroPython's json reads this as {}.
+        (b'{"action": }', '"action" has no value'),
         (b"", "not JSON"),
         (b'{"action": "restart", "device": ""}', "device"),
         (b'{"action": "restart", "device": 1}', "device"),
         (b'{"action": "restart", "device": null}', "device"),
         (b'{"action": "restart", "device": ["bench"]}', "device"),
         # MicroPython's json drops the key here, and a command meant for one Presto must never reach them all.
-        (b'{"action": "restart", "device": }', "device"),
-        (b'{"action": "restart", "device"}', "device"),
+        (b'{"action": "restart", "device": }', '"device" has no value'),
+        (b'{"action": "restart", "device"}', '"device" has no value'),
+        (b'{"action": "restart", "\\u0064evice": }', '"\\u0064evice" has no value'),
         (b'{"action": "restart", "\\u0064evice": null}', "device"),
     )
     for payload, words in cases:
@@ -136,7 +137,7 @@ def test_a_command_whose_device_has_no_value_reaches_no_presto():
     handler, messages = handler_with({RESTART: restart})
     handler.handle(message(b'{"action": "restart", "device": }'))
     assert restart.commands == []
-    assert len(messages) == 1 and "its device" in messages[0], messages
+    assert len(messages) == 1 and '"device" has no value' in messages[0], messages
 
 
 def test_a_command_that_names_no_presto_is_for_every_one():
