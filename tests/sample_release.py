@@ -43,7 +43,8 @@ def pack_of(files=FILES) -> bytes:
 
 
 def manifest_fields(files=FILES, pack=None, **changes) -> dict:
-    """The manifest's fields for `files` and the bytes of `pack`, with `changes` made to the top level."""
+    """The manifest's fields for `files` and the bytes of `pack`, with `changes` made to the top level. The pack's path
+    follows the sequence, as host/release.py has it."""
     content = pack_of(files) if pack is None else pack
     fields = {
         "sequence": SEQUENCE,
@@ -53,7 +54,7 @@ def manifest_fields(files=FILES, pack=None, **changes) -> dict:
         "packs": [
             {
                 "target": "presto",
-                "path": f"packs/{SEQUENCE}.gz",
+                "path": f"packs/{changes.get('sequence', SEQUENCE)}.gz",
                 "size": len(content),
                 "sha256": sha256_hex(content),
                 "files": [{"path": path, "size": len(data), "sha256": sha256_hex(data)} for path, data in files],

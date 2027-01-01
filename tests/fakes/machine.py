@@ -174,11 +174,17 @@ class WDT:
         _fed_at_ms = time.ticks_ms()
 
     def feed(self):
+        """Real hardware resets in the middle of whatever comes too late. This raises at the feed after it, and
+        `check_watchdog()` anywhere else that a test calls it."""
         global _fed_at_ms
-        now_ms = time.ticks_ms()
-        if watchdog_timeout_ms is not None and time.ticks_diff(now_ms, _fed_at_ms) > watchdog_timeout_ms:
-            raise FakeWatchdogReset()
-        _fed_at_ms = now_ms
+        check_watchdog()
+        _fed_at_ms = time.ticks_ms()
+
+
+def check_watchdog():
+    """Raise FakeWatchdogReset if the watchdog runs, and nothing has fed it for longer than its timeout."""
+    if watchdog_timeout_ms is not None and time.ticks_diff(time.ticks_ms(), _fed_at_ms) > watchdog_timeout_ms:
+        raise FakeWatchdogReset()
 
 
 class _Memory32:

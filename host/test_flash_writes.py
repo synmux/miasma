@@ -10,7 +10,9 @@ Run on the computer with `just test-host`, never on the Presto.
 """
 
 import ast
+import tempfile
 import unittest
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -24,10 +26,6 @@ DEVICE_CODE_DIRECTORIES = (
 )
 # The firmware's module that mounts a file system in PSRAM, which is not the flash. Miasma never imports it.
 PSRAM_MODULE = PROJECT_DIRECTORY / "stubs" / "frozen" / "psram.py"
-# syn's credentials, one file for each Presto, which only a checkout that deploys has. Nothing here may read them.
-SECRETS_MODULES = set((PROJECT_DIRECTORY / "src").glob("secrets*.py")) - {
-    PROJECT_DIRECTORY / "src" / "secrets.example.py"
-}
 
 # The names in MicroPython's modules that write to a file system, change what is mounted, or reach the flash itself.
 # `rp2.bootsel_button()` and `machine.freq()` write nothing, but they pause the display's core just as a write does.
@@ -102,13 +100,19 @@ def guarded_uses(source: str) -> "list[GuardedUse]":
     return sorted(uses)
 
 
-def device_source_paths() -> "list[Path]":
+def secrets_modules(source_directory: Path) -> "set[Path]":
+    """syn's credentials, one file for each Presto, which only a checkout that deploys has. Nothing here may read
+    them."""
+    return set(source_directory.glob("secrets*.py")) - {source_directory / "secrets.example.py"}
+
+
+def device_source_paths(directories: "Iterable[Path]" = DEVICE_CODE_DIRECTORIES) -> "list[Path]":
     """Every Python file that runs on the Presto, except `miasma.storage`, syn's credentials and the PSRAM module."""
     return sorted(
         path
-        for directory in DEVICE_CODE_DIRECTORIES
+        for directory in directories
         for path in directory.rglob("*.py")
-        if path not in {STORAGE_MODULE, PSRAM_MODULE, *SECRETS_MODULES}
+        if path not in {STORAGE_MODULE, PSRAM_MODULE, *secrets_modules(directory)}
     )
 
 
@@ -167,6 +171,12 @@ class DeviceCodeTest(unittest.TestCase):
     def test_the_check_reads_no_credentials(self):
         names = {path.name for path in device_source_paths() if path.name.startswith("secrets")}
         self.assertEqual(names, {"secrets.example.py"})
+        # Most checkouts hold no credentials, so try one that does.
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("main.py", "secrets.py", "secrets.mog.py", "secrets.example.py"):
+                Path(directory, name).write_text("")
+            names = [path.name for path in device_source_paths([Path(directory)])]
+        self.assertEqual(names, ["main.py", "secrets.example.py"])
 
     def test_the_boot_stage_writes_only_where_it_may(self):
         """It writes before the display starts, with `files.py`. The one write that can come after is the crash file's,

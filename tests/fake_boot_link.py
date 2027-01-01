@@ -44,7 +44,7 @@ class FakeBootLink:
         self.watchdog = machine.WDT(timeout=16_000)
 
     def accepts(self, sequence: int) -> bool:
-        return sequence > self._highest or sequence == self.waiting
+        return sequence > self._highest or (self.waiting != 0 and sequence == self.waiting)
 
     def feed(self) -> None:
         self.feed_count += 1

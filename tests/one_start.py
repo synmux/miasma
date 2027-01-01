@@ -13,7 +13,8 @@ It reads a JSON object from its input, because the Unix port stops at an argumen
 - `power_cut_ms` and `power_cut_feeds` end the run after that long, or after that many feeds of the watchdog.
 
 The last line that it prints is a JSON object again: how the run ended, as `fake_chip.outcome()` says it or "power cut",
-and the registers.
+and the registers. A power cut then kills the process with SIGKILL, because nothing on a real Presto gets to tidy up
+either: an exception would run every `finally` on its way out, and the updater's deletes its marker file.
 """
 
 import binascii
@@ -29,6 +30,7 @@ sys.path[:] = [here + "/tests/fakes", here + "/boot", here + "/tests"]
 import time
 
 import fake_chip
+import machine
 from boot_stage import start
 from boot_stage.note import note_registers
 
@@ -36,14 +38,30 @@ from boot_stage.note import note_registers
 NOW_S = 1_800_000_000
 
 
-class PowerCut(BaseException):
-    """Somebody pulled the plug."""
-
-
 class Firmware:
     """The firmware's `version` module."""
 
     PIMORONI_PICO_SHA = settings["firmware"]
+
+
+def say_how_it_ended(end: str):
+    print(json.dumps({"end": end, "registers": list(note_registers())}))
+
+
+def cut_the_power():
+    say_how_it_ended("power cut")
+    os.system("kill -9 $PPID")
+
+
+def let_the_watchdog_bite_in_sleep():
+    """Have `time.sleep_ms()` reset the chip when a release sleeps for too long without feeding the watchdog."""
+    real_sleep_ms = time.sleep_ms
+
+    def sleep_ms(duration_ms: int):
+        real_sleep_ms(duration_ms)
+        machine.check_watchdog()  # pyright: ignore[reportAttributeAccessIssue] - the checker sees the real machine module
+
+    time.sleep_ms = sleep_ms
 
 
 def serve(method: str, url: str, tls_context=None, max_body_bytes: int = 0, timeout_ms: int = 0):
@@ -81,7 +99,7 @@ def launch(link):
         real_feed()
         feeds += 1
         if time.ticks_ms() >= settings["power_cut_ms"] or feeds == settings["power_cut_feeds"]:
-            raise PowerCut()
+            cut_the_power()
 
     link.feed = feed
     sys.modules["version"] = Firmware  # pyright: ignore[reportArgumentType] - MicroPython takes any object
@@ -118,8 +136,5 @@ else:
     fake_chip.reset_by_watchdog()
     for index, word in enumerate(registers):
         note_registers()[index] = word
-try:
-    end = fake_chip.outcome(lambda: start.boot(settings["root"] + "/", launch))
-except PowerCut:
-    end = "power cut"
-print(json.dumps({"end": end, "registers": list(note_registers())}))
+let_the_watchdog_bite_in_sleep()
+say_how_it_ended(fake_chip.outcome(lambda: start.boot(settings["root"] + "/", launch)))

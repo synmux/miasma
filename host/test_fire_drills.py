@@ -11,9 +11,11 @@ the logic holds. They say nothing about the chip, the flash, the radio or the ti
 
 import json
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 from release import FIRMWARE, Release, ReleaseFile, build_release, manifest_body, pack_release, sign
@@ -26,6 +28,9 @@ NEWER = FACTORY + 2_000
 MINUTES = 60_000
 HOURS = 60 * MINUTES
 DAYS = 24 * HOURS
+# No start takes more than a few seconds here. A release that loops without sleeping would never end by itself.
+START_LIMIT_SECONDS = 120
+MOST_STARTS = 40
 
 MONITOR = (REPOSITORY / "tests/drill_monitor.py").read_text(encoding="utf-8")
 SYNTAX_ERROR = "def run(:\n"
@@ -33,8 +38,7 @@ CRASH_AT_IMPORT = "raise MemoryError('no room')\n"
 CRASH_LATER = MONITOR.replace("        time.sleep_ms(10_000)\n", "        time.sleep_ms(10_000)\n        late()\n") + (
     "\n\ndef late():\n    if time.ticks_ms() > 60_000:\n        raise OSError('the sensor fell off')\n"
 )
-# The watchdog's fake goes off at the first feed that comes too late.
-HANG = "from miasma import boot_link\nimport time\n\n\ndef run(boot_count=None):\n    time.sleep_ms(60_000)\n    boot_link.feed()\n"
+HANG = "import time\n\n\ndef run(boot_count=None):\n    while True:\n        time.sleep_ms(1_000)\n"
 BROKEN_INSTALLER = "def __getattr__(name):\n    raise OSError('the installer is broken')\n"
 NO_WIFI = "raise OSError('the radio code is broken')\n"
 
@@ -96,23 +100,31 @@ class Presto:
             capture_output=True,
             text=True,
             check=False,
+            timeout=START_LIMIT_SECONDS,
         )
         self.output += completed.stdout + completed.stderr
-        if completed.returncode != 0:
+        if completed.returncode not in (0, -signal.SIGKILL):
             raise AssertionError(completed.stdout + completed.stderr)
         result = json.loads(completed.stdout.splitlines()[-1])
+        if (result["end"] == "power cut") != (completed.returncode != 0):
+            raise AssertionError(f"ended with {completed.returncode} after {result['end']!r}")
         self.registers = None if result["end"] == "power cut" else result["registers"]
         starting = next(line for line in completed.stdout.splitlines() if line.startswith("boot: starting release "))
         sequence, standing = starting.removeprefix("boot: starting release ").split(")")[0].split(" (")
         self.starts.append((int(sequence), standing, result["end"]))
         return result["end"]
 
-    def run_until_settled(self, run_for_ms: int = HOURS, most_starts: int = 40):
-        """Start again after every reset, until a run ends only because its time is up."""
-        for _ in range(most_starts):
-            if self.start(run_for_ms) == "power cut":
+    def run_until(self, reached: "Callable[[], bool]", run_for_ms: int = HOURS):
+        """Start again after every end, until `reached()` says to stop."""
+        for _ in range(MOST_STARTS):
+            self.start(run_for_ms)
+            if reached():
                 return
-        raise AssertionError(f"still restarting after {most_starts} starts:\n{self.output[-3000:]}")
+        raise AssertionError(f"not there yet after {MOST_STARTS} starts:\n{self.output[-3000:]}")
+
+    def run_until_settled(self, run_for_ms: int = HOURS):
+        """Start again after every reset, until a run ends only because its time is up."""
+        self.run_until(lambda: self.starts[-1][2] == "power cut", run_for_ms)
 
     def state(self) -> dict:
         return json.loads(self.root.joinpath("state.json").read_text())
@@ -206,8 +218,7 @@ class FireDrills(unittest.TestCase):
     def test_a_release_that_crashes_at_once_still_fetches_its_own_fix(self):
         presto = self.presto
         presto.offer(release_with(NEW, app=CRASH_AT_IMPORT))
-        while presto.starts[-1:] != [(NEW, "trial", "reset")]:
-            presto.start()
+        presto.run_until(lambda: presto.starts[-1] == (NEW, "trial", "reset"))
         presto.offer(release_with(NEWER))
         presto.run_until_settled()
         self.assertEqual(presto.starts[-1][:2], (NEWER, "confirmed"))
@@ -253,11 +264,9 @@ class FireDrills(unittest.TestCase):
     def test_a_trial_outlives_a_day_without_the_internet(self):
         presto = self.presto
         presto.offer(release_with(NEW))
-        while presto.releases != [str(NEW)]:
-            presto.start()
+        presto.run_until(lambda: presto.releases == [str(NEW)])
         presto.online = False
-        while presto.starts[-1][0] != FACTORY or presto.starts[-2][0] != NEW:
-            presto.start(run_for_ms=10 * DAYS)
+        presto.run_until(lambda: [start[0] for start in presto.starts[-2:]] == [NEW, FACTORY], run_for_ms=10 * DAYS)
         self.assertEqual(presto.state()["waiting"], {"sequence": NEW, "tries": 1})
         self.assertIsNone(presto.state()["rejected"])
         presto.online = True

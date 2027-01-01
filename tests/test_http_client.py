@@ -198,14 +198,21 @@ class SlowConnection(FakeConnection):
 
 def test_a_long_download_feeds_the_watchdog_and_may_take_longer_than_other_requests():
     body = bytes(40 * 1024)
-    connection = SlowConnection([b"HTTP/1.1 200 OK\r\nContent-Length: 40960\r\n\r\n", None, body, None])
-    steps = http_request(
-        "GET", "https://example.org/pack", connect=FakeConnector(connection), max_body_bytes=65_536, timeout_ms=60_000
-    )
+
+    def download(**settings):
+        # The pause after the first half comes more than RESPONSE_TIMEOUT_MS after the start, and only a pause can time
+        # out.
+        header = b"HTTP/1.1 200 OK\r\nContent-Length: 40960\r\n\r\n"
+        connection = SlowConnection([header, None, body[: 30 * 1024], None, body[30 * 1024 :], None])
+        url = "https://example.org/pack"
+        steps = http_request("GET", url, connect=FakeConnector(connection), max_body_bytes=65_536, **settings)
+        return run_steps(steps, limit=100)
+
     link = FakeBootLink()
-    response = while_linked(link, lambda: run_steps(steps, limit=100))
-    assert response.body == body
+    assert while_linked(link, lambda: download(timeout_ms=60_000)).body == body
     assert link.feed_count >= 40, link.feed_count
+    error = expect_error(NetworkError, download)
+    assert "timed out" in str(error), str(error)
 
 
 def test_an_abandoned_request_closes_its_connection():

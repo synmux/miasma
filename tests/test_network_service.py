@@ -21,6 +21,7 @@ from miasma.network_time import NTP_SERVERS, NetworkTime, NtpError
 from miasma.network_time import RETRY_DELAYS_MS as TIME_RETRY_DELAYS_MS
 from miasma.remote_config import CHECK_INTERVAL_MS, CONFIG_URL, RETRY_DELAYS_MS, ConfigPoller
 from miasma.telemetry import TELEMETRY_INTERVAL_MS
+from miasma.trust import built_in_tls_context
 from miasma.trust_bundle import TRUST_BUNDLE_URL, TrustBundle
 from miasma.update_check import UpdateCheck
 
@@ -692,10 +693,11 @@ def update_service(*answers, link: "StubLink | None" = None, clock: "Clock | Non
 def test_the_update_check_follows_the_config_and_uses_the_built_in_roots():
     """The updater has only those roots, so a check that needed the trust bundle would prove nothing about it."""
     service, server, messages, restarts = update_service(("GET", response(body=signed(manifest_fields()))))
-    service.trust_bundle = TrustBundle(report=messages, make_context=RecordingContext)
+    service.trust_bundle = TrustBundle(report=messages, make_context=RecordingContext, install=lambda context: None)
     server.answer(("GET", response(body=BUNDLE)))
     tick_times(service, 20)
     assert [request[1] for request in server.requests][:3] == [CONFIG_URL, UPDATE_URL, TRUST_BUNDLE_URL]
+    assert server.tls_contexts[1] is built_in_tls_context(), server.tls_contexts
     assert restarts == []
     assert "update checked 0 min ago" in service.status_text(), service.status_text()
 
