@@ -127,7 +127,7 @@ Running out of time isn't the same as failing. If Mog's internet goes down for a
 
 A rejected release never runs again. To go back to older code, publish it under a new sequence, so no separate "roll back" command is needed. Power cuts count only towards the limit of ten boots, so Mog switching it off and on a few times won't throw away a good release.
 
-One more safety net: if the monitor hasn't managed a single good check in 24 hours, it restarts and checks at boot, at most once a day. That clears a wedged Wi-Fi chip, and it is harmless when Mog's internet is simply down.
+One more safety net: if the monitor hasn't managed a single good check in 24 hours, it restarts and checks at boot, at most once a day. That clears a wedged Wi-Fi chip, and it is harmless when Mog's internet is simply down. A 404 also puts that restart off, because a Presto whose first release hasn't been published yet has a network that works.
 
 ### How "it worked" gets remembered
 

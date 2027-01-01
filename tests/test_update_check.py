@@ -175,6 +175,41 @@ def test_a_day_without_a_good_check_is_a_reason_to_restart():
     assert wanted is not None and wanted[0] == UPDATE and "24 h" in wanted[1], wanted
 
 
+def test_an_address_with_nothing_published_yet_keeps_that_restart_away():
+    """A 404 over verified TLS shows that the network works, and no restart publishes a release. A Presto that waits
+    for its first one would otherwise restart every day."""
+    presto = Presto(*(("GET", response(status=404)) for _ in range(30)))
+    for _ in range(30):
+        presto.run_check()
+        assert presto.said("answered 404")
+        advance(3_600_000)
+        assert presto.check.restart_wanted() is None
+    assert presto.check.failures == 30
+    assert "404" in presto.check.status_text()
+    assert presto.link.proofs == 0
+
+
+def test_a_manifest_taken_away_keeps_it_away_too():
+    presto = Presto(manifest_answer(), ("HEAD", response(status=404)), highest=SEQUENCE)
+    presto.run_check()
+    advance(STALE_AFTER_MS - 1)
+    presto.run_check()
+    advance(STALE_AFTER_MS - 1)
+    assert presto.check.restart_wanted() is None
+    advance(1)
+    assert presto.check.restart_wanted() is not None
+
+
+def test_any_other_answer_and_a_manifest_that_makes_no_sense_do_not():
+    for answer in (("GET", response(status=500)), ("GET", response(status=403)), ("GET", response(body="{}"))):
+        presto = Presto(answer, highest=SEQUENCE)
+        advance(STALE_AFTER_MS - 1)
+        presto.run_check()
+        assert presto.check.failures == 1
+        advance(1)
+        assert presto.check.restart_wanted() is not None, answer
+
+
 def test_good_checks_keep_that_restart_away_for_weeks():
     presto = Presto(manifest_answer(), *(same_answer() for _ in range(120)), highest=SEQUENCE)
     presto.run_check()

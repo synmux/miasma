@@ -10,7 +10,9 @@ reasons:
   INSTALL_WAITS_MS, longer after each, so that a release that cannot be installed never keeps the screen dark. The
   command skips that wait.
 - No check has gone well for STALE_AFTER_MS. A restart clears a Wi-Fi chip that has stopped answering, and the updater
-  then checks with nothing of the application in its way. It does no harm when the internet is down.
+  then checks with nothing of the application in its way. It does no harm when the internet is down. A 404 puts it off
+  as a good check does, or a Presto that waits for its first release would restart every day: the network works, and no
+  restart publishes a release.
 - This release is on trial, and the updater could not install its pack again at the start, which it has to prove.
 - This release is on trial and has proved itself. Only the boot stage can write that down, at a start, and a power cut
   before then loses the proofs. Without this restart, a Presto that somebody switches off every night would run out of
@@ -28,7 +30,7 @@ from micropython import const
 
 from miasma.boot_link import ALL_PROOFS, PLAIN, PROOF_CHECKS, PROOF_INSTALLS, TRIAL, UPDATE
 from miasma.console import log, running_ms
-from miasma.http_client import get_if_changed, http_request
+from miasma.http_client import NotFoundError, get_if_changed, http_request
 from miasma.manifest import MAX_MANIFEST_BYTES, Manifest, ManifestError, manifest_steps
 
 TYPE_CHECKING = False
@@ -82,6 +84,8 @@ class UpdateCheck:
         # Times here are `running_ms()` values, which never wrap, as a `ticks_ms()` value does after 12 days.
         self._started_ms = running_ms()
         self._next_check_ms = self._started_ms
+        # When the network last showed that it works: the last good check or 404, or else the start.
+        self._network_worked_ms = self._started_ms
         tries = link.update_tries
         wait_ms = INSTALL_WAITS_MS[min(tries, len(INSTALL_WAITS_MS)) - 1] if tries else 0
         self._install_from_ms = self._started_ms + wait_ms
@@ -98,7 +102,11 @@ class UpdateCheck:
     ) -> "Generator[None, None, None]":
         """Fetch the manifest if it changed, and see what it names. Raises ManifestError, a ValueError, for one that is
         not signed with the key or makes no sense, and whatever `get_if_changed()` raises."""
-        response = yield from get_if_changed(self.manifest_url, self._etag, MAX_MANIFEST_BYTES, request)
+        try:
+            response = yield from get_if_changed(self.manifest_url, self._etag, MAX_MANIFEST_BYTES, request)
+        except NotFoundError:
+            self._network_worked_ms = running_ms()
+            raise
         if response is None:
             return
         yield
@@ -118,7 +126,7 @@ class UpdateCheck:
 
     def check_succeeded(self, result: object = None) -> None:
         """Take in a check that reached its end."""
-        self.checked_ms = running_ms()
+        self.checked_ms = self._network_worked_ms = running_ms()
         self._next_check_ms = self.checked_ms + CHECK_INTERVAL_MS
         self._failures_in_a_row = 0
         self.last_problem = ""
@@ -155,8 +163,7 @@ class UpdateCheck:
             and now_ms - self._started_ms >= REHEARSE_AGAIN_MS
         ):
             return UPDATE, "to try again whether this release can install an update"
-        last_good_ms = self._started_ms if self.checked_ms is None else self.checked_ms
-        if now_ms - last_good_ms >= STALE_AFTER_MS:
+        if now_ms - self._network_worked_ms >= STALE_AFTER_MS:
             return UPDATE, f"because no check for an update has gone well for {STALE_AFTER_MS // 3_600_000} h"
         return None
 

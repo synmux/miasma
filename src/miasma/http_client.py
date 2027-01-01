@@ -39,6 +39,16 @@ class HttpError(NetworkError):
     """A response that breaks HTTP/1.1, or one too large to keep."""
 
 
+class NotFoundError(HttpError):
+    """A 404: the host answered, and has nothing at that address."""
+
+
+def _refuse_status(method: str, url: str, status: int):
+    """Raise for a `status` other than 200."""
+    if status != 200:
+        raise (NotFoundError if status == 404 else HttpError)(f"{method} {url} answered {status}")
+
+
 class HttpResponse:
     """A response's status, its headers by lower-case name, and its body."""
 
@@ -298,15 +308,13 @@ def get_if_changed(
 ) -> "Generator[None, None, HttpResponse | None]":
     """GET `url` and return the response, unless `etag` is not None and a HEAD finds the same ETag, when it returns
     None. The config file and the trust bundle both check this way: a HEAD costs a few hundred bytes, and only a new
-    ETag brings the whole file. Raises HttpError, naming the status, for one other than 200, and whatever `request`
-    raises."""
+    ETag brings the whole file. Raises HttpError, naming the status, for one other than 200, NotFoundError if that is a
+    404, and whatever `request` raises."""
     if etag is not None:
         head = yield from request("HEAD", url)
-        if head.status != 200:
-            raise HttpError(f"HEAD {url} answered {head.status}")
+        _refuse_status("HEAD", url, head.status)
         if head.header("etag") == etag:
             return None
     response = yield from request("GET", url, max_body_bytes=max_body_bytes)
-    if response.status != 200:
-        raise HttpError(f"GET {url} answered {response.status}")
+    _refuse_status("GET", url, response.status)
     return response

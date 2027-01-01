@@ -13,6 +13,7 @@ from miasma.http_client import (
     MAX_HEADER_BYTES,
     RESPONSE_TIMEOUT_MS,
     HttpError,
+    NotFoundError,
     ResponseReader,
     build_request,
     get_if_changed,
@@ -256,3 +257,4 @@ def test_get_if_changed_raises_http_error_naming_a_status_other_than_200():
         etag = '"one"' if script[0] == "HEAD" else None
         error = expect_error(HttpError, lambda server=server, etag=etag: run_check(server, etag))
         assert str(script[1].status) in str(error), str(error)
+        assert isinstance(error, NotFoundError) == (script[1].status == 404), error
