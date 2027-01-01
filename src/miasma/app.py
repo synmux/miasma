@@ -28,6 +28,7 @@ from presto import Presto
 
 from miasma import VERSION, boot_link
 from miasma.bus import open_guarded_qwst_bus
+from miasma.card_keeper import CardKeeper
 from miasma.card_log import CardLog
 from miasma.commands import CHECK_CONFIG, CHECK_UPDATE, RESTART, CommandHandler
 from miasma.console import add_line_sink, drain, log, running_ms
@@ -134,8 +135,8 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     timed run under `just run`. `boot_count` is the boot stage's, for the engineering screen."""
     # The cause is logged as the number that MicroPython gives. docs/Over-the-air-updates.md says how little
     # the rp2 port tells apart, so read it beside the boot count and the gaps in the log, never alone.
-    # The card log keeps every console line from here on, and writes them to the card once it has mounted and the
-    # DS3231 has set the clock. Without a card it drops them.
+    # The card log keeps every console line from here on, and writes them to the card once one has mounted and the
+    # DS3231 has set the clock.
     card_log = CardLog()
     add_line_sink(card_log.add)
     # The engineering screen's log tab shows the latest lines, from the first.
@@ -150,10 +151,9 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     reset_cause = machine.reset_cause()
     log(f"starting Miasma {VERSION}, reset cause {reset_cause}")
     card_mounted = mount_sd_card()
-    # A card that answers slowly can take eight seconds.
+    # A card that never finishes starting takes about four seconds.
     boot_link.feed()
-    if not card_mounted:
-        card_log.enabled = False
+    card_log.enabled = card_mounted
     # The display's second core never pauses for a write to the flash, so one from here on would hang the Presto, as
     # `miasma.storage` explains. The guard turns such a write into an error.
     forbid_flash_writes()
@@ -175,10 +175,12 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     multiplexer = Multiplexer(i2c, guard=guard)
     show_sensor_check(presto, sensor_checks(i2c, multiplexer))
 
-    monitor = Monitor(HistoryStore(enabled=card_mounted), card_log=card_log)
+    # From here on the keeper notices a card that fails, and mounts one that comes back or turns up late.
+    card = CardKeeper(card_mounted)
+    monitor = Monitor(HistoryStore(enabled=card_mounted), card_log=card_log, card=card)
     monitor.conditions.light_matrix, light_matrix_problems = load_light_matrix()
     if not card_mounted:
-        log("history: kept in RAM only, because no microSD card is mounted")
+        log("history: kept in RAM only, until a microSD card is mounted")
 
     def clock_restored():
         monitor.clock_restored()
@@ -195,7 +197,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
         log_tail=log_tail,
         guard=guard,
         monitor=monitor,
-        card_mounted=card_mounted,
+        card=card,
         boot_count=boot_count,
         reset_cause=reset_cause,
         name_server=name_server,
@@ -223,7 +225,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
         def finish_before_restart():
             """Send what the log holds, say goodbye to the broker, and save the card log."""
             started_network.prepare_for_restart()
-            card_log.flush()
+            card_log.flush_everything()
             drain()
 
         def restart(command: dict):

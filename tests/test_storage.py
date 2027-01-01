@@ -5,13 +5,13 @@ job is to survive on a file system.
 """
 
 import os
+import sys
 import time
 
-import sdcard
 from assertions import expect_error
 from fake_clock import advance
-from fake_flash import blank_card, call_on_presto_file_systems, formatted_card
-from missing_module import call_without_module
+from fake_flash import CARD_BLOCK_BYTES, CARD_BLOCKS, blank_card, call_on_presto_file_systems, formatted_card
+from fake_sd_card import FakeSdCard
 from scratch_files import empty_scratch_folder, read_text, write_text
 
 from miasma.storage import (
@@ -31,9 +31,15 @@ from miasma.storage import (
     remove_file,
     rename_path,
     replace_file_text,
+    replace_file_text_steps,
+    sd_card_failure,
+    sd_card_mount_steps,
+    sd_card_mounted,
+    unmount_sd_card,
 )
 
 SCRATCH_FOLDER_NAME = "miasma-storage-test"
+CARD_BYTES = CARD_BLOCKS * CARD_BLOCK_BYTES
 
 
 def ignore_report(message: str):
@@ -83,22 +89,22 @@ def test_replace_file_text_leaves_the_old_file_when_the_new_text_cannot_be_writt
 
 def test_read_saved_text_strips_the_text_and_gives_none_for_a_missing_file():
     path = empty_scratch_folder(SCRATCH_FOLDER_NAME) + "/saved.txt"
-    assert read_saved_text(path) is None
+    assert read_saved_text(path, 100) is None
     write_text(path, "  12\n")
-    assert read_saved_text(path) == "12"
+    assert read_saved_text(path, 100) == "12"
 
 
 def test_read_saved_text_gives_an_empty_string_for_an_empty_file():
     path = empty_scratch_folder(SCRATCH_FOLDER_NAME) + "/saved.txt"
     write_text(path, "")
-    assert read_saved_text(path) == ""
+    assert read_saved_text(path, 100) == ""
 
 
 def test_read_saved_text_raises_os_error_for_a_path_that_is_not_a_file():
     # A folder in place of the file is a file system fault, not a missing file, so it must not read as None.
     folder = empty_scratch_folder(SCRATCH_FOLDER_NAME)
     try:
-        result = read_saved_text(folder)
+        result = read_saved_text(folder, 100)
     except OSError:
         return
     raise AssertionError(f"expected OSError, got {result!r}")
@@ -126,7 +132,7 @@ def test_once_flash_writes_are_forbidden_a_write_off_the_card_raises_and_writes_
         assert flash_writes_forbidden()
         error = expect_error(FlashWriteForbiddenError, lambda: replace_file_text(path, "text"))
         assert path in str(error)
-        assert read_saved_text(path) is None
+        assert read_saved_text(path, 100) is None
     finally:
         allow_flash_writes()
     assert not flash_writes_forbidden()
@@ -135,10 +141,20 @@ def test_once_flash_writes_are_forbidden_a_write_off_the_card_raises_and_writes_
 
 
 def test_without_the_cards_driver_mounting_reports_and_returns_false():
+    """`call_without_module()` would hide `machine` and `miasma` too, and the report would be about one of those."""
     messages = []
-    assert call_without_module("sdcard", lambda: mount_sd_card(messages.append)) is False
+    hidden_names = ("sdcard", "miasma.sd_card")
+    saved_modules = {name: sys.modules.pop(name) for name in hidden_names if name in sys.modules}
+    # A module with nothing in it.
+    sys.modules["sdcard"] = type("Empty", (), {})  # pyright: ignore[reportArgumentType] - any object will do
+    try:
+        assert mount_sd_card(messages.append) is False
+    finally:
+        for name in hidden_names:
+            sys.modules.pop(name, None)
+        sys.modules.update(saved_modules)
     assert len(messages) == 1
-    assert "sdcard driver is missing" in messages[0]
+    assert "sdcard driver is missing" in messages[0] and "SDCard" in messages[0], messages
 
 
 def test_a_card_mounts_once_and_then_counts_as_mounted():
@@ -152,52 +168,100 @@ def test_a_card_mounts_once_and_then_counts_as_mounted():
     assert messages == ["storage: microSD card mounted at /sd", "storage: microSD card already mounted at /sd"]
 
 
-def mounted_with_a_busy_card(refusals: int, try_ms: int) -> "tuple[bool, list[str], int]":
-    """Mount a card whose first `refusals` tries fail after `try_ms` each. Return what `mount_sd_card()` returned and
-    reported, and how long it took."""
-    real_driver = sdcard.SDCard
+def mounted_after(card: FakeSdCard) -> "tuple[bool, list[str], int]":
+    """Mount `card` as the start does. Return what `mount_sd_card()` returned and reported, and how long it took."""
     messages = []
-    tries = 0
-
-    def busy_driver(spi, cs):
-        nonlocal tries
-        tries += 1
-        advance(try_ms)
-        if tries <= refusals:
-            raise OSError("no SD card")
-        return real_driver(spi, cs)
 
     def mount(flash):
         began_ms = time.ticks_ms()
         mounted = mount_sd_card(messages.append)
         return mounted, messages, time.ticks_diff(time.ticks_ms(), began_ms)
 
-    sdcard.SDCard = busy_driver
-    try:
-        return call_on_presto_file_systems(mount, card=formatted_card())
-    finally:
-        sdcard.SDCard = real_driver
+    return call_on_presto_file_systems(mount, card=card)
 
 
 def test_a_card_that_a_reset_caught_in_a_write_gets_more_tries():
-    mounted, messages, _ = mounted_with_a_busy_card(refusals=2, try_ms=60)
+    card = FakeSdCard(formatted_card())
+    card.stay_busy(200)
+    mounted, messages, _ = mounted_after(card)
     assert mounted
-    assert messages == ["storage: microSD card mounted at /sd, at try 3"]
+    assert messages == ["storage: microSD card mounted at /sd, at try 3"], messages
 
 
 def test_a_card_that_never_answers_keeps_the_start_waiting_for_two_seconds():
-    mounted, messages, took_ms = mounted_with_a_busy_card(refusals=1_000, try_ms=60)
+    card = FakeSdCard(formatted_card())
+    card.stay_busy()
+    mounted, messages, took_ms = mounted_after(card)
     assert not mounted
     assert messages == ["storage: no microSD card mounted at /sd: OSError: no SD card"]
-    # The last try starts within the two seconds, and takes its 60 ms.
+    # The last try starts within the two seconds, and takes its few milliseconds.
     assert 1_850 <= took_ms <= 2_060, took_ms
 
 
 def test_slow_tries_never_keep_the_watchdog_waiting():
-    """The driver can wait six seconds for a card that has answered once, and the watchdog allows 16."""
-    mounted, _, took_ms = mounted_with_a_busy_card(refusals=1_000, try_ms=6_500)
+    """A card that answers but never finishes starting costs the most, and the watchdog allows 16 s."""
+    mounted, messages, took_ms = mounted_after(FakeSdCard(formatted_card(), ready_after_polls=1_000_000))
     assert not mounted
-    assert took_ms < 8_600, took_ms
+    assert "still starting" in messages[0]
+    assert took_ms < 4_000, took_ms
+
+
+def test_a_card_can_be_mounted_in_steps_that_each_fit_between_two_readings():
+    """The live readout's loop may not wait 350 ms for anything."""
+
+    def mount_in_steps(flash):
+        longest_ms = 0
+        began_ms = time.ticks_ms()
+        for wait_ms in sd_card_mount_steps():
+            assert not sd_card_mounted()
+            longest_ms = max(longest_ms, time.ticks_diff(time.ticks_ms(), began_ms))
+            advance(wait_ms)
+            began_ms = time.ticks_ms()
+        assert sd_card_mounted()
+        return max(longest_ms, time.ticks_diff(time.ticks_ms(), began_ms))
+
+    longest_ms = call_on_presto_file_systems(mount_in_steps, FakeSdCard(formatted_card(), ready_after_polls=20))
+    assert longest_ms < 100, longest_ms
+
+
+def test_a_card_that_fails_says_why_and_comes_off_without_a_write_to_the_flash():
+    card = FakeSdCard(formatted_card())
+
+    def lose_the_card(flash):
+        assert mount_sd_card(ignore_report)
+        forbid_flash_writes()
+        changes_before = flash.changes
+        append_file_text("/sd/log.txt", "before\n")
+        assert sd_card_failure() is None
+        card.pull_out()
+        expect_error(OSError, lambda: append_file_text("/sd/log.txt", "lost\n"))
+        assert sd_card_failure()
+        unmount_sd_card()
+        assert not sd_card_mounted()
+        assert sd_card_failure() is None
+        expect_error(FlashWriteForbiddenError, lambda: append_file_text("/sd/log.txt", "to the flash\n"))
+        assert flash.changes == changes_before, f"{flash.changes - changes_before} changes to the flash"
+        card.put_back()
+        assert mount_sd_card(ignore_report)
+        append_file_text("/sd/log.txt", "after\n")
+        assert read_text("/sd/log.txt") == "before\nafter\n"
+
+    try:
+        call_on_presto_file_systems(lose_the_card, card)
+    finally:
+        allow_flash_writes()
+
+
+def test_a_missing_file_and_a_full_card_are_not_the_cards_failure():
+    """A card that still answers stays mounted, because taking it off would cure neither."""
+
+    def use_the_card(flash):
+        assert mount_sd_card(ignore_report)
+        assert read_saved_text("/sd/none.txt", 100) is None
+        expect_error(OSError, lambda: append_file_text("/sd/log.txt", "x" * CARD_BYTES))
+        assert sd_card_failure() is None
+
+    call_on_presto_file_systems(use_the_card, card=formatted_card())
 
 
 def test_a_card_mounts_over_a_folder_called_sd_on_the_flash_and_takes_the_writes():
@@ -217,6 +281,25 @@ def test_a_card_mounts_over_a_folder_called_sd_on_the_flash_and_takes_the_writes
             call_on_presto_file_systems(write_to_card, formatted_card(), sd_folder_on_flash)
         finally:
             allow_flash_writes()
+
+
+def test_a_card_that_goes_between_the_steps_of_a_replacement_leaves_the_flash_alone():
+    """The path belongs to the flash from then on."""
+
+    def replace(flash):
+        assert mount_sd_card(ignore_report) is True
+        forbid_flash_writes()
+        steps = replace_file_text_steps("/sd/miasma-history.json", "{}")
+        next(steps)
+        changes_before = flash.changes
+        unmount_sd_card()
+        expect_error(FlashWriteForbiddenError, lambda: next(steps))
+        assert flash.changes == changes_before, f"{flash.changes - changes_before} changes to the flash"
+
+    try:
+        call_on_presto_file_systems(replace, formatted_card())
+    finally:
+        allow_flash_writes()
 
 
 def test_without_a_mounted_card_nothing_under_sd_reaches_the_flash():

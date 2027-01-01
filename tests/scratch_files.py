@@ -6,9 +6,10 @@ import os
 def empty_scratch_folder(folder_name: str) -> str:
     """Return a folder called `folder_name` under the system's temporary folder, created if missing and emptied if not.
 
-    Each test module passes a folder name of its own, so that modules never share files.
+    Each test module passes a folder name of its own, so that modules never share files. The path has no links in it, so
+    a test can compare it with `os.getcwd()`. On macOS the temporary folder's own path goes through one.
     """
-    folder = (os.getenv("TMPDIR") or "/tmp").rstrip("/") + "/" + folder_name
+    folder = _without_links(os.getenv("TMPDIR") or "/tmp") + "/" + folder_name
     try:
         entry_names = os.listdir(folder)
     except OSError:
@@ -17,6 +18,16 @@ def empty_scratch_folder(folder_name: str) -> str:
     for entry_name in entry_names:
         _remove_tree(folder + "/" + entry_name)
     return folder
+
+
+def _without_links(folder: str) -> str:
+    """Return the path that the system gives for `folder` once it is the working directory."""
+    working_directory = os.getcwd()
+    os.chdir(folder)
+    try:
+        return os.getcwd().rstrip("/")
+    finally:
+        os.chdir(working_directory)
 
 
 def _remove_tree(path: str):

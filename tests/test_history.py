@@ -17,6 +17,7 @@ from miasma.history import (
     HISTORY_PATH,
     MINUTE_S,
     MINUTE_SLOTS,
+    MOST_SAVED_CHARACTERS,
     QUANTITIES,
     QUARTER_S,
     QUARTER_SLOTS,
@@ -881,6 +882,74 @@ def test_a_failed_load_leaves_the_history_usable():
     assert history.hour_samples("co2", START_S)[-1] == 400.0
 
 
+# ─── A saved history that turns up late ──────────────────────────────────────
+
+
+def test_an_older_history_fills_the_gaps_and_changes_nothing_else():
+    older = History()
+    older.add("pressure", 1010, START_S)
+    older.add("co2", 500, START_S)
+    older.add("co2", 510, START_S + MINUTE_S)
+    newer = History()
+    restarted_s = START_S + QUARTER_S
+    newer.add("co2", 600, restarted_s)
+    newer.add("co2", 620, restarted_s + MINUTE_S)
+    now_s = restarted_s + 2 * MINUTE_S
+    newer.fill_gaps_from(older, now_s)
+    assert newer.minute_mean("co2", 17, now_s) == 500
+    assert newer.minute_mean("co2", 16, now_s) == 510
+    assert newer.minute_mean("co2", 2, now_s) == 600
+    assert newer.minute_mean("co2", 1, now_s) == 620
+    assert newer.minute_mean("co2", 5, now_s) is None
+    assert newer.quarter_mean("co2", 1, now_s) == 505
+    assert newer.quarter_mean("co2", 0, now_s) == 610
+    assert newer.quarter_mean("pressure", 1, now_s) == 1010
+    assert newer.quarter_mean("gas", 1, now_s) is None
+
+
+def test_where_both_histories_closed_a_bucket_the_newer_one_wins():
+    older = History()
+    newer = History()
+    older.add("co2", 500, START_S)
+    newer.add("co2", 600, START_S + 5)
+    now_s = START_S + QUARTER_S
+    newer.fill_gaps_from(older, now_s)
+    assert newer.minute_mean("co2", 15, now_s) == 600
+    assert newer.quarter_mean("co2", 1, now_s) == 600
+
+
+def test_a_bucket_that_is_open_in_both_histories_counts_every_reading():
+    """After a restart in the middle of a quarter hour, each history holds its own part of it."""
+    older = History()
+    older.add("co2", 500, START_S)
+    older.add("co2", 500, START_S + 10)
+    newer = History()
+    newer.add("co2", 800, START_S + 2 * MINUTE_S)
+    now_s = START_S + 2 * MINUTE_S + 10
+    newer.fill_gaps_from(older, now_s)
+    assert newer.quarter_mean("co2", 0, now_s) == 600
+    assert newer.minute_mean("co2", 0, now_s) == 800
+
+
+def test_filling_gaps_works_when_the_clock_went_back_a_little_meanwhile():
+    older = History()
+    older.add("co2", 500, START_S)
+    newer = History()
+    newer.add("co2", 600, START_S + 3 * MINUTE_S)
+    newer.fill_gaps_from(older, START_S + 2 * MINUTE_S + 59)
+    now_s = START_S + 3 * MINUTE_S
+    assert newer.minute_mean("co2", 3, now_s) == 500
+    assert newer.minute_mean("co2", 0, now_s) == 600
+
+
+def test_a_history_that_was_never_used_takes_the_other_ones_time():
+    older = History()
+    older.add("co2", 500, START_S)
+    newer = History()
+    newer.fill_gaps_from(older, START_S + MINUTE_S)
+    assert newer.minute_mean("co2", 1, START_S + MINUTE_S) == 500
+
+
 # ─── HistoryStore ────────────────────────────────────────────────────────────
 
 
@@ -955,6 +1024,36 @@ def test_a_file_that_is_not_a_history_raises_value_error_and_leaves_the_history_
         write_text(path, bad_text)
         history = history_with_data()
         expect_error(ValueError, lambda target=history: HistoryStore(path, enabled=True).load(target, SAVED_NOW_S))
+        assert_empty(history, SAVED_NOW_S)
+
+
+def test_filling_gaps_lines_up_two_histories_when_the_older_one_reached_a_later_minute():
+    """The clock can go back between the load of the older one and the merge."""
+    older = History()
+    older.add("co2", 500.0, START_S + 2 * MINUTE_S)
+    newer = History()
+    newer.add("co2", 900.0, START_S)
+    newer.fill_gaps_from(older, START_S + MINUTE_S)
+    now_s = START_S + 2 * MINUTE_S
+    assert [newer.minute_mean("co2", minutes_ago, now_s) for minutes_ago in (0, 1, 2)] == [500, None, 900]
+
+
+def test_a_file_far_larger_than_any_history_is_refused_unread():
+    """A damaged card can claim any size for a file, and reading it all would leave Miasma without memory."""
+    path = empty_test_folder() + "/history.json"
+    store = HistoryStore(path, enabled=True)
+    full = History()
+    for minutes_ago in range(24 * 60, -1, -1):
+        for quantity in QUANTITIES:
+            full.add(quantity, 1234.56, SAVED_NOW_S - minutes_ago * MINUTE_S)
+    store.save(full)
+    assert os.stat(path)[6] < MOST_SAVED_CHARACTERS // 2, os.stat(path)[6]
+    os.remove(path)
+    for read_path in (path + TEMPORARY_SUFFIX, path):
+        write_text(read_path, " " * MOST_SAVED_CHARACTERS + full.to_text())
+        history = history_with_data()
+        error = expect_error(ValueError, lambda target=history: store.load(target, SAVED_NOW_S))
+        assert str(MOST_SAVED_CHARACTERS) in str(error), error
         assert_empty(history, SAVED_NOW_S)
 
 

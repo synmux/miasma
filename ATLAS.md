@@ -23,7 +23,7 @@ Last updated: 2027-01-01
 | Change a colour, spacing or icon                       | `frontend/tools/build_tokens.py`  | Generates `theme.py`; `build_icons.py` beside it generates `draw.py`                                                                                                                                    |
 | Change swipes, taps or page order                      | `src/miasma/navigation.py`        | `Navigator` holds the pages and timings; `touch_gestures.py` turns contacts into gestures                                                                                                               |
 | Change the hidden engineering screen                   | `src/miasma/engineering_views.py` | The text of each tab; `engineering_screen.py` draws it                                                                                                                                                  |
-| Change what is saved to the card                       | `src/miasma/history.py`           | 24-hour history; `card_log.py` writes the console log; both go through `storage.py`                                                                                                                     |
+| Change what is saved to the card                       | `src/miasma/history.py`           | 24-hour history; `card_log.py` writes the console log; both go through `storage.py`; `card_keeper.py` mounts a card again                                                                               |
 | Add a key to the remote config file                    | `src/miasma/remote_config.py`     | `parse_config()` checks every field; `network_service.py` and `app.py` apply them                                                                                                                       |
 | Add an MQTT command                                    | `src/miasma/commands.py`          | `CommandHandler` dispatches; `run()` in `app.py` supplies the actions                                                                                                                                   |
 | Change the telemetry document                          | `src/miasma/telemetry.py`         | Builds the JSON published to MQTT                                                                                                                                                                       |
@@ -75,7 +75,7 @@ Last updated: 2027-01-01
 | `src/miasma/sensors/`                         | One wrapper per chip and the shared errors                   | `common.py`, `as3935.py`, `as7343.py`, `bme690.py`, `ds3231.py`, `icp10125.py`, `lis3mdl.py`, `lsm6dsox.py`, `pmsa003i.py`, `scd41.py`                                                                                                                                           |
 | `src/miasma/` (conditions)                    | Best values, history, verdicts and light arithmetic          | `conditions.py`, `history.py`, `monitor.py`, `verdicts.py`, `light.py`, `light_matrix.py`, `data/`, `local_time.py`, `twilight.py`                                                                                                                                               |
 | `src/miasma/` (screen)                        | Pages, touch, drawing and screenshots                        | `ui.py`, `navigation.py`, `touch_gestures.py`, `pages.py`, `views.py`, `layout.py`, `components.py`, `theme.py`, `draw.py`, `screen.py`, `sensor_check_screen.py`, `engineering_views.py`, `engineering_screen.py`, `screenshot.py`                                              |
-| `src/miasma/` (storage and console)           | microSD card, flash guard and log sinks                      | `storage.py`, `console.py`, `card_log.py`, `log_tail.py`, `log_relay.py`                                                                                                                                                                                                         |
+| `src/miasma/` (storage and console)           | microSD card, flash guard and log sinks                      | `storage.py`, `sd_card.py`, `native_checksum.py`, `card_keeper.py`, `console.py`, `card_log.py`, `log_tail.py`, `log_relay.py`                                                                                                                                                   |
 | `src/miasma/` (updates)                       | Noticing, checking and installing a release                  | `boot_link.py`, `update_check.py`, `updater.py`, `manifest.py`, `installer.py`, `release_report.py`, `update_page.py`                                                                                                                                                            |
 | `src/miasma/` (network)                       | Wi-Fi, DNS, NTP, HTTPS, config, MQTT, telemetry and commands | `network_service.py`, `wifi.py`, `wifi_test.py`, `wifi_events.py`, `wifi_scan.py`, `dns.py`, `connection.py`, `network_time.py`, `http_client.py`, `trust.py`, `trust_bundle.py`, `remote_config.py`, `mqtt.py`, `mqtt_link.py`, `telemetry.py`, `commands.py`, `credentials.py` |
 | `tests/`                                      | Logic tests, chip models and test helpers                    | `run_tests.py`, `fake_boards.py`, `fake_i2c.py`, `fake_bus_lines.py`, `fake_canvas.py`, `fake_wlan.py`, `sample_config.py`, `typecheck_environment.py`                                                                                                                           |
@@ -103,8 +103,8 @@ Last updated: 2027-01-01
 
 | Symbol                  | File:line-range                         | Kind     |
 | ----------------------- | --------------------------------------- | -------- |
-| `run`                   | `src/miasma/app.py:132-283`             | function |
-| `run_live_readout`      | `src/miasma/live_readout.py:382-466`    | function |
+| `run`                   | `src/miasma/app.py:133-287`             | function |
+| `run_live_readout`      | `src/miasma/live_readout.py:382-468`    | function |
 | `Probe`                 | `src/miasma/live_readout.py:92-135`     | class    |
 | `live_readout_rows`     | `src/miasma/readout_probes.py:490-565`  | function |
 | `RUN_BUDGET_MS`         | `src/miasma/readout_probes.py:80`       | const    |
@@ -118,20 +118,20 @@ Last updated: 2027-01-01
 | `run_on_route`          | `src/miasma/sensors/common.py:73-90`    | function |
 | `Conditions`            | `src/miasma/conditions.py:88-289`       | class    |
 | `SOURCES`               | `src/miasma/conditions.py:49-56`        | const    |
-| `History`               | `src/miasma/history.py:189-444`         | class    |
-| `Monitor`               | `src/miasma/monitor.py:60-180`          | class    |
+| `History`               | `src/miasma/history.py:212-483`         | class    |
+| `Monitor`               | `src/miasma/monitor.py:68-278`          | class    |
 | `reading_verdicts`      | `src/miasma/verdicts.py:622-642`        | function |
-| `Ui`                    | `src/miasma/ui.py:54-226`               | class    |
+| `Ui`                    | `src/miasma/ui.py:55-227`               | class    |
 | `Navigator`             | `src/miasma/navigation.py:125-259`      | class    |
 | `page_regions`          | `src/miasma/pages.py:150-218`           | function |
 | `Pens`                  | `src/miasma/theme.py:184-249`           | class    |
 | `log`                   | `src/miasma/console.py:63-69`           | function |
-| `replace_file_text`     | `src/miasma/storage.py:114-128`         | function |
+| `replace_file_text`     | `src/miasma/storage.py:178-189`         | function |
 | `NetworkService`        | `src/miasma/network_service.py:123-564` | class    |
 | `open_connection`       | `src/miasma/connection.py:136-182`      | function |
 | `parse_config`          | `src/miasma/remote_config.py:227-296`   | function |
 | `MqttSession`           | `src/miasma/mqtt.py:225-437`            | class    |
-| `tls_context`           | `src/miasma/trust.py:360-367`           | function |
+| `tls_context`           | `src/miasma/trust.py:361-368`           | function |
 | `CommandHandler`        | `src/miasma/commands.py:65-100`         | class    |
 
 ## Integration Points

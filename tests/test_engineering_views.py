@@ -316,9 +316,45 @@ def test_the_system_tab_shows_the_version_the_rows_and_storage():
     assert shown["rows"] == ("1 live, 1 failed, 0 starting", BAD), shown["rows"]
     assert shown["boots"][0] == "3"
     assert shown["memory"][0] == "3.2 MB free after gc"
-    assert shown["card"] == ("not mounted", WARN)
+    assert shown["card"] == ("none", WARN)
     assert shown["history"][0] == "RAM only"
     assert shown["running"][0] == "nothing"
+
+
+class StandInCard:
+    def __init__(self, mounted: bool, losses: int = 0, problem: "str | None" = None, next_try_ms: "int | None" = None):
+        self.mounted = mounted
+        self.losses = losses
+        self.problem = problem
+        self.next_try = next_try_ms
+
+    def next_try_ms(self) -> "int | None":
+        return self.next_try
+
+
+def test_the_system_tab_follows_the_card():
+    for card, expected, problem in (
+        (StandInCard(True), ("mounted", GOOD), None),
+        (StandInCard(True, losses=1), ("mounted, lost once", WARN), None),
+        (StandInCard(True, losses=4), ("mounted, lost 4 times", WARN), None),
+        (StandInCard(False, next_try_ms=5_000), ("none, next try in 5 s", WARN), None),
+        (StandInCard(False, losses=1, next_try_ms=5_000), ("lost once, next try in 5 s", WARN), None),
+        (
+            StandInCard(False, losses=2, problem="OSError: no SD card", next_try_ms=240_000),
+            ("lost 2 times, next try in 4 min", WARN),
+            ("OSError: no SD card", WARN),
+        ),
+        (
+            StandInCard(False, problem="no module named 'sdcard'"),
+            ("none", WARN),
+            ("no module named 'sdcard'", WARN),
+        ),
+    ):
+        sources = sources_with()
+        sources.card = card  # pyright: ignore[reportAttributeAccessIssue] - a stand-in with the same members
+        shown = values(tab_lines(SYSTEM_TAB, sources, time.ticks_ms()))
+        assert shown["card"] == expected, shown["card"]
+        assert shown.get("card fault") == problem, shown.get("card fault")
 
 
 def test_the_system_tab_names_the_release_and_what_keeps_updates_away():

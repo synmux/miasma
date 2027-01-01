@@ -78,7 +78,7 @@ compile:
     trap 'rm -rf "$output_directory"' EXIT
     compiled_count=0
     while IFS= read -r -d '' source_file; do
-        uv run --frozen mpy-cross -o "$output_directory/$(basename "$source_file" .py).mpy" "$source_file"
+        uv run --frozen mpy-cross -march=armv7emsp -o "$output_directory/$(basename "$source_file" .py).mpy" "$source_file"
         compiled_count=$((compiled_count + 1))
     done < <(find src boot tools tests -name '*.py' -print0)
     echo "mpy-cross compiled $compiled_count files"

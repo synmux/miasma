@@ -1,6 +1,8 @@
 """Tests for miasma.monitor: the time base for the history, reloading it when the clock is set, and saving it as each
 quarter hour closes."""
 
+import os
+
 import fake_clock
 import scratch_files
 
@@ -9,6 +11,7 @@ from miasma.local_time import epoch_from_civil
 from miasma.monitor import Monitor
 from miasma.remote_config import VerdictLimits
 from miasma.sensors import scd41
+from miasma.storage import TEMPORARY_SUFFIX
 from miasma.verdicts import CO2_LIMITS_PPM, DEFAULT_BANDS, PARTICLES_LIMITS_UG_PER_M3
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 14, 0, 5)
@@ -102,8 +105,8 @@ def test_the_history_is_saved_once_as_each_quarter_hour_closes():
     monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
     assert monitor.tick() is False
     wall_clock.epoch_s += QUARTER_S
-    assert monitor.tick() is True
-    assert monitor.tick() is False
+    # Working out the text, writing it and renaming the file each get a tick, because all three take 400 ms.
+    assert [monitor.tick() for _ in range(5)] == [True, True, True, False, False]
     reloaded = History()
     assert store_in(folder).load(reloaded, wall_clock.epoch_s)
     assert reloaded.quarter_mean("co2", 1, wall_clock.epoch_s) == 650
@@ -152,9 +155,10 @@ def test_tick_says_when_the_card_log_flush_wrote():
     assert card_log.flushes == 1
 
 
-def test_a_quarter_hours_save_leaves_a_due_card_log_flush_to_the_next_tick():
-    # On the Presto on 2026-12-20 a save took 202 ms to 214 ms and a flush 68 ms to 126 ms, and one idle call of the
-    # screen has room for one write to the card within RUN_BUDGET_MS.
+def test_a_due_card_log_flush_waits_for_the_tick_after_a_quarter_hours_save():
+    # On the Presto on 2026-12-20 a save took 202 ms to 214 ms and a flush 68 ms to 126 ms, and a save took up to 406 ms
+    # on another Presto on 2027-01-01. One idle call of the screen has room for one job with the card within
+    # RUN_BUDGET_MS.
     folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
     wall_clock = FakeWallClock(CLOCK_EPOCH_S)
     card_log = FlushingCardLog()
@@ -168,8 +172,9 @@ def test_a_quarter_hours_save_leaves_a_due_card_log_flush_to_the_next_tick():
     monitor.tick()
     flushes_before = card_log.flushes
     wall_clock.epoch_s += QUARTER_S
-    assert monitor.tick() is True
-    assert card_log.flushes == flushes_before
+    for _ in range(3):
+        assert monitor.tick() is True
+        assert card_log.flushes == flushes_before
     assert store_in(folder).load(History(), wall_clock.epoch_s)
     assert monitor.tick() is True
     assert card_log.flushes == flushes_before + 1
@@ -188,6 +193,255 @@ def test_the_card_log_learns_the_clock_and_flushes_on_each_tick():
     assert not card_log.clock_set
     monitor.clock_restored()
     assert card_log.clock_set
+
+
+class FakeCard:
+    """Stands in for the CardKeeper: the test says whether a card is there, and when its tick went to the slot."""
+
+    def __init__(self, mounted: bool):
+        self.mounted = mounted
+        self.went_to_slot = False
+        self.ticks = 0
+
+    def tick(self) -> bool:
+        self.ticks += 1
+        return self.went_to_slot
+
+
+class SwitchableCardLog(RecordingCardLog):
+    def __init__(self):
+        super().__init__()
+        self.enabled = True
+
+
+def monitor_with_card(
+    folder: str, mounted: bool, card_log: "SwitchableCardLog | None" = None
+) -> "tuple[Monitor, FakeCard, FakeWallClock, Messages]":
+    card = FakeCard(mounted)
+    wall_clock = FakeWallClock(CLOCK_EPOCH_S)
+    messages = Messages()
+    monitor = Monitor(
+        store_in(folder, enabled=mounted),
+        wall_clock=wall_clock,
+        report=messages,
+        card_log=card_log or SwitchableCardLog(),  # pyright: ignore[reportArgumentType] - a stand-in with the same members
+        card=card,  # pyright: ignore[reportArgumentType] - a stand-in with the same members
+    )
+    return monitor, card, wall_clock, messages
+
+
+def save_old_history(folder: str, co2_ppm: int, epoch_s: int):
+    saved = History()
+    saved.add("co2", co2_ppm, epoch_s)
+    store_in(folder).save(saved)
+
+
+def test_a_save_that_lost_its_card_starts_again_from_the_present_history():
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    monitor, card, wall_clock, messages = monitor_with_card(folder, mounted=True)
+    monitor.clock_restored()
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    wall_clock.epoch_s += QUARTER_S
+    for steps_before_the_loss in (1, 2):
+        for _ in range(steps_before_the_loss):
+            assert monitor.tick() is True
+        card.mounted = False
+        assert monitor.tick() is False
+        monitor.conditions.note_scd41(scd41.Scd41Reading(800, 21.0, 40.0))
+        wall_clock.epoch_s += QUARTER_S
+        card.mounted = True
+    while monitor.tick():
+        pass
+    reloaded = History()
+    assert store_in(folder).load(reloaded, wall_clock.epoch_s)
+    means = [reloaded.quarter_mean("co2", quarters_ago, wall_clock.epoch_s) for quarters_ago in (1, 2, 3)]
+    assert means == [800, 800, 650], means
+    assert len(messages.lines) == 1 and messages.lines[0].startswith("history: saved "), messages.lines
+
+
+def test_the_history_and_the_card_log_follow_the_card():
+    card_log = SwitchableCardLog()
+    monitor, card, _, _ = monitor_with_card(
+        scratch_files.empty_scratch_folder("miasma-monitor-tests"), mounted=True, card_log=card_log
+    )
+    monitor.tick()
+    assert monitor.store.enabled and card_log.enabled
+    card.mounted = False
+    monitor.tick()
+    assert not monitor.store.enabled and not card_log.enabled
+    card.mounted = True
+    monitor.tick()
+    assert monitor.store.enabled and card_log.enabled
+
+
+def test_a_tick_in_which_the_keeper_went_to_the_slot_does_nothing_else():
+    card_log = SwitchableCardLog()
+    monitor, card, _, _ = monitor_with_card(
+        scratch_files.empty_scratch_folder("miasma-monitor-tests"), mounted=False, card_log=card_log
+    )
+    card.went_to_slot = True
+    assert monitor.tick() is True
+    assert card_log.flush_checks == 0
+    card.went_to_slot = False
+    assert monitor.tick() is False
+    assert card_log.flush_checks == 1
+
+
+def test_a_card_that_turns_up_late_brings_the_saved_history_and_then_gets_the_new_one():
+    """Saving first would put the last few minutes in place of the last day."""
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    save_old_history(folder, 700, CLOCK_EPOCH_S - 2 * QUARTER_S)
+    monitor, card, wall_clock, messages = monitor_with_card(folder, mounted=False)
+    monitor.clock_restored()
+    assert messages.lines == []
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    wall_clock.epoch_s += QUARTER_S
+    monitor.tick()
+    card.mounted = True
+    slow_ticks = [monitor.tick() for _ in range(7)]
+    # The load, the merge and the three steps of the save each get a tick of their own.
+    assert slow_ticks == [True, True, True, True, True, False, False], slow_ticks
+    now_s = wall_clock.epoch_s
+    assert monitor.history.quarter_mean("co2", 1, now_s) == 650
+    assert monitor.history.quarter_mean("co2", 3, now_s) == 700
+    reloaded = History()
+    assert store_in(folder).load(reloaded, now_s)
+    assert reloaded.quarter_mean("co2", 1, now_s) == 650
+    assert reloaded.quarter_mean("co2", 3, now_s) == 700
+    assert len(messages.lines) == 2, messages.lines
+    assert messages.lines[0] == f"history: loaded {monitor.store.path}"
+    assert messages.lines[1].startswith("history: saved ")
+
+
+def test_a_card_that_turns_up_before_the_clock_is_set_waits_for_it():
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    save_old_history(folder, 700, CLOCK_EPOCH_S - QUARTER_S)
+    monitor, card, _, messages = monitor_with_card(folder, mounted=False)
+    monitor.tick()
+    card.mounted = True
+    assert [monitor.tick() for _ in range(3)] == [False, False, False]
+    monitor.clock_restored()
+    assert messages.lines == [f"history: loaded {monitor.store.path}"], messages.lines
+    assert [monitor.tick() for _ in range(3)] == [False, False, False]
+    assert monitor.history.quarter_mean("co2", 1, CLOCK_EPOCH_S) == 700
+
+
+def test_a_card_that_comes_back_gets_the_history_and_is_not_read_again():
+    """What is in RAM is newer than anything on the card, which may even be another one."""
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    monitor, card, wall_clock, messages = monitor_with_card(folder, mounted=True)
+    monitor.clock_restored()
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    card.mounted = False
+    monitor.tick()
+    wall_clock.epoch_s += QUARTER_S
+    assert monitor.tick() is False
+    save_old_history(folder, 999, CLOCK_EPOCH_S - QUARTER_S)
+    card.mounted = True
+    assert [monitor.tick() for _ in range(5)] == [True, True, True, False, False]
+    reloaded = History()
+    assert store_in(folder).load(reloaded, wall_clock.epoch_s)
+    assert reloaded.quarter_mean("co2", 1, wall_clock.epoch_s) == 650
+    assert reloaded.quarter_mean("co2", 2, wall_clock.epoch_s) is None
+    assert len(messages.lines) == 1 and messages.lines[0].startswith("history: saved "), messages.lines
+
+
+def test_a_damaged_history_on_a_late_card_is_reported_and_replaced():
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    monitor, card, wall_clock, messages = monitor_with_card(folder, mounted=False)
+    scratch_files.write_text(monitor.store.path, "not json")
+    monitor.clock_restored()
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    card.mounted = True
+    assert [monitor.tick() for _ in range(5)] == [True, True, True, True, False]
+    assert "could not load" in messages.lines[0], messages.lines
+    assert monitor.history.quarter_mean("co2", 0, wall_clock.epoch_s) == 650
+    assert store_in(folder).load(History(), wall_clock.epoch_s)
+
+
+class FailingStore(HistoryStore):
+    """A store whose card fails at the next load."""
+
+    fails = True
+
+    def load(self, history: History, now_s: int) -> bool:
+        if self.fails and self.enabled:
+            raise OSError("the microSD card has failed")
+        return super().load(history, now_s)
+
+
+def test_a_history_that_a_working_card_cannot_give_is_tried_once_and_holds_nothing_up():
+    """A damaged file system can refuse one file while the card itself works, so the card never comes off."""
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    for mounted_at_first in (True, False):
+        card_log = SwitchableCardLog()
+        monitor, card, _, messages = monitor_with_card(folder, mounted=mounted_at_first, card_log=card_log)
+        monitor.store = FailingStore(monitor.store.path, enabled=mounted_at_first)
+        monitor.clock_restored()
+        card.mounted = True
+        for _ in range(7):
+            monitor.tick()
+        assert len([line for line in messages.lines if "could not load" in line]) == 1, messages.lines
+        assert card_log.flush_checks >= 2, card_log.flush_checks
+
+
+def test_a_history_that_was_replaced_is_not_read_back_when_the_card_returns():
+    """It would be this run's own, and the readings of the open quarter would count twice."""
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    monitor, card, wall_clock, messages = monitor_with_card(folder, mounted=True)
+    store = monitor.store = FailingStore(monitor.store.path, enabled=True)
+    monitor.clock_restored()
+    store.fails = False
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    wall_clock.epoch_s += QUARTER_S
+    while monitor.tick():
+        pass
+    assert any("history: saved" in line for line in messages.lines), messages.lines
+    card.mounted = False
+    monitor.tick()
+    card.mounted = True
+    while monitor.tick():
+        pass
+    assert not [line for line in messages.lines if "history: loaded" in line], messages.lines
+
+
+def test_a_save_cut_short_in_its_rename_is_not_read_back_when_the_card_returns():
+    """The rename deletes the old file first, and the temporary file that stays holds this run's own readings."""
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    monitor, card, wall_clock, messages = monitor_with_card(folder, mounted=True)
+    store = monitor.store = FailingStore(monitor.store.path, enabled=True)
+    monitor.clock_restored()
+    store.fails = False
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    wall_clock.epoch_s += QUARTER_S
+    monitor.tick()
+    monitor.tick()
+    assert os.listdir(folder) == [store.path.rsplit("/", 1)[1] + TEMPORARY_SUFFIX], os.listdir(folder)
+    card.mounted = False
+    monitor.tick()
+    card.mounted = True
+    while monitor.tick():
+        pass
+    assert not [line for line in messages.lines if "history: loaded" in line], messages.lines
+
+
+def test_a_card_that_fails_during_the_load_is_read_when_it_comes_back():
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    save_old_history(folder, 700, CLOCK_EPOCH_S - QUARTER_S)
+    for mounted_at_start in (True, False):
+        monitor, card, wall_clock, messages = monitor_with_card(folder, mounted_at_start)
+        monitor.store = FailingStore(monitor.store.path, enabled=mounted_at_start)
+        monitor.clock_restored()
+        card.mounted = True
+        monitor.tick()
+        assert "could not load" in messages.lines[0], messages.lines
+        card.mounted = False
+        monitor.tick()
+        monitor.store.fails = False
+        card.mounted = True
+        for _ in range(4):
+            monitor.tick()
+        assert monitor.history.quarter_mean("co2", 1, wall_clock.epoch_s) == 700
 
 
 def test_network_time_stepping_the_clock_back_or_far_forward_leaves_the_history_working():

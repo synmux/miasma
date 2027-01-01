@@ -126,10 +126,10 @@ def test_an_updater_that_fails_does_not_stop_the_application():
     assert application.boot_counts == [7]
 
 
-def start_a_broken_application(card, sdcard_driver=None) -> "tuple[Exception | None, bool]":
+def start_a_broken_application(card, driver=None) -> "tuple[Exception | None, bool]":
     """Start a release whose application cannot be imported, and return what reaches the boot stage and whether the card
     was mounted by then. No module can be imported here, because the computer's file system is away."""
-    import sdcard
+    from miasma import sd_card
 
     def operation(flash):
         try:
@@ -138,14 +138,14 @@ def start_a_broken_application(card, sdcard_driver=None) -> "tuple[Exception | N
             return error, sd_card_mounted()
         return None, sd_card_mounted()
 
-    real_parts, real_driver = miasma.start.APPLICATION_PARTS, sdcard.SDCard
+    real_parts, real_driver = miasma.start.APPLICATION_PARTS, sd_card.GuardedSDCard
     miasma.start.APPLICATION_PARTS = ("miasma.broken",)
-    if sdcard_driver is not None:
-        sdcard.SDCard = sdcard_driver
+    if driver is not None:
+        sd_card.GuardedSDCard = driver
     try:
         return call_on_presto_file_systems(operation, card)
     finally:
-        miasma.start.APPLICATION_PARTS, sdcard.SDCard = real_parts, real_driver
+        miasma.start.APPLICATION_PARTS, sd_card.GuardedSDCard = real_parts, real_driver
 
 
 def test_an_application_that_cannot_be_imported_leaves_the_card_mounted_for_the_crash_file():

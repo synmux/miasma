@@ -1,23 +1,11 @@
-"""Stand-in for the firmware's frozen `sdcard` driver, which talks to the microSD card in the slot over SPI.
+"""The firmware's own `sdcard` driver, run from its source in stubs/frozen against the card in the fake slot.
 
-`inserted_card` is the card: a fake_flash.RamBlockDevice, or None for an empty slot. The constructor then raises the
-OSError that the driver in stubs/frozen/sdcard.py raises when nothing answers.
+The driver is frozen into the firmware as Python, so the tests need no stand-in for it. tests/fakes/machine.py holds
+the slot, and tests/fake_sd_card.py the card. This file only gives the source a place on the tests' path, because
+stubs/frozen also holds modules that the tests must not find.
 """
 
-inserted_card = None
+DRIVER_SOURCE_PATH = "stubs/frozen/sdcard.py"
 
-
-class SDCard:
-    def __init__(self, spi, cs, baudrate: int = 1320000):
-        if inserted_card is None:
-            raise OSError("no SD card")
-        self._card = inserted_card
-
-    def readblocks(self, block_num: int, buf):
-        self._card.readblocks(block_num, buf)
-
-    def writeblocks(self, block_num: int, buf):
-        self._card.writeblocks(block_num, buf)
-
-    def ioctl(self, op: int, arg: int):
-        return self._card.ioctl(op, arg)
+with open(DRIVER_SOURCE_PATH) as driver_source:
+    exec(driver_source.read(), globals())  # noqa: S102 - the driver's own source, from this repository

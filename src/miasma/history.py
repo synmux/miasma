@@ -30,7 +30,11 @@ from array import array
 
 from micropython import const
 
-from miasma.storage import TEMPORARY_SUFFIX, read_saved_text, replace_file_text
+from miasma.storage import TEMPORARY_SUFFIX, read_saved_text, replace_file_text_steps
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 QUANTITIES = ("pressure", "temperature", "humidity", "co2", "particles", "gas")
 
@@ -44,6 +48,8 @@ MINUTES_PER_QUARTER = const(15)
 # Where the history lives: on the microSD card, never on the flash, because a write there hangs the Presto while the
 # display runs, as `miasma.storage` explains.
 HISTORY_PATH = "/sd/miasma-history.json"
+# More than twice what a full history takes.
+MOST_SAVED_CHARACTERS = const(16_384)
 SAVE_FORMAT = const(1)
 # How many decimals each quantity keeps in the saved file, which is also the precision that a reload restores.
 SAVE_DECIMALS = {
@@ -185,6 +191,23 @@ class QuantitySeries:
         self.quarter_total += value
         self.quarter_count += 1
 
+    def fill_gaps_from(self, older: "QuantitySeries"):
+        """Take the closed means that this series lacks, and count the readings of the open buckets, from `older`, whose
+        open buckets are the same."""
+        _fill_gaps(self.minute_means, older.minute_means)
+        _fill_gaps(self.quarter_means, older.quarter_means)
+        self.minute_total += older.minute_total
+        self.minute_count += older.minute_count
+        self.quarter_total += older.quarter_total
+        self.quarter_count += older.quarter_count
+
+
+def _fill_gaps(ring, older_ring):
+    """Copy what `ring` lacks from `older_ring`, which ends on the same bucket."""
+    for slot, stored_value in enumerate(ring):
+        if _is_missing(stored_value):
+            ring[slot] = older_ring[slot]
+
 
 class History:
     """The last hour and the last day of every quantity, in minute and quarter-hour means. See the module docstring."""
@@ -211,6 +234,22 @@ class History:
         self._minute_bucket = 0
         self._quarter_bucket = 0
         self._quarter_closed = False
+
+    @property
+    def started(self) -> bool:
+        """Whether this History has met the time yet."""
+        return self._started
+
+    def fill_gaps_from(self, older: "History", now_s: int):
+        """Take from `older` every mean that this History lacks. Both move on to `now_s` first, or to the newest minute
+        that either has reached when the clock went back meanwhile. Where both have a mean for a closed bucket, this one's stays.
+        The readings of the bucket that is still open add up, because after a restart each History has its own part of
+        it. Both must track the same quantities, on UTC, and `older` is of no use afterwards."""
+        now_s = max(now_s, self._minute_bucket * MINUTE_S, older._minute_bucket * MINUTE_S)
+        self.advance(now_s)
+        older.advance(now_s)
+        for quantity in self.quantities:
+            self._series[quantity].fill_gaps_from(older._series_for(quantity))
 
     def _series_for(self, quantity: str) -> QuantitySeries:
         series = self._series.get(quantity)
@@ -463,25 +502,45 @@ class HistoryStore:
 
         Raises ValueError if the History has never met the time, and OSError if the file system fails.
         """
+        for _ in self.save_steps(history):
+            pass
+
+    def save_steps(self, history: History) -> "Generator[bool, None, None]":
+        """Do what `save()` does as a generator of three steps: work out the text, write the temporary file, and rename
+        it. Together they take longer than an idle call of the screen has. What the History gets after the first step
+        waits for the next save. It yields whether the card holds this History yet, which `load()` may find from then
+        on, even if the save never ends."""
         if not self.enabled:
             return
-        replace_file_text(self.path, history.to_text())
+        text = history.to_text()
+        yield False
+        for _ in replace_file_text_steps(self.path, text):
+            yield True
 
     def load(self, history: History, now_s: int) -> bool:
         """Load the file into `history`, rolled forward to `now_s`. Returns True when it did.
 
         Returns False, and leaves `history` alone, when the store is disabled or there is no file. Reads the temporary
-        file when the file itself is missing, which a power cut between a save's delete and its rename leaves behind. Raises ValueError,
-        with `history` left empty, for a file that is not a saved history, and OSError if the file system fails.
+        file when the file itself is missing, which a power cut between a save's delete and its rename leaves behind.
+        Raises ValueError, with `history` left empty, for a file that is not a saved history, and OSError if the file
+        system fails.
         """
         if not self.enabled:
             return False
-        saved_text = read_saved_text(self.path)
-        if saved_text is None:
-            # On the card's FAT file system, MicroPython's rename deletes the old file before it renames the new one,
-            # so a power cut between the two leaves only the new file, complete, under its temporary name.
-            saved_text = read_saved_text(self.path + TEMPORARY_SUFFIX)
+        try:
+            saved_text = self._read_text()
+        except ValueError:
+            history.clear()
+            raise
         if saved_text is None:
             return False
         history.load_text(saved_text, now_s)
         return True
+
+    def _read_text(self) -> "str | None":
+        saved_text = read_saved_text(self.path, MOST_SAVED_CHARACTERS)
+        if saved_text is None:
+            # On the card's FAT file system, MicroPython's rename deletes the old file before it renames the new one,
+            # so a power cut between the two leaves only the new file, complete, under its temporary name.
+            saved_text = read_saved_text(self.path + TEMPORARY_SUFFIX, MOST_SAVED_CHARACTERS)
+        return saved_text

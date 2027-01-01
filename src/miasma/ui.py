@@ -12,8 +12,9 @@ the development Presto a whole page took 124 ms to 209 ms to work out, draw and 
 9 ms and 3 ms. On 2026-12-20 a history save took 202 ms to 214 ms, a card log flush 68 ms to 126 ms, and a refresh of
 Home 42 ms to 162 ms. When one call did all that was due, idle calls at a quarter hour reached 345 ms in that night's
 soak test, and the three together could take about 490 ms. So each call does at most one of these slow jobs, in this
-order: a page drawn in full, after a gesture or the return to Home; one write to the card, which `Monitor.tick()`
-chooses; a refresh. A job that waits runs at the next call, IDLE_HOOK_INTERVAL_MS later, and the slowest call, a save,
+order: a page drawn in full, after a gesture or the return to Home; one step with the card, which `Monitor.tick()`
+chooses; a refresh. On 2027-01-01 a save took up to 406 ms on the second Presto, so a save takes three steps, and the
+longest took 220 ms there. A job that waits runs at the next call, IDLE_HOOK_INTERVAL_MS later, and the slowest call
 leaves room for a garbage collection.
 
 tests/test_ui.py runs the whole `Ui` on a fake Presto and the fake clock, through real taps, swipes and header taps,
