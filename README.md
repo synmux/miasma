@@ -123,7 +123,7 @@ These parts are designed or planned but not built:
 - A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
 - Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
 
-[Deferred work](https://github.com/synmux/miasma/wiki/Deferred-work) gathers all the open work into one list, with a source and a status for each item. syn's roadmap is [`humans/TODO.md`](humans/TODO.md).
+[Deferred work](https://github.com/synmux/miasma/wiki/Deferred-work) gathers all the open work into one list, with a source and a status for each item. [`DEFERRED.md`](DEFERRED.md) holds work that was put off or noticed in passing since 2027-01-01, with enough detail to start on it: whoever defers something adds it there, and deletes it once it is done. syn's roadmap is [`humans/TODO.md`](humans/TODO.md).
 
 ## Documentation
 
