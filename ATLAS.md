@@ -190,7 +190,7 @@ Last updated: 2027-01-01
 
 - `miasma` never imports `boot_stage`, except for type checking, and `boot_stage` imports only `miasma.start`. `miasma/boot_link.py` repeats the boot stage's constants, because a later release meets the boot stage of its Presto's first day.
 - `CRASH_PATH`, `replace_file_text()` and `read_saved_text()` exist twice for the same reason, in `boot/boot_stage/` and in `src/miasma/`.
-- Scripts in `host/` run under CPython and never import `miasma`, so they repeat `CONFIG_URL`, `TARGET`, `IDENTIFIER_DIGITS`, `is_identifier()` and the screenshot's header. `host/set_clock.py` and `host/screenshot.py` send the Presto code that does import it.
+- The command-line scripts in `host/` run under CPython and never import `miasma`, so they repeat `CONFIG_URL`, `TARGET`, `IDENTIFIER_DIGITS`, `is_identifier()` and the screenshot's header. `host/set_clock.py` and `host/screenshot.py` send the Presto code that does import it, and some of the tests in `host/` import it under CPython.
 - Before the display starts, `miasma.updater` may write to the flash; after that only the card may be written, and `storage.py` enforces it. Without a mounted card, `/sd` is a path on the flash.
 - Eight boards carry nine sensors: the LSM6DSOX and LIS3MDL share `IMU_CHANNEL`. The sensor check has ten rows, because the PCA9548 comes first.
 - Every sensor is constructed twice at start-up: once by `sensor_check.py`, once by its row in `readout_probes.py`.
