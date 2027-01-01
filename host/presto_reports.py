@@ -9,14 +9,18 @@ packet, so this sends and reads them itself: https://docs.oasis-open.org/mqtt/mq
 """
 
 import json
+import math
 import os
 import socket
 import ssl
 import time
 from dataclasses import dataclass
 
-# The Prestos report every 30 s, or as often as the config file says.
+# How often the Prestos report when the config file does not say, as `miasma.network_service` has it.
+REPORT_INTERVAL_SECONDS = 30
+# How long to wait for the right report at least. With rare reports the wait outlasts two of them, and a minute more.
 REPORT_TIMEOUT_SECONDS = 180.0
+SPARE_SECONDS = 60
 CONNECT_TIMEOUT_SECONDS = 15.0
 
 _CONNECT = 0x10
@@ -25,8 +29,6 @@ _PUBLISH = 0x30
 _SUBSCRIBE = 0x82
 _SUBACK = 0x90
 _CLEAN_SESSION_WITH_LOGIN = 0xC2
-# Longer than this listens, so it never has to send a ping.
-_KEEPALIVE_SECONDS = 600
 _SUBSCRIPTION_FAILED = 0x80
 
 
@@ -36,12 +38,19 @@ class ReportError(Exception):
 
 @dataclass(frozen=True)
 class Broker:
-    """Where the Prestos report. `ca_url` holds the certificate authority's certificate, if the file names one."""
+    """Where the Prestos report, and how often. `ca_url` holds the certificate authority's certificate, if the file names
+    one."""
 
     host: str
     port: int
     topic: str
     ca_url: "str | None"
+    report_interval_seconds: int = REPORT_INTERVAL_SECONDS
+
+    @property
+    def report_timeout_seconds(self) -> float:
+        """How long a Presto that runs the right release may take to say so."""
+        return max(REPORT_TIMEOUT_SECONDS, 2 * self.report_interval_seconds + SPARE_SECONDS)
 
 
 def read_broker(config_text: "str | bytes") -> Broker:
@@ -53,14 +62,17 @@ def read_broker(config_text: "str | bytes") -> Broker:
         broker = Broker(
             host=mqtt["host"],
             port=mqtt["ports"]["tcp"]["tls"],
-            topic=f"{topic['toplevel']}/{topic['subtopics']['out']['telemetry']}",
+            topic=f"{topic['toplevel']}/out/{topic['subtopics']['out']['telemetry']}",
             ca_url=mqtt.get("ca"),
+            report_interval_seconds=mqtt["telemetry"]["interval_s"] if "telemetry" in mqtt else REPORT_INTERVAL_SECONDS,
         )
         authentication = mqtt.get("auth")
     except (KeyError, TypeError, ValueError) as error:
         raise ReportError(f"the config file names no broker: {type(error).__name__}: {error}") from None
     if not isinstance(broker.host, str) or type(broker.port) is not int:
         raise ReportError("the config file names no broker that takes TLS")
+    if type(broker.report_interval_seconds) is not int:
+        raise ReportError("the config file does not say how often the Prestos report")
     if not isinstance(authentication, dict) or authentication.get("enabled") is not True:
         raise ReportError(f"the broker at {broker.host} asks for no login, so anybody could report there")
     return broker
@@ -140,6 +152,8 @@ def wait_for_confirmation(
     """Return once a Presto reports that it runs release `sequence` and that the release is confirmed. Raises
     ReportError with every Presto's last report if none does in time."""
     deadline = time.monotonic() + timeout_seconds
+    # Longer than this listens, so it never has to send a ping.
+    keepalive_seconds = math.ceil(timeout_seconds) + SPARE_SECONDS
     last_reports: "dict[str, str]" = {}
     client_id = f"miasma-release-{os.urandom(4).hex()}"
     try:
@@ -148,7 +162,7 @@ def wait_for_confirmation(
                 _CONNECT,
                 _text("MQTT")
                 + bytes([4, _CLEAN_SESSION_WITH_LOGIN])
-                + _KEEPALIVE_SECONDS.to_bytes(2, "big")
+                + keepalive_seconds.to_bytes(2, "big")
                 + _text(client_id)
                 + _text(username)
                 + _text(password),

@@ -5,6 +5,7 @@ A thread plays the broker on the other end of a real pair of sockets, with the p
 
 import json
 import socket
+import subprocess
 import threading
 import unittest
 from pathlib import Path
@@ -12,8 +13,17 @@ from pathlib import Path
 from presto_reports import Broker, ReportError, read_broker, wait_for_confirmation
 
 SEQUENCE = 1_798_761_600
-TOPIC = "syn.horse/miasma/telemetry"
-EXAMPLE_CONFIG = Path(__file__).parent.with_name("remote") / "config.example.json"
+TOPIC = "syn.horse/miasma/out/telemetry"
+REPOSITORY = Path(__file__).parent.parent
+EXAMPLE_CONFIG = REPOSITORY / "remote/config.example.json"
+# Runs on the Unix port, from the repository root: prints where a Presto with this config file reports, and how often.
+PRESTO_SCRIPT = """
+import sys
+sys.path[:] = ["tests/fakes", "src"]
+from miasma.remote_config import parse_config
+config = parse_config(open(sys.argv[1]).read())
+print(config.mqtt.host, config.mqtt.tls_port, config.mqtt.telemetry_topic, config.telemetry_interval_s)
+"""
 ACCEPTED = b"\x20\x02\x00\x00"
 REFUSED = b"\x20\x02\x00\x05"
 SUBSCRIBED = b"\x90\x03\x00\x01\x00"
@@ -78,6 +88,8 @@ class WaitForConfirmation(unittest.TestCase):
         self.assertEqual(connect[0], 0x10)
         self.assertIn(b"\x00\x04MQTT\x04\xc2", connect)
         self.assertIn(b"\x00\x06a user\x00\x0aa password", connect)
+        # The broker hangs up after one and a half times this long in silence, 61 s, and the wait takes half a second.
+        self.assertIn(b"\x04\xc2\x00\x3d", connect)
         self.assertEqual(subscribe[0], 0x82)
         self.assertTrue(subscribe.endswith(TOPIC.encode() + b"\x00"))
 
@@ -114,11 +126,34 @@ class WaitForConfirmation(unittest.TestCase):
 class ReadBroker(unittest.TestCase):
     def test_it_finds_the_telemetry_in_the_config_file(self):
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
-        broker = read_broker(text)
         mqtt = json.loads(text)["mqtt"]
-        self.assertEqual(
-            broker, Broker(host=mqtt["host"], port=mqtt["ports"]["tcp"]["tls"], topic=TOPIC, ca_url=mqtt["ca"])
+        expected = Broker(mqtt["host"], mqtt["ports"]["tcp"]["tls"], TOPIC, mqtt["ca"], report_interval_seconds=30)
+        self.assertEqual(read_broker(text), expected)
+
+    def test_it_listens_where_the_presto_reports(self):
+        """Miasma's own parser reads the same file here, because nothing else would notice two different topics."""
+        completed = subprocess.run(
+            ["micropython", "-c", PRESTO_SCRIPT, EXAMPLE_CONFIG],
+            cwd=REPOSITORY,
+            capture_output=True,
+            text=True,
+            check=False,
         )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        broker = read_broker(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
+        self.assertEqual(
+            completed.stdout.split(),
+            [broker.host, str(broker.port), broker.topic, str(broker.report_interval_seconds)],
+        )
+
+    def test_the_wait_outlasts_two_reports_however_rare_they_are(self):
+        document = json.loads(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
+        for interval, expected in ((10, 180), (30, 180), (300, 660), (3_600, 7_260)):
+            document["mqtt"]["telemetry"]["interval_s"] = interval
+            with self.subTest(interval):
+                self.assertEqual(read_broker(json.dumps(document)).report_timeout_seconds, expected)
+        del document["mqtt"]["telemetry"]
+        self.assertEqual(read_broker(json.dumps(document)).report_timeout_seconds, 180)
 
     def test_a_broker_that_asks_for_no_login_raises(self):
         """Anybody could report a release as confirmed there, and the login would go to a broker that never asked."""

@@ -17,6 +17,7 @@ from unittest import mock
 from bucket import Bucket
 from fake_web_server import FakeWebServer
 from network_clock import ClockCheckError
+from presto_reports import ReportError
 from release import (
     FIRMWARE,
     Release,
@@ -24,6 +25,7 @@ from release import (
     ReleaseFile,
     Updates,
     build_release,
+    confirmation_from,
     manifest_body,
     pack_release,
     promote,
@@ -33,11 +35,17 @@ from release import (
     stage,
 )
 from test_commit_and_push import ISOLATED_GIT_ENVIRONMENT, git
+from test_presto_reports import ACCEPTED, EXAMPLE_CONFIG, SUBSCRIBED, TOPIC, FakeBroker, telemetry
 
 REPOSITORY = Path(__file__).parent.parent
 SEQUENCE = 1_798_761_600
 BENCH_KEY = "a key that only the tests use, for no Presto at all"
 MOG_KEY = "another key that only the tests use, for no Presto either"
+BROKER_ENVIRONMENT = {
+    "MIASMA_CONFIG_URL": "https://cats.example/config.json",
+    "MIASMA_MQTT_USERNAME": "a user",
+    "MIASMA_MQTT_PASSWORD": "a password",
+}
 
 # Runs on the Unix port, from the repository root: reads a manifest and installs its pack in a directory.
 INSTALL_SCRIPT = """
@@ -232,6 +240,16 @@ class Publish(Checkout):
             self.publish(wait=lambda seconds: None)
         self.assertNotIn("/miasma/bench/manifest.json", self.server.files)
 
+    def test_an_address_that_sends_the_prestos_elsewhere_stops_it(self):
+        """Miasma follows no redirect, so a release behind one would reach this computer and no Presto."""
+        pack_path = f"/miasma/packs/{SEQUENCE}.gz"
+        self.updates.address = f"{self.server.url}/moved"
+        self.server.redirects[f"/moved/packs/{SEQUENCE}.gz"] = f"{self.server.url}{pack_path}"
+        with self.assertRaisesRegex(ReleaseError, "HTTP 302"):
+            self.publish()
+        self.assertIn(pack_path, self.server.files)
+        self.assertNotIn("/miasma/bench/manifest.json", self.server.files)
+
 
 class Promote(Checkout):
     def setUp(self):
@@ -271,6 +289,44 @@ class Promote(Checkout):
         del self.server.files["/miasma/bench/manifest.json"]
         with self.assertRaisesRegex(ReleaseError, "nothing is published for bench"):
             self.promote()
+
+
+class ConfirmationFrom(unittest.TestCase):
+    """From the addresses and the login in the environment to a Presto's word, with the sockets replaced."""
+
+    def wait_for(self, messages: "list[bytes]", config: "bytes | None" = None):
+        broker = FakeBroker([ACCEPTED, SUBSCRIBED] if messages else [], messages, hang_up=True)
+        self.addCleanup(broker.close)
+        ca_url = json.loads(EXAMPLE_CONFIG.read_bytes())["mqtt"]["ca"]
+        served = {BROKER_ENVIRONMENT["MIASMA_CONFIG_URL"]: config or EXAMPLE_CONFIG.read_bytes(), ca_url: b"a root"}
+        with (
+            mock.patch("release.fetch_public", served.get),
+            mock.patch("release.connect", return_value=broker.client) as connect,
+        ):
+            try:
+                confirmation_from(BROKER_ENVIRONMENT)(SEQUENCE)
+            finally:
+                self.connections = connect.call_args_list
+        return broker
+
+    def test_a_presto_on_the_config_files_broker_confirms_a_release(self):
+        broker = self.wait_for([telemetry(SEQUENCE, "confirmed")])
+        connect, subscribe = broker.received
+        self.assertIn(b"\x00\x06a user\x00\x0aa password", connect)
+        self.assertIn(TOPIC.encode(), subscribe)
+        broker_settings, ca_pem = self.connections[0].args
+        self.assertEqual((broker_settings.port, ca_pem), (8883, "a root"))
+
+    def test_a_release_on_trial_is_no_confirmation(self):
+        with self.assertRaises(ReportError):
+            self.wait_for([telemetry(SEQUENCE, "trial")])
+
+    def test_a_broker_without_a_login_never_gets_ours(self):
+        config = json.loads(EXAMPLE_CONFIG.read_bytes())
+        config["mqtt"]["auth"]["enabled"] = False
+        with self.assertRaisesRegex(ReportError, "asks for no login"):
+            self.wait_for([], json.dumps(config).encode())
+        self.assertEqual(self.connections, [])
 
 
 class Stage(Checkout):
@@ -320,9 +376,12 @@ class Stage(Checkout):
         self.assertNotIn("factory/lib/ds3231_gen.py", self.stage())
 
     def test_a_secrets_file_by_any_name_stays_out(self):
-        self.write("src/secrets.mog.py", "WIFI_PASSWORD = 'hunter2'\n")
-        with self.assertRaisesRegex(ReleaseError, "src/secrets.mog.py"):
-            self.stage()
+        for path in ("src/secrets.mog.py", "src/secrets/__init__.py", "stubs/drivers/secrets.mpy"):
+            with self.subTest(path):
+                self.write(path, "WIFI_PASSWORD = 'hunter2'\n")
+                with self.assertRaisesRegex(ReleaseError, path):
+                    self.stage()
+                (self.repository / path).unlink()
 
     def test_a_bad_clock_stops_it(self):
         def bad_clock():

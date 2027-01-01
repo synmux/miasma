@@ -94,12 +94,12 @@ class Updates:
 
 def tracked_files(repository: Path, folder: str) -> "list[str]":
     """Return every file in `folder` that git has or would take, new ones included, in order. .gitignore keeps
-    src/secrets.py out, and this refuses a file that looks like another copy of it."""
+    src/secrets.py out, and this refuses a file that looks like another copy of it, and a package or a module that would
+    come before the Presto's own."""
     listing = run_git(repository, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder)
     paths = sorted({path for path in listing.split("\0") if path and (repository / path).is_file()})
     for path in paths:
-        name = PurePosixPath(path).name
-        if name.startswith("secrets") and name != "secrets.example.py":
+        if path != "src/secrets.example.py" and any(part.startswith("secrets") for part in PurePosixPath(path).parts):
             raise ReleaseError(f"{path} may hold credentials, and git does not ignore it. Move it out of {folder}/.")
     return paths
 
@@ -184,11 +184,21 @@ def read_signed(content: bytes, key: str) -> dict:
 # ─── Publishing ──────────────────────────────────────────────────────────────
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Miasma's own HTTP client follows no redirect, so nothing behind one reaches a Presto."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_open_url = urllib.request.build_opener(_NoRedirects).open
+
+
 def fetch_public(url: str) -> "bytes | None":
-    """Return what a Presto would get from `url`, or None if there is nothing."""
+    """Return what a Presto would get from `url`, or None if there is nothing. Raises ReleaseError for a redirect."""
     try:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with _open_url(request, timeout=TIMEOUT_SECONDS) as response:
             return response.read()
     except urllib.error.HTTPError as error:
         with error:
@@ -399,7 +409,7 @@ def confirmation_from(environment: "Mapping[str, str]") -> "Callable[[int], obje
         except OSError as error:
             raise ReportError(f"could not connect to the broker at {broker.host}: {error}") from None
         with connection:
-            wait_for_confirmation(connection, broker.topic, username, password, sequence)
+            wait_for_confirmation(connection, broker.topic, username, password, sequence, broker.report_timeout_seconds)
 
     return wait_for
 

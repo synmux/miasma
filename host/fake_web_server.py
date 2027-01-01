@@ -15,12 +15,13 @@ class Request:
 
 class FakeWebServer:
     """Serves `files`, by path. `requests` holds every request so far, and `refuse_with`, a status and a body, answers
-    all of them from when it is set. Like Cloudflare, it refuses a client that calls itself Python's urllib."""
+    all of them from when it is set. `redirects` sends a path to another address. Like Cloudflare, it refuses a client that calls itself Python's urllib."""
 
     def __init__(self):
         self.files: "dict[str, bytes]" = {}
         self.requests: "list[Request]" = []
         self.refuse_with: "tuple[int, bytes] | None" = None
+        self.redirects: "dict[str, str]" = {}
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -29,6 +30,8 @@ class FakeWebServer:
                 refusal = self.refusal()
                 if refusal is not None:
                     return self.answer(*refusal)
+                if self.path in fake.redirects:
+                    return self.answer(302, b"", fake.redirects[self.path])
                 content = fake.files.get(self.path)
                 return self.answer(404, b"<Code>NoSuchKey</Code>") if content is None else self.answer(200, content)
 
@@ -46,8 +49,10 @@ class FakeWebServer:
                     return 403, b"error code: 1010"
                 return fake.refuse_with
 
-            def answer(self, status: int, content: bytes):
+            def answer(self, status: int, content: bytes, location: str = ""):
                 self.send_response(status)
+                if location:
+                    self.send_header("Location", location)
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
