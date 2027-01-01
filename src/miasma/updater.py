@@ -88,7 +88,8 @@ def update_if_needed(
         to_try, boot_link.update_outcome = updater.run()
         report(f"update: {boot_link.update_outcome}")
     except Exception as error:  # noqa: BLE001 - the application must start, whatever happened here
-        boot_link.update_outcome = f"failed: {describe_error(error)}"
+        # The address is a value from secrets.py, and the report sends the outcome over MQTT.
+        boot_link.update_outcome = f"failed: {describe_error(error).replace(updates[0], 'the manifest')}"
         report(f"update: {boot_link.update_outcome}")
     finally:
         if updater is not None:
@@ -190,7 +191,7 @@ class Updater:
         return now_s
 
     def _fetch_manifest(self, now_s: int) -> Manifest:
-        content = self._fetch(self.manifest_url, MAX_MANIFEST_BYTES, RESPONSE_TIMEOUT_MS)
+        content = self._fetch("the manifest", self.manifest_url, MAX_MANIFEST_BYTES, RESPONSE_TIMEOUT_MS)
         manifest = self._through(manifest_steps(content, self._key))
         manifest.check(self.firmware, now_s)
         return manifest
@@ -198,16 +199,17 @@ class Updater:
     def _fetch_pack(self, manifest: Manifest) -> bytes:
         started_ms = time.ticks_ms()
         pack = manifest.pack
-        content = self._fetch(pack_url(self.manifest_url, pack), pack.size, PACK_TIMEOUT_MS)
+        content = self._fetch("the pack", pack_url(self.manifest_url, pack), pack.size, PACK_TIMEOUT_MS)
         self.report(f"update: fetched {len(content)} bytes in {time.ticks_diff(time.ticks_ms(), started_ms)} ms")
         return content
 
-    def _fetch(self, url: str, max_bytes: int, timeout_ms: int) -> bytes:
+    def _fetch(self, name: str, url: str, max_bytes: int, timeout_ms: int) -> bytes:
+        """Return what is at `url`, which an error calls `name`."""
         # Room in one piece for the body, which the client copies once.
         gc.collect()
         response = self._online(self.request("GET", url, max_body_bytes=max_bytes, timeout_ms=timeout_ms))
         if response.status != 200:
-            raise HttpError(f"GET {url} answered {response.status}")
+            raise HttpError(f"{name} answered {response.status}")
         return response.body
 
     def _install(self, manifest: Manifest) -> None:

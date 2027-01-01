@@ -148,7 +148,9 @@ class UpdateCheck:
                 self.report(f"update: nothing newer than release {self._newest}; this is {self.link.sequence}")
 
     def check_failed(self, problem: str) -> None:
-        """Take in a check that failed, and put the next one off for longer each time."""
+        """Take in a check that failed, and put the next one off for longer each time. The log and the report get
+        `problem` without the address, which is a value from secrets.py."""
+        problem = problem.replace(self.manifest_url, "the manifest")
         self._asked = False
         self.failures += 1
         self.last_problem = problem

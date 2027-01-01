@@ -13,6 +13,7 @@ from sample_release import FILES, FIRMWARE, KEY, SEQUENCE, manifest_fields, pack
 
 from miasma.boot_link import PROOF_INSTALLS, TRY_RELEASE, UPDATE
 from miasma.connection import NetworkError
+from miasma.http_client import http_request
 from miasma.local_time import civil_from_epoch
 from miasma.manifest import MAX_MANIFEST_BYTES
 from miasma.network_time import NetworkTime
@@ -250,7 +251,12 @@ def test_a_manifest_that_the_presto_refuses_installs_nothing():
 
 def test_a_pack_that_is_not_the_manifests_installs_nothing():
     assert refusal(good_manifest(), ("GET", response(body=pack_of()[:100]))).said("bytes")
-    assert refusal(good_manifest(), ("GET", response(status=404))).said("404")
+    missing_pack = refusal(good_manifest(), ("GET", response(status=404)))
+    assert missing_pack.said("the pack answered 404")
+    assert not missing_pack.said("://")
+    no_manifest = refusal(("GET", response(status=404)))
+    assert no_manifest.said("the manifest answered 404")
+    assert not no_manifest.said("://")
     assert refusal(("GET", response(status=503))).said("503")
     assert refusal(good_manifest(), ("GET", NetworkError("the connection closed half-way"))).said("half-way")
 
@@ -303,6 +309,17 @@ def test_updates_are_off_without_their_credentials():
         assert bench.start() == "returned"
         assert bench.wlan.connect_calls == []
         assert bench.said("off")
+
+
+def test_an_address_that_makes_no_sense_stays_out_of_the_log():
+    """It comes from secrets.py, and the outcome goes out over MQTT."""
+    for address in ("https://updates.example.org:port/m.json", "https:///m.json"):
+        bench = Bench()
+        bench.server = http_request
+        bench.credentials["updates"] = (address, KEY)
+        assert bench.start() == "returned"
+        assert bench.said("URL: 'the manifest'"), bench.messages
+        assert not bench.said(address), bench.messages
 
 
 def test_nothing_that_goes_wrong_reaches_the_boot_stage():

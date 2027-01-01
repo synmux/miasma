@@ -206,6 +206,15 @@ def test_a_check_trusts_only_what_the_updater_will():
     assert all(context is built_in for context in contexts), contexts
 
 
+def test_the_log_and_the_report_leave_the_address_out():
+    """UPDATE_URL is in secrets.py, and the log reaches a public broker until the config file loads."""
+    presto = Presto(("GET", response(status=404)))
+    presto.run_check()
+    assert presto.said("the manifest answered 404"), presto.messages
+    assert not presto.said(URL)
+    assert URL not in presto.check.last_problem and URL not in presto.check.status_text()
+
+
 def test_a_day_without_a_good_check_is_a_reason_to_restart():
     presto = Presto(manifest_answer(), highest=SEQUENCE)
     presto.run_check()
