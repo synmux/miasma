@@ -304,6 +304,19 @@ class Promote(Checkout):
         self.assertEqual(self.asked_for, [])
         self.assertEqual([path for path in self.puts() if path.startswith("mog/")], [])
 
+    def test_a_config_file_that_changes_during_the_wait_is_not_put_back(self):
+        """The wait takes minutes, and `just config` may run meanwhile."""
+        newer = []
+
+        def meanwhile(sequence: int):
+            newer.append(self.change_config(interval_s=60))
+            for device in ("bench", "mog"):
+                publish_config(self.repository, self.updates, device, report=self.messages.append)
+
+        self.promote(wait_for_confirmation=meanwhile)
+        self.assertEqual(self.server.files["/miasma/mog/config.json"], newer[0])
+        self.assertEqual(self.published("mog", MOG_KEY)["sequence"], SEQUENCE)
+
     def test_a_release_that_nobody_has_confirmed_stays_on_the_bench(self):
         def nobody(sequence: int):
             raise ReleaseError("no Presto has reported it")
@@ -377,6 +390,14 @@ class PublishConfig(Checkout):
         self.updates.address = f"{self.server.url}/elsewhere"
         with self.assertRaisesRegex(ReleaseError, "elsewhere/bench/config.json does not serve"):
             publish_config(self.repository, self.updates, "bench", self.messages.append, wait=lambda seconds: None)
+
+    def test_a_second_try_still_looks_at_it_from_outside(self):
+        """The first try put the file in the bucket, so the second has nothing to change there."""
+        self.updates.address = f"{self.server.url}/elsewhere"
+        for attempt in ("first", "second"):
+            with self.subTest(attempt), self.assertRaisesRegex(ReleaseError, "elsewhere/bench/config.json"):
+                publish_config(self.repository, self.updates, "bench", self.messages.append, wait=lambda seconds: None)
+        self.assertEqual(self.puts(), ["bench/config.json"])
 
 
 class CommandLine(unittest.TestCase):

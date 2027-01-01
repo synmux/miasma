@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 # (name, SHA-256 of the certificate's DER bytes), in the order of WEB_TRUST_ANCHORS_PEM.
 TRUST_ANCHOR_FINGERPRINTS = (
-    ("WE6", "924989440a69300e66252eaae1accc72fb2cbafff316077f2afb784c5a41c524"),
+    ("WE6", "924989440a69300e66252eaae1accc72fb2cbafff316077f2afb784c5a41c524"),  # DevSkim: ignore DS173237
     ("GTS Root R4", "349dfa4058c5e263123b398ae795573c4e1313c83fe68f93556cd5e8031b3c7d"),
     ("GTS Root R3", "34d8a73ee208d9bcdb0d956520934b4e40e69482596e8b6f73c8426b010a6f48"),
     ("GTS Root R1", "d947432abde7b7fa90fc2e6b59101b1280e0e1c7e4e40fa3c6887fff57a7f4cf"),
