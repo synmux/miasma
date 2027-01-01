@@ -30,7 +30,7 @@ class TimeServer:
     def __init__(self, reply: "Callable[[bytes], bytes | None]"):
         self.reply = reply
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.socket.bind(("127.0.0.1", 0))
+        self.socket.bind(("127.0.0.1", 0))  # DevSkim: ignore DS162092
         self.address = self.socket.getsockname()
         self.thread = threading.Thread(target=self._serve, daemon=True)
 
