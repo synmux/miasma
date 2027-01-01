@@ -17,6 +17,8 @@ import ssl
 import time
 from dataclasses import dataclass
 
+from presto_port import is_identifier
+
 # How often the Prestos report when the config file does not say, as `miasma.network_service` has it.
 REPORT_INTERVAL_SECONDS = 30
 # The least and the most that the Prestos take from the config file, as `miasma.remote_config` has them.
@@ -38,6 +40,10 @@ _SUBSCRIPTION_FAILED = 0x80
 
 class ReportError(Exception):
     """The report that was waited for did not come, or nothing could be asked. Never holds the password."""
+
+
+class SharedNameError(ReportError):
+    """The config file gives two Prestos one name, so the name says nothing about which of them is meant."""
 
 
 @dataclass(frozen=True)
@@ -90,13 +96,20 @@ def read_broker(config_text: "str | bytes") -> Broker:
 
 def device_names(config_text: "str | bytes") -> "dict[str, str]":
     """Return the name that the Prestos' config file gives each identifier. Raises ReportError for a file that cannot
-    say."""
+    say, and SharedNameError, which is one, for a file that gives two of them the same name, as the Prestos refuse it
+    too."""
     try:
         names = json.loads(config_text).get("devices", {})
     except (AttributeError, ValueError) as error:
         raise ReportError(f"the config file gives no devices: {type(error).__name__}: {error}") from None
-    if not isinstance(names, dict) or not all(isinstance(name, str) for name in names.values()):
+    if not isinstance(names, dict) or not all(
+        is_identifier(identifier) and isinstance(name, str) for identifier, name in names.items()
+    ):
         raise ReportError("the config file's devices must give each Presto's identifier a name")
+    for name in names.values():
+        sharing = [identifier for identifier, other_name in names.items() if other_name == name]
+        if len(sharing) > 1:
+            raise SharedNameError(f"the config file's devices calls {' and '.join(sharing)} by one name, {name}")
     return names
 
 

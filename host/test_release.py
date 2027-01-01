@@ -27,6 +27,7 @@ from release import (
     Updates,
     build_release,
     confirmation_from,
+    main,
     manifest_body,
     pack_release,
     promote,
@@ -36,6 +37,7 @@ from release import (
     stage,
 )
 from test_commit_and_push import ISOLATED_GIT_ENVIRONMENT, git
+from test_presto_port import BENCH
 from test_presto_reports import ACCEPTED, EXAMPLE_CONFIG, SUBSCRIBED, TOPIC, FakeBroker, telemetry
 
 REPOSITORY = Path(__file__).parent.parent
@@ -463,9 +465,23 @@ class Stage(Checkout):
                 self.assertRegex("\n".join(self.messages), "warning: .*Presto ffee99")
                 self.assertIn("factory release", "\n".join(self.messages))
 
+    def test_two_prestos_with_one_name_stop_it(self):
+        """A warning would do if the file said nothing, but this one says two things, and either could be the wrong one."""
+        for plugged_in in ("0abb01", "0abb02", "ffee99"):
+            with self.subTest(plugged_in), self.assertRaisesRegex(ReleaseError, "0abb01 and 0abb02"):
+                self.stage_for(plugged_in, b'{"devices": {"0abb01": "bench", "0abb02": "bench"}}')
+
     def test_the_config_file_is_the_one_that_the_prestos_read(self):
         source = (REPOSITORY / "src/miasma/remote_config.py").read_text(encoding="utf-8")
         self.assertIn(f'CONFIG_URL = "{CONFIG_URL}"', source)
+
+    def test_a_port_that_does_not_say_which_presto_it_has_stops_it(self):
+        """Nothing could then check whose secrets file this is."""
+        with mock.patch("release.list_ports", return_value=[BENCH]), mock.patch("release.stage") as staged:
+            self.assertEqual(main(["stage", "a folder", "--port", "/dev/cu.usbmodem9999"]), 1)
+            staged.assert_not_called()
+            self.assertEqual(main(["stage", "a folder", "--port", BENCH.device]), 0)
+            self.assertEqual(staged.call_args.args[-1], "0abb01")
 
     def test_secrets_without_updates_are_said_to_be_so(self):
         self.stage(secrets=self.secrets('WIFI_SSID = "a network"\nUPDATE_URL = ""\nUPDATE_KEY = ""\n'))

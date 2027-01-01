@@ -16,6 +16,7 @@ import unittest
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from pathlib import Path
 from unittest import mock
 
 import serial
@@ -26,6 +27,7 @@ from serial_logger import (
     UNFINISHED_LINE_MARK,
     LineAssembler,
     PrestoPortOpener,
+    create_log,
     log_file_name,
     main,
     open_presto_port,
@@ -427,6 +429,23 @@ class MainTest(unittest.TestCase):
         self.assertRegex(logged[0], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} logger started on /dev/no-such-presto")
         self.assertRegex(logged[1], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} logger stopped after 0 h$")
         self.assertEqual(echoed, logged)
+
+    def test_two_loggers_that_start_in_one_second_write_a_file_each(self):
+        """One for each of two Prestos, for example: after the first line, nothing in a log says whose it is."""
+        started = datetime(2027, 1, 1, 12, 30, 5)
+        with tempfile.TemporaryDirectory() as log_directory:
+            logs = [create_log(log_directory, started) for _ in range(3)]
+            for number, log_file in enumerate(logs):
+                with log_file:
+                    log_file.write(f"logger {number}")
+            self.assertEqual(
+                {name: Path(log_directory, name).read_text(encoding="utf-8") for name in os.listdir(log_directory)},
+                {
+                    "20270101T123005.log": "logger 0",
+                    "20270101T123005-2.log": "logger 1",
+                    "20270101T123005-3.log": "logger 2",
+                },
+            )
 
     def test_a_log_directory_that_does_not_exist_yet_is_created(self):
         with tempfile.TemporaryDirectory() as parent_directory:

@@ -40,8 +40,16 @@ from pathlib import Path, PurePosixPath
 from bucket import USER_AGENT, Bucket, BucketError
 from commit_and_push import WIKI_DIRECTORY, SyncError, changed_paths, run_git
 from network_clock import ClockCheckError, require_good_clock
-from presto_port import PortNotFoundError, choose_port, identifier_at, list_ports
-from presto_reports import ReportError, connect, device_names, identifier_of, read_broker, wait_for_confirmation
+from presto_port import PortNotFoundError, list_ports, require_identifier
+from presto_reports import (
+    ReportError,
+    SharedNameError,
+    connect,
+    device_names,
+    identifier_of,
+    read_broker,
+    wait_for_confirmation,
+)
 
 # The value of `version.PIMORONI_PICO_SHA` on a Presto that runs firmware v2.0.0. Change it with the firmware, as "Update
 # the firmware" in docs/The-Presto.md describes. A Presto refuses a release for any other.
@@ -336,10 +344,13 @@ def _update_settings(secrets: Path) -> "tuple[str, str] | None":
 def _check_secrets_fit(secrets: Path, address: str, presto: str, config_url: str, report: Report) -> None:
     """Raise ReleaseError if the secrets file is for another Presto than `presto`, the identifier of the one that is
     plugged in. Its update address says which it is for. The config file says what the Presto is called, and when it
-    cannot, this only warns, because a deploy is also the way to mend a Presto."""
+    cannot, this only warns, because a deploy is also the way to mend a Presto. A file that gives two Prestos one name
+    raises too, because a name in it may be the wrong one."""
     try:
         name = device_names(fetch_public(config_url) or b"").get(presto)
         problem = f"{config_url} has no name for it"
+    except SharedNameError as error:
+        raise ReleaseError(f"{error}, so nothing says whose {secrets.name} is. Mend {config_url} first") from None
     except (ReleaseError, ReportError) as error:
         name, problem = None, str(error)
     if name is None:
@@ -469,10 +480,7 @@ def main(arguments: "Sequence[str]") -> int:
     try:
         if options.command == "stage":
             secrets = options.secrets if options.secrets is not None and options.secrets.is_file() else None
-            presto = None
-            if options.port is not None:
-                ports = list_ports()
-                presto = identifier_at(choose_port(options.port, ports), ports)
+            presto = None if options.port is None else require_identifier(options.port, list_ports())
             stage(repository, options.directory, secrets, presto)
         elif options.command == "publish":
             publish(repository, updates_from(os.environ))

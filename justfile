@@ -8,8 +8,12 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # lists them. Name one by its identifier, the last six digits of its USB serial number, or by its port:
 # PRESTO_PORT=0abb01 just repl
 presto_port := env("PRESTO_PORT", "auto")
-presto := "uv run --frozen python host/presto_port.py " + presto_port
+presto_tool := "uv run --frozen python host/presto_port.py"
+presto := presto_tool + " " + quote(presto_port)
 mpremote := presto + " mpremote"
+
+# Runs another recipe of this file, from inside a recipe.
+just := quote(just_executable()) + " --justfile " + quote(justfile()) + " --working-directory ."
 
 # The credentials that `just deploy` copies to the Presto. Each Presto has its own update key, so name the other one's
 # file for it: PRESTO_SECRETS=src/secrets.bench.py just deploy
@@ -152,7 +156,7 @@ set-clock:
     set -uo pipefail
     # Reset even when setting the clock failed, so the application runs again, then report the first failure.
     set_status=0
-    uv run --frozen python host/set_clock.py --port "{{ presto_port }}" --source src || set_status=$?
+    uv run --frozen python host/set_clock.py --port {{ quote(presto_port) }} --source src || set_status=$?
     reset_status=0
     {{ mpremote }} reset || reset_status=$?
     if [ "$set_status" -ne 0 ]; then
@@ -166,7 +170,7 @@ screenshot output="":
     #!/usr/bin/env bash
     set -uo pipefail
     # Taking the screenshot stops Miasma, so reset even when it failed, then report the first failure.
-    arguments=(--port "{{ presto_port }}")
+    arguments=(--port {{ quote(presto_port) }})
     if [ -n "{{ output }}" ]; then
         arguments+=(--output "{{ output }}")
     fi
@@ -189,7 +193,7 @@ backup:
     destination="backups/miasma-${identifier}-${date}"
     recipient="age1pq10x664vwvg5au2plrxq8tujysx8p3lkrrk5m4j6vgze535scp5f9c7hj6jjz2xelcuycqdvr5k69ka8l9c67xq6f8zay8ncn8fqaxspd42xgu904x75mqf3d5fh6enqc6rfq550kljpyu2c43xggs4fsf2mxk2l3vyjnd2aqnxsenldc397c926yw5rxf54s65stqae5q3untyhl2evvmfzypwvjy45wysezljzyplpll0ke2t43t3dy3gcntdr8rts9ghken9x2uxd7ywc9049dpsgmq6vdum0xtrj0s235xttnj08r9unz626s8kw68gvsrwl7nzqw0l5rh2efxuggnnzh948gjq5qaq4709xzmyfmqgagzd09kjvmxmwv48kz2wy6hkjhvhw2zkc057ftg5nzypc9udr2s03sk6gv98yqtep5twdmmv56xpyzac3ushr9krauc93vq9p7lzm6tca2vvwe8xqarzfp3zfah2kwqstx58745svnue9cn322fwtnrfq5hdvxtwsu65thyn753ds9h5s2u5ygq8k4uwtlhsrppvrurvuc3gz95zt6k5dcnqsxw40lq7gmwpujatyjkjnrzg96kxwh0pg5a3arjmp6qjyj3jx2wj874ldjqgpcswyrhzpdprfx6vds0up36sqgenwr4gapsx78psmsysjta2698hlde6m2xrdfwt3t4xj230xq02aag9qy6z9sxxj93gaa08snnwpdxnx9t3u7vzdp3sq0wkqur7zp2pdqevceayxpwv3ctsqgcymz8f52sntyh3j9phq4xw7sg7f9vx8kn3vcy5l98kxssr65xc3pxc7u9z7kmwkpvk2ajnyeh6h68f00ekxcs2nu630rfd5dzfcq8svsrrxzs5ryxzqrenq9xn3jg7n945n49zmuyjvf3dv5jkwk8keltepfed9apuz6fuxvjwryuk8yhnljzgzg20263mzpj9yyq7e63024hvwepnxv909et0zucn9ehyf70hfzzes2hkzd44gvee5ye4gwsgghwltqvmjwdm6sum7c2fwdgrdagufnkpac3m43vll0g3rgj4fscguarn5d7anqmmk5pw3tl0d2ws3hqxds5yjm43c8ep995gj8d5559ymy8hsdvywe2xajn58wdeyxrf7u3ytt5hdjy27u9xh6mgyv67f4trvnx6kcyxpl69tpdyevg35sqatsfyjjxj6jhjmus7x32095sqay9kd6nknxajzq8pjd5wu4lj2y35acxjqlrgtn4vfwwfdc6hatxlnyfgwjwvvxh2snv5jwddsegpa8hz7d32q9j5zx3d2rt3dn8xmhpwrwa59vdxawz0547lqtx6xlsem8x0qj3ff7z4a3j6knv90d4spqxe97tpj48autn3mvzupns3dnrz0l45pqkaunxkvatag5ee2rrsmppqemz8jzlcmj3p60ndrlwzzk38zx67lywc4jfek5gkeflj6x2xe8jqjv74zggk8v25swnyy4dg3lgpz4nkkt4f4re9uvszyp92n9q7w5qa4esd2vx4275vwxs56j7n8pdf8z2cdhzts60kr9vvq3qaayhfy4uw2uttg9wn0jkqwhzuecsxczrqakuq4rnetj2n3gvlwff8udr30hjk5d2yyes8jau3sjtee3k34vqvhqvk0rzgwrx5gt7f8p8tzfescj7p8ut3gg6uagcl59ex37gk7mlvedekvaupj5hsfas2sa3hcxh0sw94ykakdqdm42qkn8pxtn0v5lgyza9exf5r7tekazqgzy05j7frjhhszsnm0sfvfkspz9eg4052g54frlvhz3t88hgdfpgdxnf9le5rlxwaj27qjvmwwjlhx2m6xnp4278zzjtpncwz7ewc5hslvpdr8m5yv0sfdqxzuv74h0gcdxky2umpvknxgye"
     mkdir -p "${destination}"
-    {{ mpremote }} fs cp -r :/ "${destination}/"
+    {{ presto_tool }} "${identifier}" mpremote fs cp -r :/ "${destination}/"
     tar -cf "${destination}.tar" "${destination}"
     zstd -9vv "${destination}.tar"
     age --encrypt -r "${recipient}" -o "${destination}.tar.zst.age" "${destination}.tar.zst"
@@ -202,22 +206,32 @@ backup:
 # `just --list` shows the doc attribute below, not this commented-out confirm attribute.
 # [confirm("This writes to the Presto's flash and replaces its boot stage. Run `just backup` first. Continue? [y/N]")]
 [doc("Write the boot stage and src/, as the factory release, to the Presto's flash, without asking. Run `just backup` first.")]
-deploy:
+deploy: _deploy
+
+# Back up the Presto, then deploy to it
+cycle: (_deploy "backup")
+
+# Staging comes first, because it holds every check that can refuse the deploy, and it leaves the Presto alone. The
+# backup stops Miasma, and only the reset at the end starts it again.
+# Each step names the Presto that was plugged in at the start, so none can reach another one that took its place.
+# Deploy, running the recipes in `before_writing` between the checks and the first write
+_deploy *before_writing:
     #!/usr/bin/env bash
     set -euo pipefail
+    identifier="$({{ presto }} identify)"
     staged="$(mktemp -d)"
     trap 'rm -rf "$staged"' EXIT
-    uv run --frozen python host/release.py stage "$staged" --secrets "{{ presto_secrets }}" --port "{{ presto_port }}"
-    if [ -f "{{ presto_secrets }}" ]; then
-        {{ mpremote }} fs cp "{{ presto_secrets }}" :secrets.py
+    uv run --frozen python host/release.py stage "$staged" --secrets {{ quote(presto_secrets) }} --port "$identifier"
+    for recipe in {{ before_writing }}; do
+        {{ just }} presto_port="$identifier" "$recipe"
+    done
+    if [ -f {{ quote(presto_secrets) }} ]; then
+        {{ presto_tool }} "$identifier" mpremote fs cp {{ quote(presto_secrets) }} :secrets.py
     fi
     # mpremote compares SHA-256 hashes and skips files that are already up to date. It copies in this order, so the
     # entry point comes last.
-    {{ mpremote }} fs cp -r "$staged/factory" "$staged/boot_stage" "$staged/main.py" :
-    {{ mpremote }} reset
-
-# Back up the Presto, then deploy to it
-cycle: backup deploy
+    {{ presto_tool }} "$identifier" mpremote fs cp -r "$staged/factory" "$staged/boot_stage" "$staged/main.py" :
+    {{ presto_tool }} "$identifier" mpremote reset
 
 # Hard-reset the Presto, which runs its boot.py and main.py
 reset:
@@ -256,11 +270,16 @@ zero-restarts:
     exit "$reset_status"
 
 # Prep for soak test by backing up, deploying the live code, zeroing the restart counter and starting the serial logger
-soak: backup deploy zero-restarts logger
+soak:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Every recipe here is for the Presto that is plugged in now, whichever one turns up while this one restarts.
+    identifier="$({{ presto }} identify)"
+    exec {{ just }} presto_port="$identifier" presto_secrets={{ quote(presto_secrets) }} cycle zero-restarts logger
 
-# Copy the Presto's serial console to logs/<start time>.log, timestamping each line, until Ctrl-C or --hours N. Read-only.
+# Copy the Presto's serial console to a new logs/<start time>.log, timestamping each line, until Ctrl-C or --hours N. Read-only.
 logger *arguments:
-    uv run --frozen python host/serial_logger.py --port "{{ presto_port }}" {{ arguments }}
+    uv run --frozen python host/serial_logger.py --port {{ quote(presto_port) }} {{ arguments }}
 
 # Each release carries its own drivers, so a Presto needs nothing from this recipe to run Miasma.
 # Install a micropython-lib or GitHub package into the Presto's /lib (writes to flash)

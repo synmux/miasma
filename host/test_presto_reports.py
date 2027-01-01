@@ -15,7 +15,9 @@ from presto_reports import (
     MIN_REPORT_INTERVAL_SECONDS,
     Broker,
     ReportError,
+    SharedNameError,
     device_names,
+    identifier_of,
     read_broker,
     wait_for_confirmation,
 )
@@ -210,9 +212,22 @@ class DeviceNames(unittest.TestCase):
         self.assertEqual(device_names('{"mqtt": {}}'), {})
 
     def test_a_file_that_holds_something_else_there_raises(self):
-        for text in ("nope", "[]", '{"devices": ["0abb01"]}', '{"devices": {"0abb01": 7}}'):
+        for text in (
+            "nope",
+            "[]",
+            '{"devices": ["0abb01"]}',
+            '{"devices": {"0abb01": 7}}',
+            # The Prestos refuse a key that no identifier can be, and a promotion would wait in vain for its report.
+            '{"devices": {"0ABB01": "bench"}}',
+        ):
             with self.subTest(text), self.assertRaisesRegex(ReportError, "devices"):
                 device_names(text)
+
+    def test_two_prestos_with_one_name_raise(self):
+        """The Prestos refuse such a file, and keep the names that they had."""
+        for find_out in (device_names, lambda text: identifier_of("bench", text)):
+            with self.assertRaisesRegex(SharedNameError, "0abb01 and 0abb02.*bench"):
+                find_out('{"devices": {"0abb01": "bench", "0abb02": "bench"}}')
 
 
 if __name__ == "__main__":

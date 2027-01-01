@@ -3,7 +3,9 @@
 import contextlib
 import io
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from presto_port import (
@@ -35,9 +37,8 @@ OTHER_BOARD = FakePort("/dev/cu.usbmodem0001", (0x303A, 0x1001), "AA:BB:CC")
 
 
 class ChoosePortTest(unittest.TestCase):
-    def test_auto_takes_the_only_usb_port(self):
+    def test_auto_takes_the_only_presto(self):
         self.assertEqual(choose_port(AUTO_PORT, [BLUETOOTH, BENCH]), BENCH.device)
-        self.assertEqual(choose_port(AUTO_PORT, [OTHER_BOARD]), OTHER_BOARD.device)
 
     def test_auto_refuses_to_guess_between_two_prestos_and_says_how_to_choose(self):
         with self.assertRaises(SeveralPrestosError) as caught:
@@ -61,9 +62,10 @@ class ChoosePortTest(unittest.TestCase):
     def test_a_named_port_is_used_as_given(self):
         self.assertEqual(choose_port("/dev/cu.usbmodem2201", []), "/dev/cu.usbmodem2201")
 
-    def test_auto_without_a_usb_port_raises(self):
-        with self.assertRaisesRegex(PortNotFoundError, "no USB serial device"):
-            choose_port(AUTO_PORT, [BLUETOOTH])
+    def test_auto_without_a_presto_raises_and_never_takes_another_kind_of_board(self):
+        for ports in ([], [BLUETOOTH], [BLUETOOTH, OTHER_BOARD]):
+            with self.subTest(ports), self.assertRaisesRegex(PortNotFoundError, "no Presto found"):
+                choose_port(AUTO_PORT, ports)
 
 
 class IdentifierAtTest(unittest.TestCase):
@@ -74,6 +76,21 @@ class IdentifierAtTest(unittest.TestCase):
     def test_a_port_without_a_serial_number_or_out_of_the_list_gives_none(self):
         self.assertIsNone(identifier_at(BLUETOOTH.device, [BLUETOOTH, BENCH]))
         self.assertIsNone(identifier_at("/dev/cu.usbmodem9999", [BLUETOOTH, BENCH]))
+
+    def test_a_serial_number_that_is_no_unique_id_gives_none(self):
+        for serial_number in ("AA:BB:CC", "1101", "a board 0abb0g"):
+            with self.subTest(serial_number):
+                board = FakePort("/dev/cu.usbmodem0001", serial_number=serial_number)
+                self.assertIsNone(identifier_at(board.device, [board]))
+
+    def test_another_name_for_the_port_gives_the_same_identifier(self):
+        """Linux has one in /dev/serial/by-id/ for each port."""
+        with tempfile.TemporaryDirectory() as folder:
+            port, link = Path(folder, "ttyACM0"), Path(folder, "usb-MicroPython")
+            port.touch()
+            link.symlink_to(port)
+            presto = FakePort(str(port), serial_number=BENCH.serial_number)
+            self.assertEqual(identifier_at(str(link), [BLUETOOTH, presto]), "0abb01")
 
 
 class MainTest(unittest.TestCase):

@@ -2,7 +2,8 @@
 CPython, never on the Presto.
 
 Run it with `just logger`, which writes to logs/<start time>.log, such as logs/20261215T002348.log, and echoes each
-line to the terminal. It runs until Ctrl-C, or for `--hours` when given, as in `just logger --hours 10`.
+line to the terminal. It runs until Ctrl-C, or for `--hours` when given, as in `just logger --hours 10`. Each run has a
+file of its own: when two start in one second, the second writes to logs/20261215T002348-2.log.
 
 It only reads, so Miasma keeps running. It never sends a byte, not even the Ctrl-C that mpremote sends when it
 connects. That makes it the way to watch a soak test. A crash in Miasma prints a traceback, which only the console shows
@@ -33,7 +34,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TextIO
 
 import serial
 from presto_port import (
@@ -107,6 +108,20 @@ def _decode(raw_line: bytes) -> str:
 def log_file_name(started: datetime) -> str:
     """Name the log after the time the logger started, in the form `just backup` uses."""
     return started.strftime("%Y%m%dT%H%M%S") + ".log"
+
+
+def create_log(log_directory: str, started: datetime) -> TextIO:
+    """Create this run's log and open it for writing. A log that is there already belongs to another run, such as the
+    one for a second Presto, so this one's name then gets a number."""
+    stem, extension = os.path.splitext(log_file_name(started))
+    name = stem + extension
+    run = 1
+    while True:
+        try:
+            return open(os.path.join(log_directory, name), "x", encoding="utf-8")
+        except FileExistsError:
+            run += 1
+            name = f"{stem}-{run}{extension}"
 
 
 def stamp_line(now: datetime, line: str) -> str:
@@ -240,13 +255,12 @@ def main(arguments: "Sequence[str]", echo: "Callable[[str], None]" = lambda line
     options = parser.parse_args(arguments)
 
     os.makedirs(options.log_directory, exist_ok=True)
-    log_path = os.path.join(options.log_directory, log_file_name(datetime.now()))
     deadline = None if options.hours is None else time.monotonic() + options.hours * 3600
 
     def keep_going() -> bool:
         return deadline is None or time.monotonic() < deadline
 
-    with open(log_path, "a", encoding="utf-8") as log_file:
+    with create_log(options.log_directory, datetime.now()) as log_file:
 
         def write_line(line: str):
             stamped = stamp_line(datetime.now(), line)
@@ -255,7 +269,7 @@ def main(arguments: "Sequence[str]", echo: "Callable[[str], None]" = lambda line
             echo(stamped)
 
         duration = "until Ctrl-C" if options.hours is None else f"for {options.hours:g} h"
-        write_line(f"logger started on {options.port}, writing {log_path} {duration}")
+        write_line(f"logger started on {options.port}, writing {log_file.name} {duration}")
         try:
             run_logger(PrestoPortOpener(options.port, write_line), write_line, keep_going, time.sleep)
         except SeveralPrestosError as error:
