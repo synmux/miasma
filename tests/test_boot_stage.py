@@ -13,7 +13,7 @@ import sys
 import fake_clock
 import vfs
 from boot_stage import start as boot_start
-from boot_stage.note import read_note
+from boot_stage.note import read_note, write_note
 from boot_stage.start import CRASH_PAUSE_MS, INTERFACE, RESTART_PAUSE_MS, WATCHDOG_TIMEOUT_MS, boot
 from boot_stage.state import (
     ALL_PROOFS,
@@ -166,6 +166,22 @@ def test_ten_minutes_of_the_monitor_is_a_proof_by_itself():
     assert presto.links[-1].proofs == PROOF_RAN
 
 
+def test_a_proof_between_two_looks_at_the_clock_delays_neither():
+    """`feed()` looks once a minute. A proof writes a note of its own, which must not put the next look off."""
+    presto = presto_on_trial()
+    proofs = []
+
+    def runs(link):
+        link.monitor_started()
+        runs_for(link, 590)
+        link.prove(PROOF_CHECKS)
+        runs_for(link, 10)
+        proofs.append(link.proofs)
+
+    presto.start(runs)
+    assert proofs == [PROOF_CHECKS | PROOF_RAN], proofs
+
+
 def test_the_updaters_time_is_no_part_of_those_ten_minutes():
     """It may wait 90 s for Wi-Fi and 5 minutes for a slow download, and feeds the watchdog all the while."""
     presto = presto_on_trial()
@@ -315,6 +331,41 @@ def test_ctrl_c_stops_the_watchdog_and_reaches_the_repl():
     reset_by_watchdog()
     presto.standing()
     assert presto.links[-1].last_end == "interrupted"
+
+
+class PressesCtrlC:
+    """`boot_stage.start`'s `micropython` and its `write_note()`, for a Ctrl-C that comes just before the first note."""
+
+    def __init__(self):
+        self.heard = True
+        self.pressed = False
+
+    def kbd_intr(self, character: int):
+        self.heard = character == 3
+
+    def write_note(self, *note):
+        if not self.pressed:
+            self.pressed = True
+            if self.heard:
+                raise KeyboardInterrupt
+        write_note(*note)
+
+
+def test_ctrl_c_just_before_the_new_note_loses_no_hang():
+    """The note is the last run's until this run's replaces it, and Ctrl-C must not be able to mix the two up."""
+    presto = presto_on_trial()
+    presto.start(hangs)
+    keyboard = PressesCtrlC()
+    real_micropython = boot_start.micropython
+    boot_start.micropython, boot_start.write_note = keyboard, keyboard.write_note
+    try:
+        assert presto.start(interrupted) == "interrupted"
+    finally:
+        boot_start.micropython, boot_start.write_note = real_micropython, write_note
+    assert keyboard.pressed and keyboard.heard
+    reset_by_watchdog()
+    presto.standing()
+    assert json.loads(read_text(presto.root + "state.json"))["trial"]["crashes"] == 1
 
 
 def test_ctrl_c_during_the_pause_after_a_crash_reaches_the_repl_too():

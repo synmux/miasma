@@ -54,7 +54,7 @@ WATCHDOG_TIMEOUT_MS = const(16_000)
 CRASH_PAUSE_MS = const(5_000)
 # The USB port goes with the chip, and with it every line that the computer has not read yet.
 RESTART_PAUSE_MS = const(200)
-# How often `feed()` brings the note's seconds up to date.
+# How often `feed()` looks at how the run is going, and brings the note's seconds up to date.
 NOTE_INTERVAL_MS = const(60_000)
 # A release that crashes leaves its display running, and then only the microSD card may be written to. The release mounts
 # it.
@@ -110,6 +110,8 @@ class BootLink:
         self._seconds_left = TRIAL_LIMIT_S - trial["seconds"] if trial is not None else 0
         self._seconds = 0
         self._milliseconds = 0
+        # Since `feed()` last looked at how the run was going.
+        self._unchecked_ms = 0
         # How long the run had lasted when its monitor started, or None before that.
         self._monitor_from_ms: "int | None" = None
         self._watchdog = watchdog
@@ -126,10 +128,13 @@ class BootLink:
         has lasted TRIAL_LIMIT_S without proving itself."""
         self._watchdog.feed()
         now_ms = time.ticks_ms()
-        self._milliseconds += time.ticks_diff(now_ms, self._fed_at_ms)
+        elapsed_ms = time.ticks_diff(now_ms, self._fed_at_ms)
+        self._milliseconds += elapsed_ms
+        self._unchecked_ms += elapsed_ms
         self._fed_at_ms = now_ms
-        if self._milliseconds < NOTE_INTERVAL_MS:
+        if self._unchecked_ms < NOTE_INTERVAL_MS:
             return
+        self._unchecked_ms = 0
         run_ms = self._run_ms()
         if self._monitor_from_ms is not None and run_ms - self._monitor_from_ms >= STEADY_RUN_S * 1000:
             self.proofs |= PROOF_RAN
@@ -259,10 +264,6 @@ def _run(
     watchdog: machine.WDT,
     launch: "Callable[[BootLink], object]",
 ) -> None:
-    # The note of this run takes the place of the last one's before the state is saved. A reset between the two then
-    # loses how the last run ended, which costs a release some time at worst. The other way round it would count one
-    # crash twice, and could reject a good release for ever.
-    link.note(RUNNING)
     if text_to_save is not None:
         _save(root + "state.json", text_to_save)
     print(f"boot: starting release {link.sequence} ({link.standing}); the last run: {link.last_end}")
@@ -296,7 +297,15 @@ def boot(root: str = "/", launch: "Callable[[BootLink], object]" = launch) -> No
     link = None
     try:
         watchdog = machine.WDT(timeout=WATCHDOG_TIMEOUT_MS)
-        link, text_to_save = _prepare(root, watchdog)
+        prepared, text_to_save = _prepare(root, watchdog)
+        # The note of this run takes the place of the last one's before the state is saved. A reset between the two then
+        # loses how the last run ended, which costs a release some time at worst. The other way round it would count one
+        # crash twice, and could reject a good release for ever. Ctrl-C does nothing meanwhile, because `link` tells the
+        # code below whose note it finds.
+        micropython.kbd_intr(-1)
+        prepared.note(RUNNING)
+        link = prepared
+        micropython.kbd_intr(3)
         _run(root, link, text_to_save, watchdog, launch)
     except KeyboardInterrupt:
         # A second Ctrl-C must not end this half-way, with the watchdog still running.
