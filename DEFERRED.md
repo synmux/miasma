@@ -66,9 +66,9 @@ Since 2027-01-01 the boot stage gives a release whose trial has run out up to 16
 
 ### Crash a release under the boot stage
 
-**Waits for:** nothing but a free bench Presto, and syn's approval for the release.
+**Waits for:** nothing but a free bench Presto with a microSD card in it, and syn's approval for the release.
 
-The crash on purpose of 2027-01-01 ran under `just run`, so nobody has seen the boot stage write `/sd/crash.txt` beside the log that Miasma saves first. Put an exception into `Ui.idle()` 90 s after its first call, on a branch that nobody merges, publish that with `just release bench`, and reset the Presto. It must crash three times, be rejected, and give way to the release from before. Then `/sd/crash.txt` must name the release and the exception, `/sd/logs/` must hold three `crashed:` lines with what led up to each, and the next start must log `release: the last crash on the card:`. Record it on the wiki, under [Tested](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested).
+The crash on purpose of 2027-01-01 ran under `just run`, so nobody has seen the boot stage write `/sd/crash.txt` beside the log that Miasma saves first. Commit an exception in `Ui.idle()`, 90 s after its first call, on a branch that nobody merges. Publish that with `just release bench`, and reset the Presto, which then finds the release at the check that its monitor makes after every start. It must crash three times, be rejected, and give way to the release from before. Then `/sd/crash.txt` must name the release and the exception, `/sd/logs/` must hold three `crashed:` lines with what led up to each, and the next start must log `release: the last crash on the card:`. Record it on the wiki, under [Tested](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested).
 
 ### Restart the access point under it
 
