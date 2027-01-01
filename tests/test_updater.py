@@ -13,7 +13,7 @@ from sample_release import FILES, FIRMWARE, KEY, SEQUENCE, manifest_fields, pack
 
 from miasma.boot_link import PROOF_INSTALLS, TRY_RELEASE, UPDATE
 from miasma.connection import NetworkError
-from miasma.http_client import http_request
+from miasma.http_client import RESPONSE_TIMEOUT_MS, http_request
 from miasma.local_time import civil_from_epoch
 from miasma.manifest import MAX_MANIFEST_BYTES
 from miasma.network_time import NetworkTime
@@ -114,6 +114,9 @@ def test_a_newer_release_is_installed_and_put_on_trial():
 
 
 def test_the_pack_gets_longer_than_other_downloads():
+    bench = Bench(good_manifest(), good_pack())
+    bench.start()
+    assert bench.server.timeouts_ms == [RESPONSE_TIMEOUT_MS, PACK_TIMEOUT_MS]  # pyright: ignore[reportFunctionMemberAccess] - it is the fake
     assert PACK_TIMEOUT_MS >= 180_000
 
 
@@ -188,6 +191,21 @@ def test_a_release_on_trial_whose_pack_does_not_install_proves_nothing():
     assert bench.start() == "returned"
     assert bench.link.proofs == 0
     assert bench.said("failed")
+
+
+def test_what_a_power_cut_left_of_a_rehearsal_takes_no_room_from_the_next():
+    """Otherwise a flash with room for one release on top would fail every rehearsal from then on."""
+    bench = Bench(good_manifest(), good_pack(), sequence=SEQUENCE, standing="trial")
+    partial = f"{bench.root}releases/{SEQUENCE}.partial"
+    os.mkdir(bench.root + "releases")
+    os.mkdir(partial)
+    block_bytes, _, _, free_blocks = os.statvfs(bench.root)[:4]
+    with open(partial + "/half.bin", "wb") as half_file:
+        for _ in range(free_blocks - 8):
+            half_file.write(bytes(block_bytes))
+    bench.start()
+    assert bench.link.proofs == PROOF_INSTALLS, bench.messages
+    assert bench.release_names() == []
 
 
 def test_a_release_on_trial_makes_way_for_a_newer_one():

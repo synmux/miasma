@@ -229,6 +229,8 @@ class Updater:
         self.report(f"update: unpacked and checked it in {time.ticks_diff(time.ticks_ms(), started_ms)} ms")
 
     def _rehearse(self, manifest: Manifest) -> None:
+        # A power cut in the last rehearsal leaves its files behind.
+        self._through(clean_up(self.link.releases_directory, self.link.keep))
         self._make_room(manifest)
         content = self._fetch_pack(manifest)
         self._through(rehearse(content, manifest.pack, self.link.releases_directory, manifest.sequence))

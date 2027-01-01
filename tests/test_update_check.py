@@ -279,6 +279,19 @@ def test_a_release_on_trial_that_could_not_install_itself_restarts_to_try_again(
     assert 3 * REHEARSE_AGAIN_MS < STALE_AFTER_MS
 
 
+def test_a_release_on_trial_leaves_that_while_a_newer_one_waits_for_its_turn():
+    """The updater would install the newer one at that start, however lately its last install failed, and the screen would
+    go dark for it more often than INSTALL_WAITS_MS allows."""
+    presto = Presto(manifest_answer(sequence=SEQUENCE + 9), sequence=SEQUENCE, standing="trial", update_tries=4)
+    presto.run_check()
+    assert presto.check.found is not None
+    advance(REHEARSE_AGAIN_MS + 1)
+    assert presto.check.restart_wanted() is None
+    advance(INSTALL_WAITS_MS[3] - REHEARSE_AGAIN_MS)
+    wanted = presto.check.restart_wanted()
+    assert wanted is not None and str(SEQUENCE + 9) in wanted[1], wanted
+
+
 def test_a_release_on_trial_that_has_installed_itself_does_not():
     presto = Presto(manifest_answer(), sequence=SEQUENCE, standing="trial", proofs=1)
     presto.run_check()

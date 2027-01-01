@@ -13,7 +13,8 @@ reasons:
   then checks with nothing of the application in its way. It does no harm when the internet is down. A 404 puts it off
   as a good check does, or a Presto that waits for its first release would restart every day: the network works, and no
   restart publishes a release.
-- This release is on trial, and the updater could not install its pack again at the start, which it has to prove.
+- This release is on trial, and the updater could not install its pack again at the start, which it has to prove. A
+  newer release puts that off, because the updater would install the newer one at that start, whatever its wait.
 - This release is on trial and has proved itself. Only the boot stage can write that down, at a start, and a power cut
   before then loses the proofs. Without this restart, a Presto that somebody switches off every night would run out of
   starts with a release that works.
@@ -172,6 +173,7 @@ class UpdateCheck:
         if (
             link.standing == TRIAL
             and not link.proofs & PROOF_INSTALLS
+            and found is None
             and now_ms - self._started_ms >= REHEARSE_AGAIN_MS
         ):
             return UPDATE, "to try again whether this release can install an update"
