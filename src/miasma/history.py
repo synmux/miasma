@@ -505,15 +505,17 @@ class HistoryStore:
         for _ in self.save_steps(history):
             pass
 
-    def save_steps(self, history: History) -> "Generator[None, None, None]":
+    def save_steps(self, history: History) -> "Generator[bool, None, None]":
         """Do what `save()` does as a generator of three steps: work out the text, write the temporary file, and rename
         it. Together they take longer than an idle call of the screen has. What the History gets after the first step
-        waits for the next save."""
+        waits for the next save. It yields whether the card holds this History yet, which `load()` may find from then
+        on, even if the save never ends."""
         if not self.enabled:
             return
         text = history.to_text()
-        yield
-        yield from replace_file_text_steps(self.path, text)
+        yield False
+        for _ in replace_file_text_steps(self.path, text):
+            yield True
 
     def load(self, history: History, now_s: int) -> bool:
         """Load the file into `history`, rolled forward to `now_s`. Returns True when it did.

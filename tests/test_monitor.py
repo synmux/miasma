@@ -1,6 +1,8 @@
 """Tests for miasma.monitor: the time base for the history, reloading it when the clock is set, and saving it as each
 quarter hour closes."""
 
+import os
+
 import fake_clock
 import scratch_files
 
@@ -9,6 +11,7 @@ from miasma.local_time import epoch_from_civil
 from miasma.monitor import Monitor
 from miasma.remote_config import VerdictLimits
 from miasma.sensors import scd41
+from miasma.storage import TEMPORARY_SUFFIX
 from miasma.verdicts import CO2_LIMITS_PPM, DEFAULT_BANDS, PARTICLES_LIMITS_UG_PER_M3
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 14, 0, 5)
@@ -394,6 +397,26 @@ def test_a_history_that_was_replaced_is_not_read_back_when_the_card_returns():
     while monitor.tick():
         pass
     assert any("history: saved" in line for line in messages.lines), messages.lines
+    card.mounted = False
+    monitor.tick()
+    card.mounted = True
+    while monitor.tick():
+        pass
+    assert not [line for line in messages.lines if "history: loaded" in line], messages.lines
+
+
+def test_a_save_cut_short_in_its_rename_is_not_read_back_when_the_card_returns():
+    """The rename deletes the old file first, and the temporary file that stays holds this run's own readings."""
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    monitor, card, wall_clock, messages = monitor_with_card(folder, mounted=True)
+    store = monitor.store = FailingStore(monitor.store.path, enabled=True)
+    monitor.clock_restored()
+    store.fails = False
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    wall_clock.epoch_s += QUARTER_S
+    monitor.tick()
+    monitor.tick()
+    assert os.listdir(folder) == [store.path.rsplit("/", 1)[1] + TEMPORARY_SUFFIX], os.listdir(folder)
     card.mounted = False
     monitor.tick()
     card.mounted = True

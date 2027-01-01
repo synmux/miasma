@@ -100,7 +100,7 @@ class Monitor:
         self._late_history: "History | None" = None
         self._save_due = False
         # A save under way, and how long its steps have taken together and the longest of them.
-        self._save_steps: "Generator[None, None, None] | None" = None
+        self._save_steps: "Generator[bool, None, None] | None" = None
         self._save_ms = 0
         self._longest_step_ms = 0
 
@@ -207,14 +207,14 @@ class Monitor:
             return self.card_log.flush_if_due()
         return False
 
-    def _save_history(self, steps: "Generator[None, None, None]"):
+    def _save_history(self, steps: "Generator[bool, None, None]"):
         """Take the next step of a save. At the end, report how long the steps took, or why one failed."""
         began_ms = time.ticks_ms()
         finished = False
         try:
-            next(steps)
+            on_card = next(steps)
         except StopIteration:
-            finished = True
+            finished = on_card = True
         except (OSError, RuntimeError, ValueError) as error:
             self._save_steps = None
             self.report(f"history: could not save {self.store.path}: {type(error).__name__}: {error}")
@@ -222,10 +222,11 @@ class Monitor:
         step_ms = time.ticks_diff(time.ticks_ms(), began_ms)
         self._save_ms += step_ms
         self._longest_step_ms = max(self._longest_step_ms, step_ms)
+        if on_card:
+            # Reading the card now could find what this run has just written, and count its readings twice.
+            self._unread = False
         if finished:
             self._save_steps = None
-            # What the card held from before the restart is gone. Reading the file now would count this run twice.
-            self._unread = False
             self.report(
                 f"history: saved {self.store.path} in {self._save_ms} ms, "
                 f"with {self._longest_step_ms} ms for the longest step"
