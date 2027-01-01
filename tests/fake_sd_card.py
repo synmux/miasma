@@ -225,9 +225,11 @@ class FakeSdCard:
     def _obey(self, number: int, argument: int):
         if self._is_sending_block() and (number != 12 or self._one_block):
             return
-        self.commands.append(number)
         if number == self.misses_command:
             return
+        self.commands.append(number)
+        # A new command ends the wait for a description that is still due.
+        self._describes_itself = False
         application_command, self._application_command = self._application_command, False
         state = 0 if self._started else IDLE
         if number == self.unknown_command:
@@ -253,6 +255,7 @@ class FakeSdCard:
         elif number == 9:
             self._reply(0)
             self._one_block = True
+            self._reading_from = None
             self._describes_itself = True
             self._look_for_block()
         elif number == 16:

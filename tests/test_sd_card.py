@@ -53,6 +53,23 @@ def started(card: FakeSdCard) -> GuardedSDCard:
     return driver
 
 
+def sent_commands(driver: GuardedSDCard) -> "list[int]":
+    """A list that gets the number of each command that `driver` sends from now on, whether the card hears it or not."""
+    sent = []
+    send = driver.cmd
+
+    def send_and_note(number, *arguments, **options):
+        sent.append(number)
+        return send(number, *arguments, **options)
+
+    driver.cmd = send_and_note  # pyright: ignore[reportAttributeAccessIssue] - only this one driver
+    return sent
+
+
+def numbers_in(text: str) -> "list[int]":
+    return [int(digits) for digits in "".join(letter if letter in "0123456789" else " " for letter in text).split()]
+
+
 def small_card(**behaviour) -> FakeSdCard:
     return FakeSdCard(RamBlockDevice(CARD_BLOCK_BYTES, 16), **behaviour)
 
@@ -142,7 +159,10 @@ def test_a_card_left_in_the_middle_of_a_read_starts_at_the_first_try():
             driver = started(card)
             assert driver.cmd(command, 3 * CARD_BLOCK_BYTES, release=False) == 0
             driver.spi.read(bytes_read, 0xFF)
-            start(driver_for(card))
+            driver = driver_for(card)
+            sent = sent_commands(driver)
+            start(driver)
+            assert sent.count(0) == 1, (command, bytes_read, sent)
 
 
 def test_a_start_that_misses_an_answer_fails_so_that_the_card_is_tried_again():
@@ -283,13 +303,19 @@ def test_the_error_tells_one_long_wait_from_many():
     """Whether the card stuck at one block or was slow at all of them is what whoever reads the log needs to know."""
     card = small_card(write_busy_ms=WAIT_LIMIT_MS + 50)
     error = expect_error(OSError, lambda: started(card).writeblocks(0, block_of(7)))
-    assert str(error) == "the microSD card was still busy after 601 ms (earlier long waits: 0, 0 ms)", error
+    assert str(error).startswith("the microSD card was still busy after 60"), error
+    present_ms, earlier_count, earlier_ms = numbers_in(str(error))
+    assert (earlier_count, earlier_ms) == (0, 0), error
+    assert abs(present_ms - WAIT_LIMIT_MS - 1) <= 1, error
     card = small_card(write_busy_ms=400)
     driver = started(card)
     driver.start_job()
     driver.writeblocks(0, block_of(7))
     error = expect_error(OSError, lambda: driver.writeblocks(0, block_of(7)))
-    assert str(error) == "the microSD card was still busy after 211 ms (earlier long waits: 1, 390 ms)", error
+    present_ms, earlier_count, earlier_ms = numbers_in(str(error))
+    assert earlier_count == 1, error
+    # The card's clock and the driver's can be a millisecond apart.
+    assert abs(earlier_ms - 390) <= 1 and abs(present_ms - 211) <= 1, error
 
 
 def test_a_card_that_stays_busy_after_a_write_is_given_up():

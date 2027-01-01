@@ -9,8 +9,8 @@ GuardedSDCard keeps that driver's commands and replaces those five parts:
 - Once a card has kept one job waiting for WAIT_LIMIT_MS, the job ends with an OSError. A job is whatever the loop
   does with the card in one go, such as a flush of the log. All its long waits count together, because a card that
   takes 200 ms for each of ten blocks holds the loop as long as one that is stuck for two seconds. The first
-  _ORDINARY_WAIT_MS of each wait don't count. Every card has such waits, and a job that reads hundreds of blocks would
-  otherwise lose a card that has nothing wrong with it.
+  _ORDINARY_WAIT_MS of each wait don't count once it is over. Every card has such waits, and a job that reads hundreds
+  of blocks would otherwise lose a card that has nothing wrong with it.
 - So does a job with a block that the card refuses.
 - Each block carries its checksum both ways. A bad contact can then damage a file only by making its write fail. A card
   that a reset caught inside a block waits for the rest of it, and takes the next start's commands for that. The checksum
