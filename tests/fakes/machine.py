@@ -29,8 +29,11 @@ MAX_WATCHDOG_TIMEOUT_MS = const(16_777)
 WATCHDOG_CTRL_CLEAR_ADDRESS = 0x400D_8000 + 0x3000
 WATCHDOG_ENABLE_BIT = 1 << 30
 
-# The microSD card's clock and data pins, which `miasma.storage.mount_sd_card()` makes outputs.
+# The microSD card's clock and data pins, which `miasma.storage.mount_sd_card()` makes outputs, and its chip select.
 SD_CARD_SPI_PINS = (34, 35, 36)
+SD_CHIP_SELECT_PIN = 39
+# The card in the slot, a fake_sd_card.FakeSdCard, or None.
+sd_card_slot = None
 
 _lines = None
 _open_drain_pins = set()
@@ -62,7 +65,10 @@ class Pin:
 
     def init(self, mode: "int | None" = None, pull: "int | None" = None, *, value: "int | None" = None):
         if mode == Pin.OUT and self.number in SD_CARD_SPI_PINS:
-            # tests/fakes/sdcard.py stands in for everything behind these pins.
+            # The SPI below stands in for these pins.
+            return
+        if mode == Pin.OUT and self.number == SD_CHIP_SELECT_PIN:
+            _select_sd_card(value)
             return
         if mode != Pin.OPEN_DRAIN:
             raise AssertionError("the fake Pin models only an open-drain output, and the microSD card's SPI pins")
@@ -73,6 +79,9 @@ class Pin:
             _lines.presto_pulls(self.number, value is not None and not value)
 
     def value(self, level: "int | None" = None) -> "int | None":
+        if self.number == SD_CHIP_SELECT_PIN:
+            _select_sd_card(level)
+            return None
         if level is None:
             if _lines is None or not _lines.carries(self.number):
                 return 1
@@ -117,10 +126,40 @@ class RTC:
 
 
 class SPI:
-    """The microSD card's bus. tests/fakes/sdcard.py never uses it, so it only takes the real one's arguments."""
+    """The microSD card's bus. It passes each byte to the card in `sd_card_slot`, and moves the fake clock on by the
+    time that the bytes take. An empty slot reads as ones."""
 
     def __init__(self, bus_id: int, *, sck: Pin, mosi: Pin, miso: Pin):
-        pass
+        if (bus_id, sck.number, mosi.number, miso.number) != (0,) + SD_CARD_SPI_PINS:
+            raise AssertionError("the microSD card is on SPI0, on GPIO 34 to 36")
+        self._baudrate = 1_000_000
+
+    def init(self, *, baudrate: int, phase: int, polarity: int):
+        if phase != 0 or polarity != 0:
+            raise AssertionError("the microSD card takes SPI mode 0")
+        self._baudrate = baudrate
+
+    def write_readinto(self, sent, received):
+        for index in range(len(sent)):
+            received[index] = 0xFF if sd_card_slot is None else sd_card_slot.exchange(sent[index])
+        time.sleep_us(len(sent) * 8_000_000 // self._baudrate)
+
+    def write(self, sent):
+        self.write_readinto(sent, bytearray(len(sent)))
+
+    def readinto(self, received, sent_byte: int = 0):
+        self.write_readinto(bytes((sent_byte,)) * len(received), received)
+
+    def read(self, count: int, sent_byte: int = 0) -> bytes:
+        received = bytearray(count)
+        self.readinto(received, sent_byte)
+        return bytes(received)
+
+
+def _select_sd_card(level: "int | None"):
+    """Chip select is active low."""
+    if sd_card_slot is not None:
+        sd_card_slot.select(not level)
 
 
 class FakeReset(BaseException):

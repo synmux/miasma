@@ -18,8 +18,9 @@ only the writes that go through them, so `host/test_flash_writes.py` fails when 
 
 The microSD card sits on its own SPI bus, SPI0 on GPIO 34 to 36 with its chip select on GPIO 39, which never touches the
 flash. `mount_sd_card()` mounts it at SD_MOUNT_POINT, as Pimoroni's examples do, through the firmware's frozen `sdcard`
-driver. While no card is mounted there, a path under SD_MOUNT_POINT belongs to the flash, and a plain folder of that
-name on the flash would take the writes. So only the table of mounted file systems can say whether a path is on the card.
+driver, which `miasma.sd_card` keeps from waiting for a failing card for ever. While no card is mounted there, a path
+under SD_MOUNT_POINT belongs to the flash, and a plain folder of that name on the flash would take the writes. So only
+the table of mounted file systems can say whether a path is on the card.
 """
 
 import errno
@@ -33,9 +34,10 @@ from miasma.console import log
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from typing import BinaryIO, Callable
 
-    from sdcard import SDCard
+    from miasma.sd_card import GuardedSDCard
 
 TEMPORARY_SUFFIX = ".new"
 
@@ -45,11 +47,12 @@ SD_SCK_PIN = const(34)
 SD_MOSI_PIN = const(35)
 SD_MISO_PIN = const(36)
 SD_CHIP_SELECT_PIN = const(39)
-# No new try starts after this long. One try takes the driver up to about six seconds, and the watchdog allows 16.
+# No new try starts after this long. One try takes up to about two seconds, and the watchdog allows 16.
 SD_CARD_PATIENCE_MS = const(2_000)
 SD_CARD_PAUSE_MS = const(100)
 
 _flash_writes_forbidden = False
+_mounted_card: "GuardedSDCard | None" = None
 
 
 class FlashWriteForbiddenError(RuntimeError):
@@ -89,14 +92,14 @@ def on_sd_card(path: str) -> bool:
     return path.startswith(SD_MOUNT_POINT + "/") and sd_card_mounted()
 
 
-def _find_sd_card() -> "tuple[SDCard, int]":
-    """Return the driver's card and the try at which it answered. Raises OSError if it never does.
-
-    A reset does not cut the card's power. One that strikes in the middle of a write leaves the card busy, and it then
-    refuses the first try or two of the next start. docs/Storage.md has the test that showed it.
-    """
-    import sdcard
+def sd_card_mount_steps() -> "Generator[int, None, None]":
+    """Try once to start the card in the slot and mount it at SD_MOUNT_POINT, in steps. Yields how many ms to wait before
+    the next step. The card is mounted once the generator ends. Raises ImportError without the firmware's driver, and
+    another error when there is no card, or none that works. No step takes longer than about 60 ms of waiting."""
+    global _mounted_card
     from machine import SPI, Pin
+
+    from miasma.sd_card import GuardedSDCard
 
     bus = SPI(
         SD_SPI_ID,
@@ -104,12 +107,27 @@ def _find_sd_card() -> "tuple[SDCard, int]":
         mosi=Pin(SD_MOSI_PIN, Pin.OUT),
         miso=Pin(SD_MISO_PIN, Pin.OUT),
     )
+    card = GuardedSDCard(bus, Pin(SD_CHIP_SELECT_PIN))
+    yield from card.start()
+    yield 0
+    os.mount(card, SD_MOUNT_POINT)
+    _mounted_card = card
+
+
+def _mount_with_patience() -> int:
+    """Mount the card, and return the try at which that worked. Raises the last try's error if none does.
+
+    A reset does not cut the card's power. One that strikes in the middle of a write leaves the card busy, and it then
+    refuses the first try or two of the next start. docs/Storage.md has the test that showed it.
+    """
     began_ms = time.ticks_ms()
     tries = 0
     while True:
         tries += 1
         try:
-            return sdcard.SDCard(bus, Pin(SD_CHIP_SELECT_PIN)), tries
+            for wait_ms in sd_card_mount_steps():
+                time.sleep_ms(wait_ms)
+            return tries
         except OSError:
             if time.ticks_diff(time.ticks_ms(), began_ms) + SD_CARD_PAUSE_MS > SD_CARD_PATIENCE_MS:
                 raise
@@ -118,13 +136,13 @@ def _find_sd_card() -> "tuple[SDCard, int]":
 
 def mount_sd_card(report: "Callable[[str], object]" = log) -> bool:
     """Mount the microSD card at SD_MOUNT_POINT and return True, or report why not and return False. A card that is
-    already mounted counts as mounted. Without a card in the slot this takes SD_CARD_PATIENCE_MS."""
+    already mounted counts as mounted. Without a card in the slot this takes SD_CARD_PATIENCE_MS, so only the start
+    calls it. `miasma.card_keeper` tries again from the live readout's loop."""
     if sd_card_mounted():
         report(f"storage: microSD card already mounted at {SD_MOUNT_POINT}")
         return True
     try:
-        card, tries = _find_sd_card()
-        os.mount(card, SD_MOUNT_POINT)
+        tries = _mount_with_patience()
     except ImportError as error:
         report(f"storage: no microSD card, because the sdcard driver is missing: {error}")
         return False
@@ -133,6 +151,21 @@ def mount_sd_card(report: "Callable[[str], object]" = log) -> bool:
         return False
     report(f"storage: microSD card mounted at {SD_MOUNT_POINT}" + (f", at try {tries}" if tries > 1 else ""))
     return True
+
+
+def sd_card_failure() -> "str | None":
+    """Why the mounted card stopped working, or None while it works or none is mounted. Every read and write fails once
+    this gives a reason, until `unmount_sd_card()` and a new start. A missing file or a full card is no such failure."""
+    return None if _mounted_card is None else _mounted_card.failure
+
+
+def unmount_sd_card() -> None:
+    """Take the card's file system off SD_MOUNT_POINT, without a word to the card. Every write there then raises
+    FlashWriteForbiddenError while the display runs, because the path belongs to the flash again."""
+    global _mounted_card
+    _mounted_card = None
+    if sd_card_mounted():
+        os.umount(SD_MOUNT_POINT)
 
 
 def replace_file_text(path: str, text: str) -> None:

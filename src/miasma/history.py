@@ -185,6 +185,23 @@ class QuantitySeries:
         self.quarter_total += value
         self.quarter_count += 1
 
+    def fill_gaps_from(self, older: "QuantitySeries"):
+        """Take the closed means that this series lacks, and count the readings of the open buckets, from `older`, whose
+        open buckets are the same."""
+        _fill_gaps(self.minute_means, older.minute_means)
+        _fill_gaps(self.quarter_means, older.quarter_means)
+        self.minute_total += older.minute_total
+        self.minute_count += older.minute_count
+        self.quarter_total += older.quarter_total
+        self.quarter_count += older.quarter_count
+
+
+def _fill_gaps(ring, older_ring):
+    """Copy what `ring` lacks from `older_ring`, which ends on the same bucket."""
+    for slot, stored_value in enumerate(ring):
+        if _is_missing(stored_value):
+            ring[slot] = older_ring[slot]
+
 
 class History:
     """The last hour and the last day of every quantity, in minute and quarter-hour means. See the module docstring."""
@@ -211,6 +228,22 @@ class History:
         self._minute_bucket = 0
         self._quarter_bucket = 0
         self._quarter_closed = False
+
+    @property
+    def started(self) -> bool:
+        """Whether this History has met the time yet."""
+        return self._started
+
+    def fill_gaps_from(self, older: "History", now_s: int):
+        """Take from `older` every mean that this History lacks. Both move on to `now_s` first, or to this History's own
+        newest minute when the clock went back meanwhile. Where both have a mean for a closed bucket, this one's stays.
+        The readings of the bucket that is still open add up, because after a restart each History has its own part of
+        it. Both must track the same quantities, on UTC, and `older` is of no use afterwards."""
+        now_s = max(now_s, self._minute_bucket * MINUTE_S)
+        self.advance(now_s)
+        older.advance(now_s)
+        for quantity in self.quantities:
+            self._series[quantity].fill_gaps_from(older._series_for(quantity))
 
     def _series_for(self, quantity: str) -> QuantitySeries:
         series = self._series.get(quantity)

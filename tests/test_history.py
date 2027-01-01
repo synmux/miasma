@@ -881,6 +881,74 @@ def test_a_failed_load_leaves_the_history_usable():
     assert history.hour_samples("co2", START_S)[-1] == 400.0
 
 
+# ─── A saved history that turns up late ──────────────────────────────────────
+
+
+def test_an_older_history_fills_the_gaps_and_changes_nothing_else():
+    older = History()
+    older.add("pressure", 1010, START_S)
+    older.add("co2", 500, START_S)
+    older.add("co2", 510, START_S + MINUTE_S)
+    newer = History()
+    restarted_s = START_S + QUARTER_S
+    newer.add("co2", 600, restarted_s)
+    newer.add("co2", 620, restarted_s + MINUTE_S)
+    now_s = restarted_s + 2 * MINUTE_S
+    newer.fill_gaps_from(older, now_s)
+    assert newer.minute_mean("co2", 17, now_s) == 500
+    assert newer.minute_mean("co2", 16, now_s) == 510
+    assert newer.minute_mean("co2", 2, now_s) == 600
+    assert newer.minute_mean("co2", 1, now_s) == 620
+    assert newer.minute_mean("co2", 5, now_s) is None
+    assert newer.quarter_mean("co2", 1, now_s) == 505
+    assert newer.quarter_mean("co2", 0, now_s) == 610
+    assert newer.quarter_mean("pressure", 1, now_s) == 1010
+    assert newer.quarter_mean("gas", 1, now_s) is None
+
+
+def test_where_both_histories_closed_a_bucket_the_newer_one_wins():
+    older = History()
+    newer = History()
+    older.add("co2", 500, START_S)
+    newer.add("co2", 600, START_S + 5)
+    now_s = START_S + QUARTER_S
+    newer.fill_gaps_from(older, now_s)
+    assert newer.minute_mean("co2", 15, now_s) == 600
+    assert newer.quarter_mean("co2", 1, now_s) == 600
+
+
+def test_a_bucket_that_is_open_in_both_histories_counts_every_reading():
+    """After a restart in the middle of a quarter hour, each history holds its own part of it."""
+    older = History()
+    older.add("co2", 500, START_S)
+    older.add("co2", 500, START_S + 10)
+    newer = History()
+    newer.add("co2", 800, START_S + 2 * MINUTE_S)
+    now_s = START_S + 2 * MINUTE_S + 10
+    newer.fill_gaps_from(older, now_s)
+    assert newer.quarter_mean("co2", 0, now_s) == 600
+    assert newer.minute_mean("co2", 0, now_s) == 800
+
+
+def test_filling_gaps_works_when_the_clock_went_back_a_little_meanwhile():
+    older = History()
+    older.add("co2", 500, START_S)
+    newer = History()
+    newer.add("co2", 600, START_S + 3 * MINUTE_S)
+    newer.fill_gaps_from(older, START_S + 2 * MINUTE_S + 59)
+    now_s = START_S + 3 * MINUTE_S
+    assert newer.minute_mean("co2", 3, now_s) == 500
+    assert newer.minute_mean("co2", 0, now_s) == 600
+
+
+def test_a_history_that_was_never_used_takes_the_other_ones_time():
+    older = History()
+    older.add("co2", 500, START_S)
+    newer = History()
+    newer.fill_gaps_from(older, START_S + MINUTE_S)
+    assert newer.minute_mean("co2", 1, START_S + MINUTE_S) == 500
+
+
 # ─── HistoryStore ────────────────────────────────────────────────────────────
 
 

@@ -3,7 +3,13 @@
 import fake_clock
 import scratch_files
 
-from miasma.card_log import BUFFER_LINES, FLUSH_INTERVAL_MS, CardLog
+from miasma.card_log import (
+    BUFFER_LINES,
+    FLUSH_INTERVAL_MS,
+    LONGEST_PAUSE_MS,
+    MOST_CHARACTERS_PER_FLUSH,
+    CardLog,
+)
 from miasma.local_time import UNKNOWN_UTC_STAMP, epoch_from_civil
 
 FOLDER_NAME = "miasma-card-log-tests"
@@ -85,16 +91,111 @@ def test_the_buffer_keeps_only_the_newest_lines_and_says_how_many_it_dropped():
     assert text.endswith(f"line {BUFFER_LINES + 4}\n")
 
 
-def test_a_failing_card_stops_the_log_and_reports_once():
-    log, _, _, messages = card_log()
+def flush_all(log: CardLog) -> int:
+    """Flush whenever it is due until nothing waits. Returns how many flushes that took."""
+    flushes = 0
+    while log.waiting:
+        fake_clock.advance(100)
+        flushes += log.flush_if_due()
+        assert flushes < 1_000
+    return flushes
+
+
+def test_lines_that_could_not_be_written_wait_for_the_next_try_and_it_is_reported_once():
+    log, folder, _, messages = card_log()
+    log.directory = "/no/such/folder/for/miasma/logs"
+    log.add("first")
+    assert log.flush() is False
+    log.add("second")
+    assert log.flush() is False
+    assert len(messages.lines) == 1, messages.lines
+    assert messages.lines[0].startswith("card log: could not write /no/such/folder"), messages.lines
+    log.directory = folder
+    assert log.flush() is True
+    assert read(folder + "/20261217.txt").endswith("Z first\n2026-12-17T03:15:44Z second\n")
+    assert messages.lines[1:] == ["card log: writing again"], messages.lines
+
+
+def test_a_file_that_cannot_be_written_is_tried_less_and_less_often():
+    """A full card answers, so nothing takes it off, and a failed write costs as much time as a good one."""
+    log, _, _, _ = card_log()
     log.directory = "/no/such/folder/for/miasma/logs"
     log.add("a line")
+    pauses = []
+    for _ in range(12):
+        began_ms = fake_clock.now_ms()
+        while not log.flush_if_due():
+            fake_clock.advance(1_000)
+        pauses.append((fake_clock.now_ms() - began_ms) // 1000)
+    assert pauses[:4] == [5, 10, 20, 40], pauses
+    assert pauses[-1] == LONGEST_PAUSE_MS // 1000, pauses
+
+
+def test_without_a_card_the_lines_wait_and_go_to_the_next_one_at_once():
+    log, folder, _, messages = card_log()
+    log.enabled = False
+    log.add("first")
+    fake_clock.advance(10 * FLUSH_INTERVAL_MS)
     assert log.flush() is False
-    log.add("another")
+    assert log.flush_if_due() is False
+    log.add("second")
+    log.enabled = True
+    assert log.flush_if_due() is True
+    assert read(folder + "/20261217.txt").endswith("Z first\n2026-12-17T03:15:44Z second\n")
+    assert messages.lines == []
+
+
+def test_the_dropped_lines_are_still_counted_after_a_write_that_failed():
+    log, folder, _, _ = card_log()
+    log.directory = "/no/such/folder/for/miasma/logs"
+    for line_number in range(BUFFER_LINES + 3):
+        log.add(f"line {line_number}")
     assert log.flush() is False
-    assert len(messages.lines) == 1
-    assert "card log: stopped" in messages.lines[0]
-    assert log.enabled is False
+    log.add("one more")
+    log.directory = folder
+    assert log.flush() is True
+    text = read(folder + "/20261217.txt")
+    assert text.count("card log: dropped 4 lines while waiting") == 1, text[:200]
+    assert text.count("\n") == BUFFER_LINES + 1
+
+
+def test_a_long_wait_is_written_in_parts_that_each_take_little_time():
+    """All of it at once would hold the live readout's loop for over a second."""
+    log, folder, _, _ = card_log(clock_set=False)
+    line = "x" * 100
+    for line_number in range(BUFFER_LINES):
+        log.add(f"{line_number} {line}")
+    log.clock_set = True
+    fake_clock.advance(FLUSH_INTERVAL_MS)
+    began_ms = fake_clock.now_ms()
+    sizes = []
+    written = 0
+    while log.waiting:
+        if log.flush_if_due():
+            size = len(read(folder + "/20261217.txt"))
+            sizes.append(size - written)
+            written = size
+        fake_clock.advance(20)
+    assert max(sizes) <= MOST_CHARACTERS_PER_FLUSH, max(sizes)
+    assert fake_clock.now_ms() - began_ms < 60_000
+    lines = read(folder + "/20261217.txt").split("\n")
+    assert [int(each.split(" ")[1]) for each in lines[:-1]] == list(range(BUFFER_LINES))
+
+
+def test_a_line_longer_than_one_flush_still_goes():
+    log, folder, _, _ = card_log()
+    log.add("y" * (2 * MOST_CHARACTERS_PER_FLUSH))
+    log.add("z")
+    assert flush_all(log) == 2
+    assert read(folder + "/20261217.txt").endswith("y\n2026-12-17T03:15:44Z z\n")
+
+
+def test_a_flush_before_a_restart_writes_everything():
+    log, folder, _, _ = card_log()
+    for line_number in range(BUFFER_LINES):
+        log.add(f"{line_number} " + "x" * 100)
+    assert log.flush() is True
+    assert read(folder + "/20261217.txt").count("\n") == BUFFER_LINES
 
 
 def test_flush_if_due_waits_for_the_interval():
@@ -114,7 +215,4 @@ def test_a_due_flush_that_fails_still_says_that_it_went_to_the_card():
     log.add("a line")
     fake_clock.advance(FLUSH_INTERVAL_MS)
     assert log.flush_if_due() is True
-    assert log.enabled is False
-    log.add("another")
-    fake_clock.advance(FLUSH_INTERVAL_MS)
     assert log.flush_if_due() is False

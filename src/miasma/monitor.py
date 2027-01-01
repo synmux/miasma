@@ -4,8 +4,13 @@ The history needs a time base. Until the DS3231 sets the Presto's clock, the his
 started, and nothing is saved, because those seconds mean nothing after a restart. When the DS3231's probe restores
 the clock, `clock_restored()` switches the history to UTC seconds, empties it, and loads what was saved before the
 restart, so the charts and the pressure trend survive a power cut. From then on `tick()` saves the history to the
-microSD card each time a quarter hour closes, through a `HistoryStore`, which the application enables only once the card
-has mounted. It never writes to the flash, which would hang the Presto while the display runs.
+microSD card each time a quarter hour closes, through a `HistoryStore`, which is enabled only while a card is mounted.
+It never writes to the flash, which would hang the Presto while the display runs.
+
+Cards come and go. `tick()` gives a `CardKeeper` its turn first, which mounts a card that turns up late or comes back.
+A card that turns up after the clock is set may hold the day before the restart, so `tick()` reads it before anything is
+saved there, and fills only the gaps in the running history. A card that comes back is not read, because what is in RAM
+is newer. Either way the history is then saved at once.
 
 `bands` holds the boundaries between the verdicts' five levels, which the pages judge with. They are the sourced limits
 in `miasma.verdicts` until the config file gives its own, and `apply_verdict_limits()` takes them from each new config.
@@ -22,6 +27,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
 
+    from miasma.card_keeper import CardKeeper
     from miasma.card_log import CardLog
     from miasma.remote_config import VerdictLimits
 
@@ -60,7 +66,8 @@ def _limits_line(
 class Monitor:
     """The conditions and their history. `wall_clock()` returns UTC seconds once the clock is set, and defaults to
     `time.time()`. `report` gets the history's loads, saves and failures, and what a config file's verdict limits change.
-    `card_log`, when given, learns when the clock is set, and `tick()` flushes it to the microSD card when it is due."""
+    `card_log`, when given, learns when the clock is set, and `tick()` flushes it to the microSD card when it is due.
+    `card`, when given, decides from then on whether the store and the card log have a card."""
 
     def __init__(
         self,
@@ -68,9 +75,11 @@ class Monitor:
         wall_clock: "Callable[[], int] | None" = None,
         report: "Callable[[str], object]" = log,
         card_log: "CardLog | None" = None,
+        card: "CardKeeper | None" = None,
     ):
         self.store = HistoryStore() if store is None else store
         self.card_log = card_log
+        self.card = card
         self.wall_clock = time.time if wall_clock is None else wall_clock
         self.report = report
         self.history = History()
@@ -81,6 +90,13 @@ class Monitor:
         self._uptime_s = 0
         self._uptime_counted_ms = time.ticks_ms()
         self._uptime_remainder_ms = 0
+        # Whether the history from before the restart is still unread, because no card gave it. Each card that mounts
+        # from then on gets one try, `_load_due`.
+        self._unread = False
+        self._load_due = False
+        # What else waits for an idle call of its own: filling in what a late card held, and saving.
+        self._late_history: "History | None" = None
+        self._save_due = False
 
     def now_s(self) -> int:
         """UTC seconds once the clock is set, and seconds since start-up until then."""
@@ -101,25 +117,74 @@ class Monitor:
         if self.card_log is not None:
             self.card_log.clock_set = True
         self.history.clear()
-        now_s = self.now_s()
+        self._unread = not self._load(self.history)
+
+    def _load(self, history: History) -> bool:
+        """Load what the card holds into `history`, and report it. Returns False when there was no card that could be
+        read, so that the next one is worth a try, and True when there is nothing more to get."""
+        if not self.store.enabled:
+            return False
         try:
-            loaded = self.store.load(self.history, now_s)
+            loaded = self.store.load(history, self.now_s())
         except (OSError, ValueError) as error:
-            self.history.clear()
+            history.clear()
             self.report(f"history: could not load {self.store.path}: {type(error).__name__}: {error}")
-            return
+            return not isinstance(error, OSError)
         if loaded:
             self.report(f"history: loaded {self.store.path}")
+        return True
+
+    def _follow_card(self) -> bool:
+        """Give the card's keeper its turn, and tell the history's store and the card log whether there is a card.
+        Returns True when the keeper went to the slot."""
+        if self.card is None:
+            return False
+        went_to_slot = self.card.tick()
+        if self.card.mounted and not self.store.enabled:
+            # Whatever this card holds is older than what is in RAM. Before the clock is set there is nothing to save.
+            self._save_due = self.clock_set
+            self._load_due = self._unread
+        self.store.enabled = self.card.mounted
+        if self.card_log is not None:
+            self.card_log.enabled = self.card.mounted
+        return went_to_slot
+
+    def _load_late(self) -> bool:
+        """Read the history from before the restart off a card that turned up after the clock was set, and at the next
+        call fill the gaps in the running history from it. Each is a job for an idle call of its own. Returns True when
+        it did either."""
+        if self._late_history is not None:
+            self.history.fill_gaps_from(self._late_history, self.now_s())
+            self._late_history = None
+            return True
+        if not self._load_due:
+            return False
+        # One try for each card. A damaged file system can refuse the file while the card works, and trying again would
+        # then hold up every save and flush.
+        self._load_due = False
+        late_history = History()
+        self._unread = not self._load(late_history)
+        if late_history.started:
+            self._late_history = late_history
+        return True
 
     def tick(self) -> bool:
-        """Move the history on to now, then make at most one write to the card: save the history when a quarter hour
-        has closed and the clock is set, or else flush the card log when it is due. A flush that waits behind a save
-        runs at the next tick. Returns True when it wrote to the card, or tried to, so that the screen leaves its own
-        work for its next idle call: one idle call has room for one write, as `miasma.ui` explains."""
+        """Move the history on to now, then do at most one job with the card. In order: a step of the card's keeper
+        towards mounting one; the history from before the restart, off a card that came late; a save, when a quarter
+        hour has closed or a card has come back; and a flush of the card log when it is due. Nothing but the keeper and
+        the log needs to run before the clock is set. Returns True when it went to the card, so that the screen leaves
+        its own work for its next idle call: one idle call has room for one such job, as `miasma.ui` explains."""
         self.history.advance(self.now_s())
-        if self.history.take_quarter_closed() and self.clock_set and self.store.enabled:
-            self._save_history()
+        quarter_closed = self.history.take_quarter_closed()
+        if self._follow_card():
             return True
+        if self.clock_set and self.store.enabled:
+            if self._load_late():
+                return True
+            if quarter_closed or self._save_due:
+                self._save_due = False
+                self._save_history()
+                return True
         if self.card_log is not None:
             return self.card_log.flush_if_due()
         return False

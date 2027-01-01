@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from typing import Callable
 
     from miasma.bus import BusGuard
+    from miasma.card_keeper import CardKeeper
     from miasma.commands import CommandHandler
     from miasma.live_readout import LiveReadout
     from miasma.log_tail import LogTail
@@ -77,7 +78,7 @@ class EngineeringSources:
         log_tail: "LogTail | None" = None,
         guard: "BusGuard | None" = None,
         monitor: "Monitor | None" = None,
-        card_mounted: bool = False,
+        card: "CardKeeper | None" = None,
         boot_count: "int | None" = None,
         reset_cause: "int | None" = None,
         name_server: "Callable[[], str] | None" = None,
@@ -92,7 +93,7 @@ class EngineeringSources:
         self.log_tail = log_tail
         self.guard = guard
         self.monitor = monitor
-        self.card_mounted = card_mounted
+        self.card = card
         self.boot_count = boot_count
         self.reset_cause = reset_cause
         self.name_server = name_server
@@ -369,6 +370,24 @@ def mqtt_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
     return lines
 
 
+def card_lines(card: "CardKeeper | None") -> "list[Line]":
+    """Whether a microSD card is mounted, how often one failed since the start, and what is wrong while there is none."""
+    if card is None:
+        return [("card", "none", WARN)]
+    if card.mounted:
+        if card.losses == 0:
+            return [("card", "mounted", GOOD)]
+        times = "once" if card.losses == 1 else f"{card.losses} times"
+        return [("card", f"mounted, lost {times}", WARN)]
+    next_try_ms = card.next_try_ms()
+    lines: "list[Line]" = [
+        ("card", "none" if next_try_ms is None else f"none, next try in {duration_text(next_try_ms)}", WARN)
+    ]
+    if card.problem is not None:
+        lines.append(("card fault", card.problem, WARN))
+    return lines
+
+
 def release_lines(report: "ReleaseReport") -> "list[Line]":
     """The release that runs, how far the boot stage trusts it, and what went wrong with it or with updates."""
     fields = report.fields()
@@ -438,7 +457,7 @@ def system_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
         lines.append(("skipped", problem, BAD))
 
     lines.append(("Storage", "", HEADING))
-    lines.append(("card", "mounted" if sources.card_mounted else "not mounted", GOOD if sources.card_mounted else WARN))
+    lines.extend(card_lines(sources.card))
     if monitor is not None:
         lines.append(("history", "saved to the card" if monitor.store.enabled else "RAM only", NORMAL))
 

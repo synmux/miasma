@@ -1,0 +1,160 @@
+"""Tests for miasma.sd_card: the firmware's microSD driver, against a card that answers byte for byte, and with a limit
+on everything that the card can keep it waiting for."""
+
+import fake_clock
+import machine
+from assertions import expect_error
+from fake_flash import CARD_BLOCK_BYTES, RamBlockDevice
+from fake_sd_card import HIGH_CAPACITY_UNIT_BLOCKS, FakeSdCard
+from machine import SPI, Pin
+
+from miasma.sd_card import READY_LIMIT_MS, READY_POLL_MS, WRITE_BUSY_LIMIT_MS, GuardedSDCard
+from miasma.storage import SD_CHIP_SELECT_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_SCK_PIN, SD_SPI_ID
+
+# What every other transfer of a test may take on top of the wait that it is about.
+TRANSFERS_MS = 30
+
+
+def driver_for(card: "FakeSdCard | None") -> GuardedSDCard:
+    machine.sd_card_slot = card  # pyright: ignore[reportAttributeAccessIssue] - the fake module has this
+    bus = SPI(
+        SD_SPI_ID,
+        sck=Pin(SD_SCK_PIN, Pin.OUT),
+        mosi=Pin(SD_MOSI_PIN, Pin.OUT),
+        miso=Pin(SD_MISO_PIN, Pin.OUT),
+    )
+    return GuardedSDCard(bus, Pin(SD_CHIP_SELECT_PIN))
+
+
+def start(driver: GuardedSDCard) -> "tuple[int, int]":
+    """Start the card to the end. Return how many steps it took, and the longest that one of them took, in ms."""
+    steps = 0
+    longest_ms = 0
+    began_ms = fake_clock.now_ms()
+    for wait_ms in driver.start():
+        steps += 1
+        longest_ms = max(longest_ms, fake_clock.now_ms() - began_ms)
+        fake_clock.advance(wait_ms)
+        began_ms = fake_clock.now_ms()
+    return steps, max(longest_ms, fake_clock.now_ms() - began_ms)
+
+
+def started(card: FakeSdCard) -> GuardedSDCard:
+    driver = driver_for(card)
+    start(driver)
+    return driver
+
+
+def small_card(**behaviour) -> FakeSdCard:
+    return FakeSdCard(RamBlockDevice(CARD_BLOCK_BYTES, 16), **behaviour)
+
+
+def block_of(value: int) -> bytearray:
+    return bytearray(bytes((value,)) * CARD_BLOCK_BYTES)
+
+
+def test_a_standard_card_and_a_high_capacity_one_both_start_and_say_their_size():
+    for block_count in (256, HIGH_CAPACITY_UNIT_BLOCKS):
+        driver = started(FakeSdCard(RamBlockDevice(CARD_BLOCK_BYTES, block_count)))
+        assert driver.ioctl(4, 0) == block_count
+        assert driver.ioctl(5, 0) == CARD_BLOCK_BYTES
+        assert driver.failure is None
+
+
+def test_blocks_come_back_as_they_were_written():
+    for block_count in (256, HIGH_CAPACITY_UNIT_BLOCKS):
+        driver = started(FakeSdCard(RamBlockDevice(CARD_BLOCK_BYTES, block_count), write_busy_ms=3))
+        driver.writeblocks(5, block_of(1))
+        driver.writeblocks(6, block_of(2) + block_of(3))
+        together = bytearray(3 * CARD_BLOCK_BYTES)
+        driver.readblocks(5, together)
+        assert together == block_of(1) + block_of(2) + block_of(3)
+        alone = bytearray(CARD_BLOCK_BYTES)
+        driver.readblocks(6, alone)
+        assert alone == block_of(2)
+
+
+def test_an_empty_slot_is_found_out_in_one_short_step():
+    driver = driver_for(None)
+    began_ms = fake_clock.now_ms()
+    error = expect_error(OSError, lambda: start(driver))
+    assert str(error) == "no SD card"
+    assert fake_clock.now_ms() - began_ms < 100
+
+
+def test_a_card_that_takes_long_to_start_never_holds_up_one_step():
+    """The live readout's loop takes the steps between its other work, and may not wait 350 ms for any of them."""
+    polls = READY_LIMIT_MS // READY_POLL_MS - 2
+    steps, longest_ms = start(driver_for(small_card(ready_after_polls=polls)))
+    assert steps >= polls
+    assert longest_ms < 50, longest_ms
+
+
+def test_a_card_that_never_finishes_starting_is_given_up():
+    driver = driver_for(small_card(ready_after_polls=1_000_000))
+    began_ms = fake_clock.now_ms()
+    error = expect_error(OSError, lambda: start(driver))
+    assert "starting" in str(error), error
+    assert READY_LIMIT_MS <= fake_clock.now_ms() - began_ms < READY_LIMIT_MS + 200
+
+
+def test_a_write_waits_for_a_slow_card():
+    card = small_card(write_busy_ms=WRITE_BUSY_LIMIT_MS - 50)
+    driver = started(card)
+    driver.writeblocks(1, block_of(7))
+    driver.writeblocks(2, block_of(8) + block_of(9))
+    assert driver.failure is None
+
+
+def test_a_card_that_stays_busy_after_a_write_is_given_up():
+    """The firmware's driver waits for it for ever, so that only the watchdog ends the wait."""
+    for blocks in (block_of(1), block_of(1) + block_of(2)):
+        driver = started(small_card(write_busy_ms=3_600_000))
+        began_ms = fake_clock.now_ms()
+        error = expect_error(OSError, lambda blocks=blocks, driver=driver: driver.writeblocks(1, blocks))
+        assert "busy" in str(error), error
+        assert WRITE_BUSY_LIMIT_MS <= fake_clock.now_ms() - began_ms < WRITE_BUSY_LIMIT_MS + TRANSFERS_MS
+        assert driver.failure == str(error)
+
+
+def test_a_block_that_the_card_refuses_is_an_error():
+    """The firmware's driver drops such a block without a word, which leaves a hole in the file system."""
+    for blocks in (block_of(1), block_of(1) + block_of(2)):
+        card = small_card()
+        driver = started(card)
+        card.refuse_writes = True
+        error = expect_error(OSError, lambda blocks=blocks, driver=driver: driver.writeblocks(1, blocks))
+        assert "refused" in str(error), error
+        assert driver.failure == str(error)
+
+
+def test_a_card_that_leaves_the_slot_is_an_error_to_read_and_to_write():
+    for use in (
+        lambda driver: driver.readblocks(1, bytearray(CARD_BLOCK_BYTES)),
+        lambda driver: driver.readblocks(1, bytearray(2 * CARD_BLOCK_BYTES)),
+        lambda driver: driver.writeblocks(1, block_of(1)),
+    ):
+        card = small_card()
+        driver = started(card)
+        card.pull_out()
+        expect_error(OSError, lambda use=use, driver=driver: use(driver))
+        assert driver.failure
+
+
+def test_after_one_failure_the_driver_leaves_the_card_alone():
+    """Closing a file after a failed write makes the file system write again, and so does collecting the file. Each
+    would wait as long as the first."""
+    card = small_card(write_busy_ms=3_600_000)
+    driver = started(card)
+    first = expect_error(OSError, lambda: driver.writeblocks(1, block_of(1)))
+    commands = len(card.commands)
+    began_ms = fake_clock.now_ms()
+    for use in (
+        lambda: driver.writeblocks(2, block_of(2)),
+        lambda: driver.readblocks(2, bytearray(CARD_BLOCK_BYTES)),
+    ):
+        again = expect_error(OSError, use)
+        assert str(first) in str(again), again
+    assert fake_clock.now_ms() == began_ms
+    assert len(card.commands) == commands
+    assert driver.failure == str(first)

@@ -1,0 +1,180 @@
+"""The firmware's microSD card driver, with a limit on everything that a failing card can keep it waiting for.
+
+The firmware's frozen `sdcard` driver trusts the card. After each block that it writes it waits for the card to stop
+being busy, with no limit, so a card that stays busy hangs Miasma until the watchdog resets the chip. When the card
+refuses a block, it drops the block without a word. Starting a card can hold the caller for more than five seconds.
+GuardedSDCard keeps that driver's commands and replaces those three parts:
+
+- A card that stays busy for WRITE_BUSY_LIMIT_MS after a write raises OSError.
+- So does a block that the card refuses.
+- `start()` is a generator, so that the live readout's loop can start a card in short steps between its other work.
+
+One failure is enough. The file system writes again when a file closes after a failed write, and when the garbage
+collector finds a file that never closed, and each of those would wait for the card as long as the first. So after a
+failure GuardedSDCard raises at once, without touching the card, and keeps the reason in `failure`. Whoever mounted the
+card then takes it off, and tries it again with a new GuardedSDCard.
+
+The limits come from the SD Physical Layer Simplified Specification, version 3.01. Section 4.6.2.2 lets a card stay
+busy for 250 ms after a block, or 500 ms on some, and strongly recommends that the host waits for more than 500 ms.
+Section 4.2.3 gives a card one second to start, and has the host repeat the question for at least that long.
+"""
+
+import time
+
+from micropython import const
+from sdcard import SDCard
+
+from miasma.boot_link import feed
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from typing import Callable
+
+    from machine import SPI, Pin
+
+WRITE_BUSY_LIMIT_MS = const(600)
+READY_LIMIT_MS = const(1_500)
+READY_POLL_MS = const(50)
+
+# A card starts at 400 kHz or less. The fast rate is the firmware driver's own default.
+_START_BAUDRATE = const(100_000)
+_FAST_BAUDRATE = const(1_320_000)
+_RESET_TRIES = const(5)
+
+# The bits of a card's first answer, R1, and of the byte that answers a block.
+_IDLE = const(0x01)
+_ILLEGAL_COMMAND = const(0x04)
+_DATA_ANSWER_MASK = const(0x1F)
+_DATA_ACCEPTED = const(0x05)
+# CMD8's argument: 2.7 V to 3.6 V, and a pattern that the card sends back. ACMD41's says that the host takes
+# high-capacity cards, which is also the bit that says in the card's OCR register that it is one.
+_VOLTAGE_CHECK = const(0x01AA)
+_HIGH_CAPACITY_HOST = const(0x4000_0000)
+_HIGH_CAPACITY_CARD = const(0x40)
+_BLOCK_BYTES = const(512)
+
+
+class GuardedSDCard(SDCard):
+    """A microSD card on `spi` with `cs` as its chip select. Step through `start()` before anything else."""
+
+    def __init__(self, spi: "SPI", cs: "Pin"):
+        # Why the card failed, or None while it works.
+        self.failure: "str | None" = None
+        super().__init__(spi, cs)
+
+    def init_card(self, baudrate: int) -> None:
+        """Nothing. The firmware driver's constructor calls this to start the card, and `start()` does that here."""
+
+    def start(self) -> "Generator[int, None, None]":
+        """Start the card, as a generator that yields how many ms to wait before its next step. No step lasts longer
+        than the one that finds an empty slot, about 60 ms. Raises OSError if the card cannot be started."""
+        self.cs.init(self.cs.OUT, value=1)
+        self.init_spi(_START_BAUDRATE)
+        # A card needs at least 74 clock cycles before its first command.
+        self.spi.write(b"\xff" * 16)
+        for _ in range(_RESET_TRIES):
+            if self.cmd(0, 0) == _IDLE:
+                break
+        else:
+            raise OSError("no SD card")
+        yield 0
+        answer = self.cmd(8, _VOLTAGE_CHECK, 4)
+        if answer not in (_IDLE, _IDLE | _ILLEGAL_COMMAND):
+            raise OSError(f"the microSD card answered {answer} to CMD8")
+        # Only a card of version 2 or later knows CMD8, and only such a card can be a high-capacity one.
+        version_2 = answer == _IDLE
+        yield from self._wait_until_ready(_HIGH_CAPACITY_HOST if version_2 else 0)
+        self.cdv = _BLOCK_BYTES
+        if version_2:
+            # A negative count keeps the first byte of the answer, which holds the capacity bit.
+            self.cmd(58, 0, -4)
+            if self.tokenbuf[0] & _HIGH_CAPACITY_CARD:
+                # Its commands count in blocks, and not in bytes.
+                self.cdv = 1
+        self.sectors = self._count_blocks()
+        if self.cmd(16, _BLOCK_BYTES) != 0:
+            raise OSError("the microSD card does not take blocks of 512 bytes")
+        self.init_spi(_FAST_BAUDRATE)
+
+    def _wait_until_ready(self, argument: int) -> "Generator[int, None, None]":
+        began_ms = time.ticks_ms()
+        while True:
+            self.cmd(55, 0)
+            if self.cmd(41, argument) == 0:
+                return
+            if time.ticks_diff(time.ticks_ms(), began_ms) >= READY_LIMIT_MS:
+                raise OSError(f"the microSD card was still starting after {READY_LIMIT_MS} ms")
+            yield READY_POLL_MS
+
+    def _count_blocks(self) -> int:
+        """Work out how many blocks the card has from its CSD register, whose two layouts section 5.3 describes."""
+        if self.cmd(9, 0, 0, False) != 0:
+            raise OSError("the microSD card did not describe itself")
+        register = bytearray(16)
+        self.readinto(register)
+        layout = register[0] >> 6
+        if layout == 1:
+            return ((register[7] << 16 | register[8] << 8 | register[9]) + 1) * 1024
+        if layout != 0:
+            raise OSError(f"the microSD card described itself in an unknown layout, {layout}")
+        size = (register[6] & 0x03) << 10 | register[7] << 2 | register[8] >> 6
+        size_multiplier = (register[9] & 0x03) << 1 | register[10] >> 7
+        block_length_bits = register[5] & 0x0F
+        return ((size + 1) << (size_multiplier + 2) << block_length_bits) // _BLOCK_BYTES
+
+    def readblocks(self, block_num: int, buf) -> None:
+        self._use(super().readblocks, block_num, buf)
+
+    def writeblocks(self, block_num: int, buf) -> None:
+        self._use(super().writeblocks, block_num, buf)
+
+    def _use(self, transfer: "Callable[[int, bytearray], object]", block_number: int, buffer) -> None:
+        """Run one transfer, unless the card has failed before, and remember the first failure."""
+        if self.failure is not None:
+            raise OSError(f"the microSD card has failed: {self.failure}")
+        try:
+            transfer(block_number, buffer)
+        except OSError as error:
+            self.failure = str(error)
+            raise
+        # A card that is slow but within the limits can take seconds over one file.
+        feed()
+
+    def write(self, token: int, buf) -> None:
+        """Send one block behind `token`. The firmware driver's `writeblocks()` calls this."""
+        self.cs(0)
+        self.spi.read(1, token)
+        self.spi.write(buf)
+        # The checksum, which a card in SPI mode ignores.
+        self.spi.write(b"\xff\xff")
+        self.spi.readinto(self.tokenbuf, 0xFF)
+        answer = self.tokenbuf[0] & _DATA_ANSWER_MASK
+        if answer != _DATA_ACCEPTED:
+            self._release()
+            raise OSError(f"the microSD card refused a block, with answer {answer:#x}")
+        self._wait_while_busy()
+
+    def write_token(self, token: int) -> None:
+        """End a write of several blocks. The firmware driver's `writeblocks()` calls this."""
+        self.cs(0)
+        self.spi.read(1, token)
+        self.spi.write(b"\xff")
+        self._wait_while_busy()
+
+    def _wait_while_busy(self) -> None:
+        """Wait until the card lets go of the data line, which it holds low while it is busy, and deselect it."""
+        began_ms = time.ticks_ms()
+        while True:
+            self.spi.readinto(self.tokenbuf, 0xFF)
+            if self.tokenbuf[0] != 0:
+                self._release()
+                return
+            if time.ticks_diff(time.ticks_ms(), began_ms) > WRITE_BUSY_LIMIT_MS:
+                self._release()
+                raise OSError(f"the microSD card was still busy after {WRITE_BUSY_LIMIT_MS} ms")
+
+    def _release(self) -> None:
+        self.cs(1)
+        # A card lets go of the data line only at the next clock cycles.
+        self.spi.write(b"\xff")
