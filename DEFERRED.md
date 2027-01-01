@@ -187,14 +187,14 @@ What the dev Presto's card logs from 2026-12-17 to 2027-01-01 showed, over 14.2 
 
 - A day's median rose from about 51 to 114 kohm, and nobody knows why. The sensor does react: a known use of isopropyl alcohol took the five-minute mean 53% below a learned baseline. The example numbers would have called that `fresh` throughout.
 - A baseline learned in the first hour and then left alone goes stale. After a week's run, the reading stood 59% above it. So the baseline has to go on learning, and to last across restarts, or a Presto that restarts in bad air learns that air as ordinary.
-- It should judge falls only. Judging rises would flag ordinary air: the reading was more than 25% above a first-hour baseline for 26% of the time.
+- It should judge falls only, and log rises without judging them. Judging rises would flag ordinary air: the reading was more than 25% above a first-hour baseline for 26% of the time.
 - A line 15% below a baseline that went on learning gave 32 alarms, and one 25% below gave 15. Only one of the 15 has a known cause. Both lines were chosen after seeing these logs.
 
 **First, check the sensor.** Run a second BME690 beside it in the same air for some days: if only one of them drifts, suspect that sensor, and if both do, a baseline has to follow the drift.
 
 **Then repeat the replay on new logs.** It judged the mean of the last five one-minute means, as `_gas_verdict()` in `src/miasma/verdicts.py` does, from 30 minutes after each start. The first baseline was the median of minutes 30 to 60. Its logarithm then moved towards the reading's with a time constant of 12 hours, and stopped while the reading was below the line, for 180 minutes at most. Sensirion's Gas Index Algorithm uses the same two times.
 
-**Then build it.** Keep the baseline on the microSD card, never the flash, and through `HistoryStore` in `src/miasma/history.py` if it joins the saved history. Start silently, logging the level that it would give. Before it decides a verdict, four weeks of logs have to show that it catches real events and stays quiet through showers and cooking. syn then chooses the line, and the level that a fall gives. Sources: [Gas](https://github.com/synmux/miasma/wiki/Verdicts#gas), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R12, R17, R18, R30.
+**Then build it.** Keep the baseline on the microSD card, never the flash, and through `HistoryStore` in `src/miasma/history.py` if it joins the saved history. Start silently, logging the level that it would give. Before it decides a verdict, four weeks of logs have to show that it catches real events and stays quiet through showers and cooking. syn then chooses the line, the level that a fall gives, and whether a rise ever counts. Sources: [Gas](https://github.com/synmux/miasma/wiki/Verdicts#gas), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R12, R17, R18, R30.
 
 ### Smaller plans
 
