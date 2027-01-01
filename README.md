@@ -21,7 +21,7 @@ Miasma shows four pages, after a splash screen and a check of every sensor, and 
 3. History charts one quantity over the last hour or the last day.
 4. Light shows the light's own verdict, its colour temperature, and a chart of the AS7343's 12 bands.
 
-Miasma saves the history and a copy of its log to the microSD card. Over Wi-Fi it sets its clock from a network time server, and every 10 minutes it checks its config file, which sits beside its updates. It publishes telemetry and its log to an MQTT broker, a server that relays messages, and it takes the `restart` and `check_config` commands from that broker.
+Miasma saves the history and a copy of its log to the microSD card. Over Wi-Fi it sets its clock from a network time server, and every 10 minutes it checks its config file, which sits beside its updates. It publishes telemetry and its log to an MQTT broker, a server that relays messages, and it takes the `restart`, `check_config` and `check_update` commands from that broker.
 
 Three taps on a page's header open the engineering screen, with tabs for the sensors, the network, a Wi-Fi test, MQTT, the system, and the log. The Wi-Fi test joins over and over, and shows the signal and why each join fails.
 
@@ -48,7 +48,7 @@ The bill of materials also lists an SPH0645LM4H microphone, which is not connect
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), the MicroPython 1.29 Unix port for the logic tests (`brew install micropython`), zstd and age for `just backup` (`brew install zstd age`), and a Presto connected over USB-C.
+You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/), the MicroPython 1.29 Unix port for the logic tests (`brew install micropython`), zstd and age for `just backup` (`brew install zstd age`), [prettier](https://prettier.io/) for `just fix`, and a Presto connected over USB-C.
 
 ```fish
 just setup          # install host tools into .venv, and MicroPython stubs into ./typings
@@ -58,7 +58,7 @@ just run            # run src/main.py on the Presto without writing to its flash
 
 Run `just` with no arguments to list every recipe. The recipes run under bash, so they behave the same from fish, zsh, or bash.
 
-For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the Presto a name under `devices` in `remote/config.json`, copy `secrets/secrets.devicename.example.py` to `secrets/secrets.<name>.py`, and fill it in. Git ignores the copy. `just deploy` puts the right file on the Presto that is plugged in, and `just run` uses the one that is already there. [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) has the details. With two Prestos plugged in, a recipe stops and asks which one you mean. Answer with the last six digits of its unique ID, as in `PRESTO_PORT=0abb01 just run`.
+For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Copy `remote/config.example.json` to `remote/config.json`, and give the Presto a name under `devices` there. Then copy `secrets/secrets.devicename.example.py` to `secrets/secrets.<name>.py`, and fill it in. Git ignores both copies. `just deploy` puts the right file on the Presto that is plugged in, with the sensor drivers, and `just run` uses what the last deploy left there. [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) has the details. With two Prestos plugged in, a recipe stops and asks which one you mean. Answer with the last six digits of its unique ID, as in `PRESTO_PORT=0abb01 just run`.
 
 ## Everyday commands
 
@@ -72,9 +72,9 @@ For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the
 | `just logger`             | Copies the serial console to `logs/`, with timestamps, until Ctrl-C                          | no               |
 | `just screenshot`         | Saves a PNG of the display in `screenshots/`, then resets the Presto                         | no               |
 | `just soak`               | Backs up, deploys, clears the boot count, then logs a long unattended soak test              | **yes**          |
-| `just release bench`      | Publishes an update for the Presto on the bench, which installs it over Wi-Fi                | over the air     |
-| `just release mog`        | Offers Mog's Presto the release that the bench one has confirmed                             | over the air     |
-| `just config`             | Gives both Prestos `remote/config.json`; `just config bench` or `just config mog` only one   | over the air     |
+| `just release bench`      | Publishes an update and the config file for the bench Presto, which takes them over Wi-Fi    | over the air     |
+| `just release mog`        | Offers Mog's Presto the release that the bench one has confirmed, and its config file        | over the air     |
+| `just config`             | Gives both Prestos `remote/config.json`; `just config bench` or `just config mog` only one   | no               |
 | `just commit "<message>"` | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
 | `just push`               | Pushes the wiki, then the code                                                               | no               |
 
@@ -82,7 +82,7 @@ For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the
 
 ## How the code fits together
 
-Everything in `boot/` and `src/` runs on the Presto. `boot/` is the boot stage, a small program that no update replaces. It starts a watchdog, counts the boot, and starts one of the releases on the flash. `src/` is what a release holds. `miasma.start` runs the updater first, and then `miasma.app.run()`, which mounts the microSD card, shows the splash screen and the sensor check, and then runs one loop until the power goes off.
+Everything in `boot/` and `src/` runs on the Presto. `boot/` is the boot stage, a small program that no update replaces. It starts a watchdog, counts the boot, and starts one of the releases on the flash. `src/` is what a release holds. `miasma.start` runs the updater first, and then `miasma.app.run()`, which mounts the microSD card, shows the splash screen and the sensor check, and then runs one loop until the power goes off or something restarts the Presto.
 
 That loop is the live readout. It reads each sensor on its own schedule, one short operation at a time. Between reads, the screen handles touches and redraws, and the network takes one small step. Nothing in the loop waits for the network, and nothing writes to the flash.
 
@@ -93,10 +93,10 @@ The `src/miasma/` package falls into seven groups:
 - `conditions` picks which sensor to trust for each quantity, `history` keeps the last hour and day, `monitor` ties them to the clock, and `verdicts` and `twilight` judge the readings.
 - `ui`, `navigation`, and `touch_gestures` handle touches, `pages`, `views`, and `layout` decide what each page shows, and `components`, `theme`, and `draw` draw it in the design system from `frontend/`.
 - `storage`, `sd_card`, `card_keeper`, `console`, `card_log`, and `log_tail` write files, look after the microSD card, and keep the log.
-- `network_service` runs `wifi`, through `wifi_test`, `network_time`, `remote_config`, `trust_bundle`, and `mqtt_link`, each in small steps, and `device_identity` says which Presto the messages come from.
+- `network_service` runs `wifi` (through `wifi_test`), `network_time`, `remote_config`, `update_check`, `trust_bundle`, and `mqtt_link`, each in small steps, and `device_identity` says which Presto the messages come from.
 - `update_check` notices a new release, `updater`, `manifest`, and `installer` put it on the flash before the display starts, and `boot_link` talks to the boot stage.
 
-Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree.
+Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree, and [`ATLAS.md`](ATLAS.md) says which file to open for a given task.
 
 ## Things to remember
 
@@ -118,7 +118,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 
 The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto.
 
-Over-the-air updates are built, because the finished Presto goes to Mog and a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) describes them, and lists what has been tested on a Presto and what hasn't. Updates will come from Cloudflare R2, and a second Presto tests each one first.
+Over-the-air updates are built, because the finished Presto goes to Mog and a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) describes them, and lists what has been tested on a Presto and what hasn't. Updates come from Cloudflare R2, and a second Presto tests each one first.
 
 These parts are designed or planned but not built:
 
@@ -161,7 +161,7 @@ The MIT licence in [LICENSE](LICENSE) covers Miasma. The vendored files in `stub
 
 Miasma takes no code from GPL projects, because distributing it combined with Miasma would put the whole program under the GPL. It can use their data, kept in a folder that carries its own licence.
 
-ESPHome's table that turns the AS7343's bands into CIE XYZ colour coordinates is in `src/miasma/data/esphome/`, under its original GPL-3.0-only licence. The folder holds the JSON, a REUSE `.license` file beside it, a `LICENSE` with the GPL's text, and a `README.md` that says the root MIT licence does not cover the folder. `just deploy` copies the folder to the Presto with the rest of `src/`, so the licence travels with the data.
+ESPHome's table that turns the AS7343's bands into CIE XYZ colour coordinates is in `src/miasma/data/esphome/`, under its original GPL-3.0-only licence. The folder holds the JSON, a REUSE `.license` file beside it, a `LICENSE` with the GPL's text, and a `README.md` that says the root MIT licence does not cover the folder. Every release holds the folder with the rest of `src/`, whether `just deploy` or an update brings it, so the licence travels with the data.
 
 Two rules keep the rest of Miasma under MIT: the file stays data, never imported as code or compiled in, and Miasma works without the folder, falling back to a matrix of its own, under MIT, in `src/miasma/data/`. Its numbers appear in no MIT file, test or page. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) says how Miasma chooses between the two.
 
