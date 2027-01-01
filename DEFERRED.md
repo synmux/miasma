@@ -78,11 +78,11 @@ A real trial takes 24 hours to run out. The boot stage keeps the time used so fa
 
 1. Publish a small change with `just release bench`, send `check_update`, and wait until the Presto reports that the new release is on trial.
 2. Within two minutes of that start, stop Miasma and move the trial's clock with `mpremote exec`, which makes the write safe with its soft reset: `import json; state = json.load(open("/state.json")); state["trial"]["seconds"] = 86100; file = open("/state.json", "w"); file.write(json.dumps(state)); file.close()`. Then run `just reset`. The time that the stopped run took counts too, so a later edit could use up the trial before it starts.
-3. About three to five minutes after the reset, before the ten minutes that would prove the release, the Presto must restart into the release from before. Its telemetry then says `restarted` in `last_run`, and names the new release in `waiting`.
-4. `/sd/logs/` must hold the line `update: release <sequence> has used up its time on trial, so it goes; unproven: ran`, and every line that `just logger` caught before it.
+3. About three to five minutes after the reset, before the ten minutes that would prove the release, the Presto must restart into the release from before. The boot stage's line on the serial console, and the `release:` line on the card, must end with `the last run: restarted`. Don't wait for telemetry to say so: the old release may find the new one in the bucket, and restart for it, before it connects to MQTT.
+4. `/sd/logs/` must hold the line `update: release <sequence> has used up its time on trial, so it goes; unproven: ran`, and every line that `just logger` caught before it, from `starting Miasma` on. What the boot stage and the updater print before that never reaches the card.
 5. Once the old release reaches the bucket, the new one must go on trial again by itself, and this time be confirmed.
 
-Do it once more with the card pulled out: the restart must come all the same. For the log after a crash, raise an exception on purpose from the live readout's loop under `just run`, and look for the line that starts with `crashed:` on the card.
+Do it once more with the card pulled out: the restart must come all the same. For the log after a crash, raise an exception on purpose from the live readout's loop under `just run`, and look for a line with `crashed:` on the card.
 
 Record the results on the wiki, under [The end of a trial](https://github.com/synmux/miasma/wiki/Over-the-air-updates#the-end-of-a-trial).
 

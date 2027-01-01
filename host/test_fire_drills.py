@@ -301,6 +301,7 @@ class FireDrills(unittest.TestCase):
         presto.online = False
         presto.run_until(lambda: [start[0] for start in presto.starts[-2:]] == [NEW, FACTORY], run_for_ms=10 * DAYS)
         self.assertEqual(presto.starts[-2], (NEW, "trial", "watchdog"))
+        self.assertIn(f"boot: starting release {FACTORY} (factory); the last run: restarted", presto.output)
         self.assertEqual(presto.state()["waiting"], {"sequence": NEW, "tries": 1})
         self.assertIsNone(presto.state()["rejected"])
 

@@ -459,23 +459,32 @@ def test_the_loop_tells_the_boot_stage_that_the_monitor_has_started():
 
 
 def test_the_loop_calls_time_up_once_the_trial_has_run_out_and_before_anything_else_runs():
-    readout = LiveReadout([])
-    link = FakeBootLink(standing="trial")
     calls = []
 
-    def idle():
-        calls.append("idle")
-        link.out_of_time = len(calls) == 3
+    class RecordedRow(ScriptedRow):
+        def run(self):
+            calls.append("row")
+            super().run()
+
+    row = RecordedRow("a row", 30_000)
+    readout = LiveReadout([row])
+    link = FakeBootLink(standing="trial")
+
+    def background():
+        calls.append("background")
+        if len(calls) == 3:
+            link.out_of_time = True
+            row.due_ms = time.ticks_ms()
 
     def time_up():
         calls.append("time up")
         link.restart()
 
     def loop():
-        run_live_readout(readout, lambda row: None, duration_ms=60_000, idle=idle, time_up=time_up)
+        run_live_readout(readout, lambda row: None, duration_ms=60_000, background=background, time_up=time_up)
 
     assert while_linked(link, lambda: outcome(loop)) == "reset"
-    assert calls == ["idle", "idle", "idle", "time up"], calls
+    assert calls == ["background", "background", "background", "time up"], calls
 
 
 class ScriptedRow(ReadoutRow):
