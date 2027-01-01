@@ -135,8 +135,9 @@ release name="bench":
     fi
     op run --env-file=.env -- uv run --frozen python host/release.py release {{ quote(name) }}
 
-# Give a Presto remote/config.json without a release: `bench` first, and then the same file for `mog`
-config name="bench":
+# With a name, only that Presto gets the file, and `mog` only once `bench` has the same one.
+# Give both Prestos remote/config.json without a release, or only the one that you name
+config name="all":
     op run --env-file=.env -- uv run --frozen python host/release.py config {{ quote(name) }}
 
 # ─── Device ──────────────────────────────────────────────────────────────────

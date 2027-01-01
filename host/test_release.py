@@ -414,8 +414,30 @@ class CommandLine(unittest.TestCase):
     def test_each_presto_has_its_own_way_to_a_release(self):
         self.assertEqual(self.run_main("release", "bench"), (0, ["publish"]))
         self.assertEqual(self.run_main("release", "mog"), (0, ["promote"]))
-        self.assertEqual(self.run_main("config", "bench"), (0, ["publish_config"]))
-        self.assertEqual(self.run_main("config", "mog"), (0, ["publish_config"]))
+
+    def test_the_config_file_goes_to_one_presto_or_to_both_with_the_bench_first(self):
+        for arguments, devices in (
+            ((), ["bench", "mog"]),
+            (("all",), ["bench", "mog"]),
+            (("bench",), ["bench"]),
+            (("mog",), ["mog"]),
+        ):
+            with (
+                self.subTest(arguments),
+                mock.patch("release.updates_from"),
+                mock.patch("release.publish_config") as publish_config_mock,
+            ):
+                self.assertEqual(main(("config", *arguments)), 0)
+                self.assertEqual([call.args[2] for call in publish_config_mock.call_args_list], devices)
+
+    def test_mog_keeps_its_config_file_when_the_bench_cannot_have_the_new_one(self):
+        with (
+            mock.patch("sys.stderr"),
+            mock.patch("release.updates_from"),
+            mock.patch("release.publish_config", side_effect=ReleaseError("no")) as publish_config_mock,
+        ):
+            self.assertEqual(main(("config",)), 1)
+        self.assertEqual([call.args[2] for call in publish_config_mock.call_args_list], ["bench"])
 
     def test_a_name_that_no_presto_has_is_refused(self):
         for command in ("release", "config"):

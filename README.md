@@ -74,7 +74,7 @@ For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the
 | `just soak`               | Backs up, deploys, clears the boot count, then logs a long unattended soak test              | **yes**          |
 | `just release bench`      | Publishes an update for the Presto on the bench, which installs it over Wi-Fi                | over the air     |
 | `just release mog`        | Offers Mog's Presto the release that the bench one has confirmed                             | over the air     |
-| `just config bench`       | Gives the bench Presto `remote/config.json`; then `just config mog` does so for Mog's        | over the air     |
+| `just config`             | Gives both Prestos `remote/config.json`; `just config bench` or `just config mog` only one   | over the air     |
 | `just commit "<message>"` | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
 | `just push`               | Pushes the wiki, then the code                                                               | no               |
 

@@ -25,7 +25,7 @@ syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. 
 
 Since 2027-01-01 Miasma reads `config.json` beside the manifest that `UPDATE_URL` names, and no longer the file on syn.horse. [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file) describes it. In this order:
 
-1. Run `just config bench`, then `just config mog`, with the live file in `remote/config.json`.
+1. Run `just config`, with the live file in `remote/config.json`. It uploads the file for both.
 2. Put the build on each Presto, with `just release bench` or `just cycle`. A Presto whose own `secrets.py` has no `UPDATE_URL` needs `just cycle`: without the address it has no config file, so it reports to the public default broker. Both files in `secrets/` have had the address and the key since 2027-01-01. Look for `config: loaded` in the log.
 3. Once both have said that, syn removes the file from syn.horse. Releases from before this change still read it there.
 

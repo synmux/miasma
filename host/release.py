@@ -11,7 +11,8 @@ It does four jobs:
 - `just deploy` runs `stage`, which lays out the boot stage and the factory release in a folder, for mpremote to copy.
 - `just release bench` runs `publish`, which puts a pack in the bucket, and a manifest for the bench Presto.
 - `just release mog` runs `promote`, which offers Mog's Presto the release that the bench one has confirmed.
-- `just config` runs `publish_config`, which puts the config file there without a release.
+- `just config` runs `publish_config`, which puts the config file there without a release: for both Prestos, or for the
+  one that it names.
 
 Each Presto reads its config file beside its manifest, and both copies come from remote/config.json, which
 `host/config_file.py` checks. `publish` and `promote` take it along, and Mog's Presto gets only what the bench one has.
@@ -62,6 +63,8 @@ TARGET = "presto"
 # gives the Prestos the same names.
 BENCH = "bench"
 MOG = "mog"
+# What `just config` is for when it gets no name.
+EVERY_PRESTO = "all"
 # The live config file in the checkout, which git ignores, and its name in each Presto's folder, as `miasma.credentials`
 # has it.
 CONFIG_PATH = "remote/config.json"
@@ -482,16 +485,21 @@ def main(arguments: "Sequence[str]") -> int:
     release_parser = commands.add_parser(
         "release", help="offer the bench Presto a new release, or Mog's the one that the bench one has confirmed"
     )
-    config_parser = commands.add_parser("config", help="give a Presto the config file, without a release")
-    for device_parser in (release_parser, config_parser):
-        device_parser.add_argument("device", choices=(BENCH, MOG), help="the Presto that it is for")
+    release_parser.add_argument("device", choices=(BENCH, MOG), help="the Presto that it is for")
+    config_parser = commands.add_parser("config", help="give the Prestos the config file, without a release")
+    config_parser.add_argument(
+        "device", nargs="?", choices=(BENCH, MOG, EVERY_PRESTO), default=EVERY_PRESTO, help="one Presto, or all of them"
+    )
     options = parser.parse_args(arguments)
     repository = Path(__file__).resolve().parent.parent
     try:
         if options.command == "stage":
             stage(repository, options.directory, options.secrets)
         elif options.command == "config":
-            publish_config(repository, updates_from(os.environ), options.device)
+            updates = updates_from(os.environ)
+            # The bench Presto comes first, because Mog's gets only a file that the bench one has.
+            for device in (BENCH, MOG) if options.device == EVERY_PRESTO else (options.device,):
+                publish_config(repository, updates, device)
         elif options.device == BENCH:
             publish(repository, updates_from(os.environ))
         else:
