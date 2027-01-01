@@ -58,7 +58,7 @@ just run            # run src/main.py on the Presto without writing to its flash
 
 Run `just` with no arguments to list every recipe. The recipes run under bash, so they behave the same from fish, zsh, or bash.
 
-For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Copy `remote/config.example.json` to `remote/config.json`, and give the Presto a name under `devices` there. Then copy `secrets/secrets.devicename.example.py` to `secrets/secrets.<name>.py`, and fill it in. Git ignores both copies. `just deploy` puts the right file on the Presto that is plugged in, with the sensor drivers, and `just run` uses what the last deploy left there. [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) has the details. With two Prestos plugged in, a recipe stops and asks which one you mean. Answer with the last six digits of its unique ID, as in `PRESTO_PORT=0abb01 just run`.
+For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the Presto a name under `devices` in `config/config.json`, then copy `secrets/secrets.devicename.example.py` to `secrets/secrets.<name>.py`, and fill it in. Git ignores the copy. `just deploy` puts the right file on the Presto that is plugged in, with the sensor drivers, and `just run` uses what the last deploy left there. [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) has the details. With two Prestos plugged in, a recipe stops and asks which one you mean. Answer with the last six digits of its unique ID, as in `PRESTO_PORT=0abb01 just run`.
 
 ## Everyday commands
 
@@ -74,7 +74,7 @@ For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Copy `re
 | `just soak`               | Backs up, deploys, clears the boot count, then logs a long unattended soak test              | **yes**          |
 | `just release bench`      | Publishes an update and the config file for the bench Presto, which takes them over Wi-Fi    | over the air     |
 | `just release mog`        | Offers Mog's Presto the release that the bench one has confirmed, and its config file        | over the air     |
-| `just config`             | Gives both Prestos `remote/config.json`; `just config bench` or `just config mog` only one   | no               |
+| `just config`             | Gives both Prestos `config/config.json`; `just config bench` or `just config mog` only one   | no               |
 | `just commit "<message>"` | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
 | `just push`               | Pushes the wiki, then the code                                                               | no               |
 
@@ -111,7 +111,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 - Keep the lightning sensor away from electronics. Next to the Presto or a laptop, the AS3935 reports interference and false strikes.
 - Keep the Presto's location out of the repository, which is public.
 - Never run MicroPico's **Initialize MicroPico Project** command here. It overwrites the `.vscode` settings. Don't use its **Upload Project to Board** either, because that replaces the boot stage.
-- The live config file is `remote/config.json`, which Git ignores. `just release` and `just config` upload it beside one Presto's updates, and Mog's Presto gets only a file that the bench one has had. Anyone can read it there, so it holds no secrets. [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file) explains every key.
+- The live config file is `config/config.json`, and Git tracks it. `just release` and `just config` upload it beside one Presto's updates, and Mog's Presto gets only a file that the bench one has had. Anyone can read it there and in this repository, so it holds no secrets, and nothing that says where a Presto is. [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file) explains every key.
 - Every verdict number needs a source. [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts) gives them, and the config file can override only the boundaries between levels.
 
 ## Where it stands

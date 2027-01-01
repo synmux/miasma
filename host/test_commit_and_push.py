@@ -215,7 +215,7 @@ class CommitTest(Repositories):
         committed = git(self.checkout, "show", "--name-only", "--format=", "HEAD").split()
         self.assertIn("secrets/secrets.devicename.example.py", committed)
 
-    def test_git_ignores_every_secrets_file_but_the_template(self):
+    def test_git_ignores_every_secrets_file_and_takes_what_holds_none(self):
         """This asks the repository's own .gitignore, which has to hold before `just commit` is ever run."""
         paths = {
             "secrets/secrets.mog.py": True,
@@ -224,6 +224,8 @@ class CommitTest(Repositories):
             "src/secrets.py": True,
             "src/secrets.bench.py": True,
             "secrets/secrets.devicename.example.py": False,
+            "config/config.json": False,
+            "config/config.example.json": False,
         }
         shutil.copy(REPOSITORY / ".gitignore", self.checkout / ".gitignore")
         for path, is_ignored in paths.items():

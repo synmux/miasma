@@ -112,7 +112,7 @@ def test_allow_commands_must_be_true_or_false_or_the_file_fails():
 
 def test_the_example_config_file_shows_allow_commands_at_its_default():
     # The tests run from the repository root, as `just test` does.
-    with open("remote/config.example.json") as example_file:
+    with open("config/config.example.json") as example_file:
         example_text = example_file.read()
     assert json.loads(example_text)["allow_commands"] is False
     assert parse_config(example_text).allow_commands is False
@@ -168,7 +168,7 @@ def test_a_bad_devices_key_fails_the_file_and_is_named_by_its_path():
 
 
 def test_the_example_config_file_names_two_prestos():
-    with open("remote/config.example.json") as example_file:
+    with open("config/config.example.json") as example_file:
         names = parse_config(example_file.read()).device_names
     assert sorted(names.values()) == ["bench", "mog"], names
 
@@ -236,7 +236,7 @@ def test_the_websocket_ports_and_unknown_keys_are_not_needed():
 
 def test_a_file_newer_or_older_than_the_release_still_applies():
     """The config file changes without a release, so each release meets files from before it and after it."""
-    with open("remote/config.example.json") as example_file:
+    with open("config/config.example.json") as example_file:
         example = json.load(example_file)
     config = parse_config(config_text(example))
     newer = json.loads(config_text(example))

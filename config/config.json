@@ -1,0 +1,78 @@
+{
+  "allow_commands": false,
+  "devices": {
+    "18d1e0": "bench",
+    "5536e8": "mog"
+  },
+  "mqtt": {
+    "auth": {
+      "enabled": true
+    },
+    "ca": "https://assets.emqx.com/data/emqxsl-ca.crt",
+    "host": "i38ea2a1.aka.eu-central-1.emqxsl.com",
+    "logs": {
+      "enabled": true
+    },
+    "ports": {
+      "tcp": {
+        "plaintext": null,
+        "tls": 8883
+      },
+      "ws": {
+        "plaintext": null,
+        "tls": 8084
+      }
+    },
+    "telemetry": {
+      "interval_s": 30
+    },
+    "topic": {
+      "subtopics": {
+        "in": {
+          "commands": "commands"
+        },
+        "out": {
+          "logs": "logs",
+          "telemetry": "telemetry"
+        }
+      },
+      "toplevel": "syn.horse/miasma"
+    }
+  },
+  "verdicts": {
+    "co2_ppm": {
+      "higher_is_better": false,
+      "fresh": 800,
+      "fair": 1000,
+      "stale": 1500,
+      "poor": 2000
+    },
+    "humidity_percent": {
+      "fresh": [40, 60],
+      "fair": [30, 65],
+      "stale": [25, 75],
+      "poor": [20, 85]
+    },
+    "light_kelvin": {
+      "higher_is_better": false,
+      "fresh": 3300,
+      "fair": 5300,
+      "stale": 6500,
+      "poor": 10000
+    },
+    "pm2_5_ug_per_m3": {
+      "higher_is_better": false,
+      "fresh": 15,
+      "fair": 49,
+      "stale": 73,
+      "poor": 100
+    },
+    "pressure_hpa": {
+      "higher_is_better": false,
+      "fresh": 999,
+      "fair": 1016,
+      "stale": 1033,
+      "poor": 1050
+    }
+  }
+}

@@ -83,9 +83,9 @@ class DeviceRecipes(unittest.TestCase):
                     f"|^host/release.py stage .* --secrets {SECRETS_FILE}$",
                 )
 
-    def test_identify_lists_every_presto_whichever_one_the_recipes_are_for(self):
+    def test_id_lists_every_presto_whichever_one_the_recipes_are_for(self):
         self.environment["PRESTO_PORT"] = "0abb02"
-        self.assertEqual(self.run_recipe("identify"), (0, ["host/presto_port.py list"]))
+        self.assertEqual(self.run_recipe("id"), (0, ["host/presto_port.py list"]))
 
     def test_a_release_for_the_bench_is_checked_first(self):
         for arguments in (("release",), ("release", "bench")):
