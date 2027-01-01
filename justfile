@@ -63,19 +63,22 @@ check: lint typecheck compile test test-host
 
 # update our local clone
 up:
-  git fetch --all --prune --tags --prune-tags --recurse-submodules=yes
-  git pull --all --prune --rebase
-  git submodule update --remote
+    git fetch --all --prune --tags --prune-tags --recurse-submodules=yes
+    git pull --all --prune --rebase
+    git submodule update --remote
 
 # Lint and check formatting with ruff
 lint:
+    trunk check -a
     uv run --frozen ruff check
     uv run --frozen ruff format --check
 
 # Apply ruff's autofixes and formatting
 fix:
-    prettier --write .
+    trunk check -a --fix
     uv run --frozen ruff check --fix
+    trunk fmt -a
+    prettier --write .
     uv run --frozen ruff format
 
 # Type check src/, boot/, tools/ and tests/ against the MicroPython and Presto stubs, and host/ against CPython
