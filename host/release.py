@@ -46,13 +46,11 @@ from commit_and_push import WIKI_DIRECTORY, SyncError, changed_paths, run_git
 from config_file import ConfigFileError, difference, read_config_file
 from device_secrets import SecretsError, read_settings
 from network_clock import ClockCheckError, require_good_clock
-from presto_reports import (
-    ReportError,
-    connect,
-    identifier_of,
-    read_broker,
-    wait_for_confirmation,
-)
+from presto_reports import ReportError, connect, read_broker, wait_for_confirmation
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "scripts"))
+
+from presto_names import NamesError, identifier_of, parse_names
 
 # The value of `version.PIMORONI_PICO_SHA` on a Presto that runs firmware v2.0.0. Change it with the firmware, as "Update
 # the firmware" in docs/The-Presto.md describes. A Presto refuses a release for any other.
@@ -264,11 +262,12 @@ def _put_manifest(updates: Updates, device: str, body: bytes, wait: "Callable[[f
 
 def _read_config(repository: Path, updates: Updates, device: str) -> bytes:
     """Return the config file for `device`, once nothing speaks against it. Raises ConfigFileError for a file that no
-    Presto could use, ReportError for one that doesn't name both Prestos, and ReleaseError for one that would reach Mog's
+    Presto could use, NamesError for one that doesn't name both Prestos, and ReleaseError for one that would reach Mog's
     Presto before the bench one."""
     content = read_config_file(repository / CONFIG_PATH)
+    names = parse_names(content)
     for name in (BENCH, MOG):
-        identifier_of(name, content)
+        identifier_of(name, names)
     if device == MOG and updates.bucket.get(f"{BENCH}/{CONFIG_FILE_NAME}") != content:
         raise ReleaseError(
             f"{BENCH} has not had this {CONFIG_FILE_NAME}. Run `just config {BENCH}`, and see that it works there first"
@@ -464,7 +463,7 @@ def confirmation_from(environment: "Mapping[str, str]") -> "Callable[[int], obje
     def wait_for(sequence: int) -> None:
         config = fetch(config_url)
         broker = read_broker(config)
-        identifier = identifier_of(BENCH, config)
+        identifier = identifier_of(BENCH, parse_names(config))
         ca_pem = None if broker.ca_url is None else fetch(broker.ca_url).decode()
         try:
             connection = connect(broker, ca_pem)
@@ -512,6 +511,7 @@ def main(arguments: "Sequence[str]") -> int:
         BucketError,
         ClockCheckError,
         ConfigFileError,
+        NamesError,
         ReleaseError,
         ReportError,
         SecretsError,

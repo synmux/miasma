@@ -1,7 +1,8 @@
-// host/ runs on the computer under the CPython in .venv. It is checked against CPython and the packages in .venv,
-// not against the MicroPython stubs that the configuration in pyproject.toml uses. `just typecheck` runs both.
+// host/ and scripts/ run on the computer under the CPython in .venv. They are checked against CPython and the packages in
+// .venv, not against the MicroPython stubs that the configuration in pyproject.toml uses. `just typecheck` runs both.
 {
-  "include": ["."],
+  "include": [".", "../scripts"],
+  "extraPaths": ["../scripts"],
   "exclude": ["**/__pycache__"],
   "venvPath": "..",
   "venv": ".venv",

@@ -5,7 +5,7 @@ telemetry which release it runs and how far the boot stage trusts it, as `miasma
 report to one topic, so this takes the word of a single Presto, by its identifier. The name beside it would not do,
 because a release from before the Prestos had names sends another one.
 
-The broker, the topic and each Presto's name come from the config file that the Prestos read. Listening takes three kinds of MQTT 3.1.1
+The broker and the topic come from the config file that the Prestos read. Listening takes three kinds of MQTT 3.1.1
 packet, so this sends and reads them itself: https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html
 """
 
@@ -16,8 +16,6 @@ import socket
 import ssl
 import time
 from dataclasses import dataclass
-
-from presto_port import is_identifier
 
 # How often the Prestos report when the config file does not say, as `miasma.network_service` has it.
 REPORT_INTERVAL_SECONDS = 30
@@ -40,10 +38,6 @@ _SUBSCRIPTION_FAILED = 0x80
 
 class ReportError(Exception):
     """The report that was waited for did not come, or nothing could be asked. Never holds the password."""
-
-
-class SharedNameError(ReportError):
-    """The config file gives two Prestos one name, so the name says nothing about which of them is meant."""
 
 
 @dataclass(frozen=True)
@@ -92,36 +86,6 @@ def read_broker(config_text: "str | bytes") -> Broker:
     if not isinstance(authentication, dict) or authentication.get("enabled") is not True:
         raise ReportError(f"the broker at {broker.host} asks for no login, so anybody could report there")
     return broker
-
-
-def device_names(config_text: "str | bytes") -> "dict[str, str]":
-    """Return the name that the Prestos' config file gives each identifier. Raises ReportError for a file that cannot
-    say, and SharedNameError, which is one, for a file that gives two of them the same name, as the Prestos refuse it
-    too."""
-    try:
-        names = json.loads(config_text).get("devices", {})
-    except (AttributeError, ValueError) as error:
-        raise ReportError(f"the config file gives no devices: {type(error).__name__}: {error}") from None
-    if not isinstance(names, dict) or not all(
-        is_identifier(identifier) and isinstance(name, str) for identifier, name in names.items()
-    ):
-        raise ReportError("the config file's devices must give each Presto's identifier a name")
-    for name in names.values():
-        sharing = [identifier for identifier, other_name in names.items() if other_name == name]
-        if len(sharing) > 1:
-            raise SharedNameError(f"the config file's devices calls {' and '.join(sharing)} by one name, {name}")
-    return names
-
-
-def identifier_of(name: str, config_text: "str | bytes") -> str:
-    """Return the identifier of the Presto with this name in the config file. Raises ReportError if it has none."""
-    for identifier, found in device_names(config_text).items():
-        if found == name:
-            return identifier
-    raise ReportError(
-        f"the config file's devices names no Presto {name}, so nothing says whose report to wait for. Add its "
-        'identifier, the "id" in its telemetry'
-    )
 
 
 def connect(broker: Broker, ca_pem: "str | None") -> ssl.SSLSocket:

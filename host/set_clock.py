@@ -31,7 +31,7 @@ from typing import Any, Protocol
 
 from mpremote.transport import TransportError, TransportExecError
 from mpremote.transport_serial import SerialTransport
-from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, choose_port, list_ports
+from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, choose_port, list_ports, local_names
 
 LATENCY_SAMPLES = 15
 TARGET_MARGIN_SECONDS = 1.0
@@ -216,12 +216,12 @@ def set_clock(
 def main(arguments: "Sequence[str]") -> int:
     parser = argparse.ArgumentParser(description="Set the Presto's DS3231 to this computer's clock, in UTC.")
     parser.add_argument(
-        "--port", default=AUTO_PORT, help="the Presto's port, its identifier, or `auto` for the only one"
+        "--port", default=AUTO_PORT, help="the Presto's name, its identifier, its port, or `auto` for the only one"
     )
     parser.add_argument("--source", default="src", help="directory to mount on the Presto, holding miasma/")
     options = parser.parse_args(arguments)
     try:
-        port = choose_port(options.port, list_ports())
+        port = choose_port(options.port, list_ports(), local_names())
         transport = SerialTransport(port, baudrate=BAUD_RATE)
         try:
             set_clock(transport, os.path.abspath(options.source), report=lambda message: print(message, flush=True))
