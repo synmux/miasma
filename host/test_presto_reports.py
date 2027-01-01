@@ -10,19 +10,28 @@ import threading
 import unittest
 from pathlib import Path
 
-from presto_reports import Broker, ReportError, read_broker, wait_for_confirmation
+from presto_reports import (
+    MAX_REPORT_INTERVAL_SECONDS,
+    MIN_REPORT_INTERVAL_SECONDS,
+    Broker,
+    ReportError,
+    read_broker,
+    wait_for_confirmation,
+)
 
 SEQUENCE = 1_798_761_600
 TOPIC = "syn.horse/miasma/out/telemetry"
 REPOSITORY = Path(__file__).parent.parent
 EXAMPLE_CONFIG = REPOSITORY / "remote/config.example.json"
-# Runs on the Unix port, from the repository root: prints where a Presto with this config file reports, and how often.
+# Runs on the Unix port, from the repository root: prints where a Presto with this config file reports, how often, and
+# the least and the most seconds that it takes there.
 PRESTO_SCRIPT = """
 import sys
 sys.path[:] = ["tests/fakes", "src"]
-from miasma.remote_config import parse_config
+from miasma.remote_config import MAX_TELEMETRY_INTERVAL_S, MIN_TELEMETRY_INTERVAL_S, parse_config
 config = parse_config(open(sys.argv[1]).read())
 print(config.mqtt.host, config.mqtt.tls_port, config.mqtt.telemetry_topic, config.telemetry_interval_s)
+print(MIN_TELEMETRY_INTERVAL_S, MAX_TELEMETRY_INTERVAL_S)
 """
 ACCEPTED = b"\x20\x02\x00\x00"
 REFUSED = b"\x20\x02\x00\x05"
@@ -88,7 +97,7 @@ class WaitForConfirmation(unittest.TestCase):
         self.assertEqual(connect[0], 0x10)
         self.assertIn(b"\x00\x04MQTT\x04\xc2", connect)
         self.assertIn(b"\x00\x06a user\x00\x0aa password", connect)
-        # The broker hangs up after one and a half times this long in silence, 61 s, and the wait takes half a second.
+        # A keepalive of 61 s: half a second of listening, rounded up, and a minute.
         self.assertIn(b"\x04\xc2\x00\x3d", connect)
         self.assertEqual(subscribe[0], 0x82)
         self.assertTrue(subscribe.endswith(TOPIC.encode() + b"\x00"))
@@ -143,7 +152,14 @@ class ReadBroker(unittest.TestCase):
         broker = read_broker(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
         self.assertEqual(
             completed.stdout.split(),
-            [broker.host, str(broker.port), broker.topic, str(broker.report_interval_seconds)],
+            [
+                broker.host,
+                str(broker.port),
+                broker.topic,
+                str(broker.report_interval_seconds),
+                str(MIN_REPORT_INTERVAL_SECONDS),
+                str(MAX_REPORT_INTERVAL_SECONDS),
+            ],
         )
 
     def test_the_wait_outlasts_two_reports_however_rare_they_are(self):
@@ -152,6 +168,10 @@ class ReadBroker(unittest.TestCase):
             document["mqtt"]["telemetry"]["interval_s"] = interval
             with self.subTest(interval):
                 self.assertEqual(read_broker(json.dumps(document)).report_timeout_seconds, expected)
+        for interval in (MIN_REPORT_INTERVAL_SECONDS - 1, MAX_REPORT_INTERVAL_SECONDS + 1, 100_000):
+            document["mqtt"]["telemetry"]["interval_s"] = interval
+            with self.subTest(interval), self.assertRaisesRegex(ReportError, f"every {interval} s.*take 10 to 3600"):
+                read_broker(json.dumps(document))
         del document["mqtt"]["telemetry"]
         self.assertEqual(read_broker(json.dumps(document)).report_timeout_seconds, 180)
 

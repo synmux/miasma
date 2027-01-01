@@ -376,7 +376,13 @@ class Stage(Checkout):
         self.assertNotIn("factory/lib/ds3231_gen.py", self.stage())
 
     def test_a_secrets_file_by_any_name_stays_out(self):
-        for path in ("src/secrets.mog.py", "src/secrets/__init__.py", "stubs/drivers/secrets.mpy"):
+        for path in (
+            "src/secrets.mog.py",
+            "src/secrets/__init__.py",
+            "src/Secrets.py",
+            "src/SECRETS/__init__.py",
+            "stubs/drivers/secrets.mpy",
+        ):
             with self.subTest(path):
                 self.write(path, "WIFI_PASSWORD = 'hunter2'\n")
                 with self.assertRaisesRegex(ReleaseError, path):

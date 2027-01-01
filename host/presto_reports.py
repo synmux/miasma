@@ -18,6 +18,9 @@ from dataclasses import dataclass
 
 # How often the Prestos report when the config file does not say, as `miasma.network_service` has it.
 REPORT_INTERVAL_SECONDS = 30
+# The least and the most that the Prestos take from the config file, as `miasma.remote_config` has them.
+MIN_REPORT_INTERVAL_SECONDS = 10
+MAX_REPORT_INTERVAL_SECONDS = 3_600
 # How long to wait for the right report at least. With rare reports the wait outlasts two of them, and a minute more.
 REPORT_TIMEOUT_SECONDS = 180.0
 SPARE_SECONDS = 60
@@ -73,6 +76,12 @@ def read_broker(config_text: "str | bytes") -> Broker:
         raise ReportError("the config file names no broker that takes TLS")
     if type(broker.report_interval_seconds) is not int:
         raise ReportError("the config file does not say how often the Prestos report")
+    if not MIN_REPORT_INTERVAL_SECONDS <= broker.report_interval_seconds <= MAX_REPORT_INTERVAL_SECONDS:
+        # They keep to the config that they had, which nothing here knows.
+        raise ReportError(
+            f"the config file has the Prestos report every {broker.report_interval_seconds} s, and they only take "
+            f"{MIN_REPORT_INTERVAL_SECONDS} to {MAX_REPORT_INTERVAL_SECONDS}"
+        )
     if not isinstance(authentication, dict) or authentication.get("enabled") is not True:
         raise ReportError(f"the broker at {broker.host} asks for no login, so anybody could report there")
     return broker

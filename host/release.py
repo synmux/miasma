@@ -99,7 +99,9 @@ def tracked_files(repository: Path, folder: str) -> "list[str]":
     listing = run_git(repository, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder)
     paths = sorted({path for path in listing.split("\0") if path and (repository / path).is_file()})
     for path in paths:
-        if path != "src/secrets.example.py" and any(part.startswith("secrets") for part in PurePosixPath(path).parts):
+        if path != "src/secrets.example.py" and any(
+            part.lower().startswith("secrets") for part in PurePosixPath(path).parts
+        ):
             raise ReleaseError(f"{path} may hold credentials, and git does not ignore it. Move it out of {folder}/.")
     return paths
 
