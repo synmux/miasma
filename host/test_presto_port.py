@@ -131,6 +131,22 @@ class MainTest(unittest.TestCase):
     def test_identify_prints_the_identifier(self):
         self.assertEqual(self.run_main(AUTO_PORT, "identify", ports=[BLUETOOTH, BENCH]), (0, "0abb01\n", ""))
 
+    def test_list_prints_the_identifier_and_port_of_every_presto(self):
+        """It asks nobody to choose, unlike the jobs that talk to one Presto."""
+        cases = (
+            ([BLUETOOTH, BENCH], "0abb01 on /dev/cu.usbmodem1101\n"),
+            ([OTHER_BOARD, BENCH, MOG], "0abb01 on /dev/cu.usbmodem1101\n0abb02 on /dev/cu.usbmodem2201\n"),
+        )
+        for ports, expected in cases:
+            with self.subTest(expected):
+                self.assertEqual(self.run_main("list", ports=ports), (0, expected, ""))
+        self.execv.assert_not_called()
+
+    def test_list_fails_without_a_presto(self):
+        status, output, errors = self.run_main("list", ports=[BLUETOOTH, OTHER_BOARD])
+        self.assertEqual((status, output), (1, ""))
+        self.assertIn("no Presto found", errors)
+
     def test_identify_fails_for_a_port_without_a_serial_number(self):
         status, output, errors = self.run_main("/dev/cu.usbmodem9999", "identify", ports=[BENCH])
         self.assertEqual((status, output), (1, ""))

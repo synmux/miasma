@@ -35,6 +35,7 @@ Agent rules for Miasma, terse by design; `CLAUDE.md` symlinks here. §"X" = the 
 Run everything through `just` (bash recipes, fine from fish); full table in §"Device workflow".
 
 - `setup`: `.venv` and `typings/`, first in a fresh checkout. `check`: ruff, basedpyright, `mpy-cross`, logic and host tests; must pass before every commit. `fix`: ruff fixes and formatting. `test`: logic tests on the MicroPython 1.29 Unix port. `test-host`: `host/` tests.
+- `identify`: prints each connected Presto's identifier and port; never opens the port, so it is safe during a soak.
 - `run [script]`: runs with `src/` mounted at `/remote`, without the boot stage, so no watchdog and no updates; drivers come from `/factory/lib`; no flash write. `reset`: hard reset, runs the boot stage.
 - `set-clock`: DS3231 ← this computer's UTC, checked, then reset; writes the chip, not flash.
 - `screenshot [output]`: PNG in `screenshots/`; stops Miasma, then resets (+1 boot).
@@ -60,7 +61,7 @@ Run everything through `just` (bash recipes, fine from fish); full table in §"D
 - After a device session, `just reset`. After any recipe that resets the Presto, wait a few seconds for USB before the next.
 - Silent and unreachable even by Ctrl-C or a 1200-baud touch: the watchdog should reset it within 16 s. If it doesn't, ask syn to unplug USB-C power. Either way, look for a flash write while the display ran.
 - Never commit `screenshots/`: the engineering network and Wi-Fi test tabs show the network name. Screenshot those tabs only from placeholder sources.
-- With two Prestos plugged in, every USB recipe stops and lists them: set `PRESTO_PORT` to an identifier (§"Which Presto is which") or a port, and never guess which one syn means. Call mpremote through the `justfile`'s `mpremote` or `host/presto_port.py`, never as `mpremote connect auto`, which skips a held Presto and takes the other. `failed to access` means a held port (usually syn's `just logger` or MicroPico), unless a reset just happened. Ask syn to stop the holder; never stop the logger, the editor or their processes yourself.
+- With two Prestos plugged in, every USB recipe but `identify` stops and lists them: set `PRESTO_PORT` to an identifier (§"Which Presto is which") or a port, and never guess which one syn means. Call mpremote through the `justfile`'s `mpremote` or `host/presto_port.py`, never as `mpremote connect auto`, which skips a held Presto and takes the other. `failed to access` means a held port (usually syn's `just logger` or MicroPico), unless a reset just happened. Ask syn to stop the holder; never stop the logger, the editor or their processes yourself.
 
 ## Device code
 

@@ -5,7 +5,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Which Presto the device recipes are for. `auto` is the only one that is plugged in, and with two every recipe stops and
-# lists them. Name one by its identifier, the last six digits of its USB serial number, or by its port:
+# lists them. Name one by its identifier, which `just identify` prints, or by its port:
 # PRESTO_PORT=0abb01 just repl
 presto_port := env("PRESTO_PORT", "auto")
 presto_tool := "uv run --frozen python host/presto_port.py"
@@ -138,6 +138,11 @@ promote:
 # List the serial devices mpremote can see
 devices:
     uv run --frozen mpremote devs
+
+# This never opens the port, so Miasma runs on, and two Prestos are listed rather than refused.
+# Print the identifier of each connected Presto, which the config file's `devices` and PRESTO_PORT take
+identify:
+    @{{ presto_tool }} list
 
 # Open a REPL on the Presto (Ctrl-] or Ctrl-x to leave)
 repl:
