@@ -575,6 +575,9 @@ class Stage(Checkout):
                 with self.assertRaisesRegex(ReleaseError, path):
                     self.stage()
                 (self.repository / path).unlink()
+                if path.endswith("/__init__.py"):
+                    # A Mac ignores case in names, so src/SECRETS would land in a src/secrets that stayed behind.
+                    (self.repository / path).parent.rmdir()
 
     def test_a_bad_clock_stops_it(self):
         def bad_clock():
