@@ -1,10 +1,21 @@
 # Deferred work
 
-Work that somebody put off or noticed in passing, with enough detail to start on it. An agent that defers something, or finds future work, adds it here. An item leaves when it is done: delete it, and let the commit say how it went.
+All of Miasma's open work in one place: what was put off, what is undecided, what nobody has tested, and what somebody noticed in passing. syn asked for it on 2027-01-01. It took over the list on the wiki's old Deferred work page that day, and the items about the code were checked against it again.
 
-The wiki's [Deferred work](https://github.com/synmux/miasma/wiki/Deferred-work) page is the wider list, with decisions, hardware and measurements that go back to before this file. [`humans/TODO.md`](humans/TODO.md) is syn's own roadmap, and nothing here repeats it.
+**To add an item**, put it in the section that fits, with enough detail for somebody else to start on it. Say what it waits for, and where it came from. **When an item is done**, delete it in the commit that finishes it, and let the commit say how it went.
 
-Everything below was written on 2027-01-01. "Waits for" says what has to happen first. Nobody starts an item that waits for syn until syn says so.
+The heading above an item says how it stands. Nobody starts an item that waits for syn until syn says so. The links lead to the pages that hold the detail, so follow them before you act. R1, R2 and so on are syn's private notes in Basic Memory, which [Research notes](#research-notes) lists by title.
+
+- [Before Mog's Presto leaves](#before-mogs-presto-leaves)
+- [Decisions that wait on syn](#decisions-that-wait-on-syn)
+- [Measurements and tests not yet done](#measurements-and-tests-not-yet-done)
+- [Designed or planned, not built](#designed-or-planned-not-built)
+- [Tech debt in the code and tools](#tech-debt-in-the-code-and-tools)
+- [Documentation that has fallen behind](#documentation-that-has-fallen-behind)
+- [Accepted limitations](#accepted-limitations)
+- [Dates to remember](#dates-to-remember)
+
+syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. It covers the smart plug, Mog's pressure bands, a display for the progress of an update, automatic gain for the light sensor, a baseline for the gas readings, more things to warn about, and the lightning display. Nothing here repeats it, and it is not an instruction to an agent.
 
 ## Before Mog's Presto leaves
 
@@ -18,19 +29,20 @@ The live file has no `devices` yet, so no Presto has a name, and `just promote` 
 
 **Waits for:** both Prestos on one computer, and `devices` in the live file.
 
-Telling two Prestos apart has only run in tests. Still to try:
+One Presto at a time works: on 2027-01-01 the second one installed `04f5e00` with `PRESTO_PORT` set, and went by its identifier in the log, because the live file has no names yet. Still to try:
 
+- a name from the live file, in the log and in the MQTT messages
 - the hostname that the router shows for each one
 - `just cycle`, `just logger` and `just screenshot` with both plugged in: each must stop and list the two until `PRESTO_PORT` names one
 - `just deploy` with the other Presto's secrets file, which must stop before it writes anything
 - `just release`, then `just promote`, which must wait until `bench` reports the release as confirmed
 - how long `miasma.strict_json.parse_json()` takes on a config file of about 900 bytes. It walks the text byte by byte in the loop's background hook, so it must fit `RUN_BUDGET_MS`. Time it with `time.ticks_us()` under `just run`.
 
-Record the results on the wiki, and close "Two Prestos that tell themselves apart" on its Deferred work page.
+Record the results on the wiki, under [Which Presto is which](https://github.com/synmux/miasma/wiki/Network#which-presto-is-which) and [Two Prestos on one computer](https://github.com/synmux/miasma/wiki/Development#two-prestos-on-one-computer).
 
 ### Cut the power during a real install
 
-**Waits for:** somebody at the plug, or a smart plug or USB hub that a script can switch.
+**Waits for:** somebody at the plug, or the smart plug that syn has ordered, which a script can switch.
 
 Every power cut so far was on the simulated flash of `tests/power_cut_flash.py`. On the second Presto:
 
@@ -48,6 +60,8 @@ The same runs answer two more questions: whether the note in `machine.mem_backup
 No update can replace the boot stage or the factory release, so they get a soak of their own, in the build that leaves. Run `just soak` with that Presto's secrets file, for a night at least. It passes when the boot count stays at 0, the log has no traceback and no restart, and the heartbeat's longest time between watchdog feeds stays well below 16 s.
 
 Two things need longer runs than any so far, and the second Presto can do both. A release published at the start of a soak also covers the monitor's second update check, six hours after the first. A trial that reaches its 24 hours needs a day on which the release can join Wi-Fi but not reach the bucket, for instance with the hostname blocked in the router: it must be set aside, and go on trial again later.
+
+The trial's limits are first guesses: three crashes, ten starts, ten minutes, 24 hours and three tries. They live in the boot stage, so this is also the last chance to change them. [Trial boots and rollback](https://github.com/synmux/miasma/wiki/Over-the-air-updates#trial-boots-and-rollback) explains each one.
 
 ### Restart the access point under it
 
@@ -71,7 +85,78 @@ Firmware v2.0.0 hangs on any flash write once `presto.Presto()` exists, and an u
 - MicroPython 1.30's `mpremote` no longer soft-resets the device before a command. The recipes rely on that reset to stop the display, so check every one of them before the pin moves from 1.29.
 - Show that the fix works before anything depends on it: write to the flash after `Presto()` under `machine.WDT(timeout=8000)`. Until that passes, the rule in AGENTS.md stays, and so does `host/test_flash_writes.py`.
 
-## Hosting
+### Settle the last decisions about updates
+
+**Waits for:** syn, and Mog for the first one.
+
+- What Mog can do on site. Pulling the plug is enough for the design as it stands, but new firmware needs somebody to copy a `.uf2` file from a computer.
+- How the Presto learns new Wi-Fi details. Giving a new router the old name and password needs no code. A second network, read from a file on the microSD card, could come later. It would need a reader that runs before the updater joins Wi-Fi, and a rule for which network to try first.
+- Which firmware the Presto leaves with. The advice is the newest that Pimoroni has released by then, after a soak.
+
+[Open decisions](https://github.com/synmux/miasma/wiki/Over-the-air-updates#open-decisions) has the reasons, and [`OTA.md`](OTA.md#what-ota-cant-fix) says what an update can't fix. Sources: those pages, R14.
+
+## Decisions that wait on syn
+
+These are choices that nobody may make for syn.
+
+### Hardware
+
+- **Where a new board goes.** All eight PCA9548 channels are taken, and no Qw/ST connector is free. A GPIO expander or a sound board therefore needs a shared channel, the PCA9548's breadboard pins, or the passive hub back ahead of the multiplexer. If the hub returns, `Route.__str__`, its test and the routes that `sensor_checks()` and `live_readout_rows()` build all need changes, and the old docs come back by hand, not by a revert. Sources: [I2C addresses](https://github.com/synmux/miasma/wiki/Hardware#i2c-addresses), R3, R4.
+- **Sleep for the PMSA003I.** An I2C GPIO expander on the SET pin can put the sensor to sleep between readings. The page recommends the PCF8574 and waits for the power measurement below. Two details are unchecked: whether the SET diode's drop turns off the charge pump that makes the sensor's 5 V, and how the seesaw board's pins start. The SCD-41's single shot, which `Scd41.start_single_shot()` already sends, could keep the two sensors' current peaks apart. Sources: [PMSA003I sleep mode](https://github.com/synmux/miasma/wiki/Hardware#pmsa003i-sleep-mode), R25.
+- **Sound and the speaker.** Three routes reach a sound level over I2C: an analogue meter through an ADC, a self-contained I2C decibel meter, or a co-processor that reads the SPH0645LM4H. The speaker needs more hardware too. The microSD pins can carry I2S only at the cost of the card, and the source suggests that GPIO 32 and above need a firmware change, which nobody has tested. Miasma has no I2S code. Sources: [Microphone and speaker](https://github.com/synmux/miasma/wiki/Hardware#microphone-and-speaker), R25.
+- **A hardware cure for a stuck bus.** A pulse on the PCA9548's RESET, from a wire on GPIO 0's test pad or from a co-processor that watches the wires, ends a hold that the clock pulses cannot free. The co-processor is designed and unbuilt, and its decision matrix rests on weights that the author chose. The next stuck bus decides it, by showing which wire is held. Sources: [A stuck bus](https://github.com/synmux/miasma/wiki/The-I2C-bus#a-stuck-bus), [A co-processor that resets the bus](https://github.com/synmux/miasma/wiki/The-I2C-bus#a-co-processor-that-resets-the-bus), R1, R2.
+- **A cure for the PMSA003I's torn frames.** Stronger pull-ups on channel 4 might shorten a slow rising edge, and a resistor and capacitor filter on SCL might make it worse. Retries cover the failures today: all 72 of the soak test of 2026-12-19 recovered. Sources: [PMSA003I](https://github.com/synmux/miasma/wiki/PMSA003I), R7, R9.
+- **The bus speed.** syn chose 50 kHz on 2026-12-15. The soak test of 2026-12-16 showed no gain over 100 kHz, and the data manual turned out to allow 100 kHz, so that note asked syn to confirm 50 kHz. No later note or commit records an answer, while AGENTS.md treats 50 kHz as chosen. Whether this is still open is unclear. Sources: [Bus](https://github.com/synmux/miasma/wiki/The-I2C-bus#bus), R6, R7.
+- **The PMSA003I's read interval.** It stays at 10 s unless a soak test says otherwise. One idea is an interval such as 10,250 ms, in a soak test of its own, to see whether the failures follow the SCD-41's measurements. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout), R7.
+- **The sensor co-processor.** [`COPRO.md`](COPRO.md) is the design, for boards that syn ordered on 2026-12-21. Nothing is built. Its "First bench steps" come next, and each stops for syn's review. Before any code, syn decides where the second board's code lives, and which rules in AGENTS.md change, which the document lists. Its "Open questions" are all unanswered. Sources: `COPRO.md`.
+
+### The lightning sensor
+
+- **False strikes.** The AS3935 has counted strikes with no storm: 7 on 2026-12-16, 15 in the soak test of 2026-12-17, and 6 in the soak test of 2026-12-19. The settings for minimum strikes, spike rejection, and the watchdog threshold trade sensitivity for fewer false strikes, and syn has chosen none. The plan of 2026-12-16 was to read a night of raw events first, and those logs now exist. Sources: [Strikes with no storm](https://github.com/synmux/miasma/wiki/AS3935#strikes-with-no-storm), R8, R9, R10.
+- **Options for a noisy room.** A factory-tuned board, a differential I2C link, an outdoor weather-station sensor, a check against Xweather and the rest are researched, and none is chosen for good. syn has tried the differential link on the development Presto since 2026-12-31. Each has unchecked details: the factory-tuned board's addresses, the differential buffer's low level against the PCA9548 and the bus guard, and Xweather's limits and fetch time. Powering the AS3935 down by humidity and pressure is a further idea. Sources: [Options for a noisy room](https://github.com/synmux/miasma/wiki/AS3935#options-for-a-noisy-room), R11.
+
+### Verdicts, light and the screens
+
+- **Gas boundaries.** Gas has a level only when the config file gives `verdicts.gas_kohm`, and syn sets those numbers from the logs of their own Presto. `remote/config.example.json` has held example numbers since 2026-12-31, and the sensor's clean-air reading rose from about 50 to 90 kohm in the two weeks before. The live file has no `verdicts` yet, so nobody has seen a gas tile with a level on the glass. Sources: [Gas](https://github.com/synmux/miasma/wiki/Verdicts#gas), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R17.
+- **Humidity and pressure boundaries.** Both have had a verdict since 2026-12-31, when the config file gives `verdicts.humidity_percent` or `verdicts.pressure_hpa`. syn turned the pressure round the same day, so that high is bad, and the config file's `higher_is_better` can turn any reading but the humidity. The example's pressure boundaries are for sea level, and syn's must allow for the height that Miasma stands at. Nobody has seen the page of six tiles on the glass, or timed how long the Presto takes to draw it. Time a full draw of that page before either key goes into the live file, because it must fit `RUN_BUDGET_MS`. Sources: [Humidity](https://github.com/synmux/miasma/wiki/Verdicts#humidity), [Pressure](https://github.com/synmux/miasma/wiki/Verdicts#pressure), [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file).
+- **The Light page's dark limit.** It sits at 35 mW/m², about 5 lux, and Home's verdict uses 70 mW/m², about 10 lux. In ordinary room light the AS7343 saw about 1 lux at its default gain, so the app may need a higher gain or a longer integration time in dim light. Sources: R19, R20.
+- **The Latte theme.** `miasma.theme` defines Latte, but nothing selects it: Auto means Mocha until syn picks the light levels where Auto switches. A Latte splash needs a wordmark source because only the PNG exists. Sources: [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation).
+- **The touch target.** `touch-min` is 48 px, and 64 px is kinder to a finger at a cost in space. Sources: `touch-min` in [`frontend/design-system/README.md`](frontend/design-system/README.md).
+- **The ambient LEDs.** `Presto(ambient_light=True)` turns them on, and nothing decides what they show. The proposal is the verdict colour, dim and steady. Nobody has measured what they add to the AS7343's readings, either. Sources: [Power](https://github.com/synmux/miasma/wiki/Hardware#power).
+- **PM1 and PM10 on the particles tile.** The tile shows PM2.5 only, although the PMSA003I measures all three. The request is still logged as open. Sources: R20.
+- **Config keys and commands held back.** The retrospective check of 2026-12-18 left five ideas for syn. Three are keys: a theme, the ambient LEDs, and the AS7343's gain and integration time. The other two, a `sync_time` command and a key for the NTP servers, end in a DS3231 write. Sources: R15, R16.
+- **A steadier colour temperature.** The number on the Light page is rounded, and light that sits on a rounding boundary can make it flicker between two values. A hold of 75 K, which only moves the shown number once the light has moved that far, was offered on 2026-12-31 and has no answer. Sources: [pull request 8](https://github.com/synmux/miasma/pull/8).
+
+### Judge each Presto by its own numbers
+
+Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the height that a Presto stands at, and gas resistance differs from sensor to sensor, so numbers that suit one can be wrong for the other. Each Presto knows its name from `devices`, so an entry there could carry `verdicts` of its own that replace the shared ones reading by reading. `parse_config()` would check both. The limits reach the monitor through the `on_config` that `run()` in `src/miasma/app.py` gives to `NetworkService`, which calls `Monitor.apply_verdict_limits()`, so the merge belongs there, once the service's `_apply_config()` has given the Presto its name. The height gives a hint of the location, and the file is public, so syn has to be happy with that first.
+
+### Clean-ups that need syn's approval
+
+- **Stale files on the development Presto.** mpremote never deletes, so `images/bg.png` and `miasma/live_readout_screen.py` are still on the flash. Once that Presto has the boot stage, all of `/miasma`, `/images` and `/lib` are left over too, and nothing reads them. Sources: [Device workflow](https://github.com/synmux/miasma/wiki/Development#device-workflow).
+- **Upstream bug reports.** Nobody has reported the defects in Pimoroni's `breakout_icp10125` and `breakout_as7343` to pimoroni-pico, according to a search on 2026-12-14. Sources: [ICP-10125](https://github.com/synmux/miasma/wiki/ICP10125), [AS7343](https://github.com/synmux/miasma/wiki/AS7343), R5.
+
+## Measurements and tests not yet done
+
+- **The 3.3 V rail.** The PMSA003I and the SCD-41 can together pass the NCP115's 300 mA rating, and nobody has measured the assembled build. A USB-C meter gives the total, and a meter on its amp range in the Qw/ST cable's 3.3 V wire gives the boards' share. An oscilloscope at the PMSA003I's connector, triggered while the SCD-41 measures with Wi-Fi on, shows any dip. The PMSA003I's sleep mode, the co-processor, and the differential link for good all wait on it: two of the link's buffers can take up to 91 mA more. Sources: [Power](https://github.com/synmux/miasma/wiki/Hardware#power), [Where it stands](README.md#where-it-stands), [Untested](https://github.com/synmux/miasma/wiki/Over-the-air-updates#untested), R1, R12, R13.
+- **Soak tests without an oscilloscope.** Two comparisons could point at the rail: the PMSA003I board on a 3.3 V supply of its own, and the SCD-41 in low-power periodic mode. Nobody has run either, nor tried a second supply on the Presto's battery connector. Sources: [Power](https://github.com/synmux/miasma/wiki/Hardware#power), R1.
+- **The cause of the stuck bus of 2026-12-15.** The log cannot show which wire was held or which board held it. Nobody has checked whether the RP2350's I2C controller refuses to start a transfer while SDA is low, and the guard has freed 32 short holds but never met one that lasts. The next stuck bus can show which wire is held. Sources: [A stuck bus](https://github.com/synmux/miasma/wiki/The-I2C-bus#a-stuck-bus), R1, R7.
+- **Why the PMSA003I tears frames.** The torn bytes fit an extra clock edge, which an oscilloscope on SCL at the sensor's connector could confirm. Nobody has checked whether the data manual's 2.7 V is an input threshold, which pull-ups channel 4 has, or whether the other boards filter 50 ns spikes. Nobody has measured how long the sensor takes to boot or found why it takes SDA during the PCA9548's read-back. Sources: [PMSA003I](https://github.com/synmux/miasma/wiki/PMSA003I), [Multiplexer](https://github.com/synmux/miasma/wiki/The-I2C-bus#multiplexer), R7.
+- **The AS3935's antenna tuning.** The wrapper uses 96 pF from DFRobot's examples, and nobody has measured this board. It needs an oscilloscope on the IRQ pin. Sources: [AS3935](https://github.com/synmux/miasma/wiki/AS3935), R10, R11.
+- **The AS3935's register.** Three things are still unknown: whether a read clears a lightning event, as it does a disturber; how long an unread event stays; and whether a disturber replaces an unread strike. No real strike has reached Miasma. A lightning tester might settle the first, but nobody has checked that it works with the SEN0290. A `TODO` in `miasma/sensors/as3935.py` marks the first. Sources: [AS3935](https://github.com/synmux/miasma/wiki/AS3935), [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout), R5, R12.
+- **The AS7343's undocumented behaviour.** The datasheet does not say whether turning SP_EN off and on restarts at the first cycle of SMUX, the chip's sensor multiplexer, how sticky AVALID is, or what the registers keep. Sources: R5.
+- **The DS3231's drift.** Its drift over weeks is unmeasured, and it was 2 s slow both times that network time checked it on 2026-12-17. Network time now corrects it every day. Sources: [DS3231](https://github.com/synmux/miasma/wiki/DS3231), R5, R13.
+- **The `ticks_ms()` wrap.** The tick counter wraps after about 12.4 days, and no soak test has run that long. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console), R12.
+- **A real hang and `drain()`.** The 5 ms wait gets lines out before a C driver blocks, but the bus has not stuck since that wait went in. Sources: [Serial console](https://github.com/synmux/miasma/wiki/The-application#serial-console).
+- **Characters outside ASCII.** `°` draws in bitmap6 at scale 2, `µ` draws blank, and nobody has checked the rest. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout).
+- **Telemetry timings.** Nobody has timed a telemetry build on the Presto. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R8.
+- **A real card that stays busy.** Only the simulated card has stayed busy for longer than `WAIT_LIMIT_MS`, 600 ms. Two real cards came back every time, but neither went that far. No test can make one do it, so look for `microSD card lost: the microSD card was still busy` in the logs. Nobody has tried a card that isn't FAT32 in a real Presto, either: Miasma should say so in the log and run without it. Sources: [A card that fails](https://github.com/synmux/miasma/wiki/Storage#a-card-that-fails).
+- **More than two access points in a scan.** The Wi-Fi test's scan buffer holds about two access points of one name, and nobody has seen what the radio returns when more are in range. Sources: [Scanning without a wait](https://github.com/synmux/miasma/wiki/Network#scanning-without-a-wait).
+- **MicroPico's upload against the flash.** That it would hang a Presto whose display runs comes from reading its source. Nobody has tried it, and a try belongs on the second Presto, under a watchdog. Sources: [Storage and the flash](https://github.com/synmux/miasma/wiki/Storage#storage-and-the-flash).
+- **The bus-reset co-processor's unknowns.** Nobody has checked how a QT Py RP2040 takes 3.3 V with its USB port plugged in. Nobody has checked the pull-up on the PCA9548 board's RST or the level at the PMSA003I's reset input, through its diode, either. Nobody knows either whether freeing the bus lets a hung C driver finish, or whether the bus pull-ups feed boards whose power is cut. They matter only if the co-processor is built. Sources: [A co-processor that resets the bus](https://github.com/synmux/miasma/wiki/The-I2C-bus#a-co-processor-that-resets-the-bus), R2.
+- **Alerts and footnotes in the wiki.** Nobody has tried them there. Sources: [Formatting](https://github.com/synmux/miasma/wiki/Editing-the-wiki#formatting).
+
+## Designed or planned, not built
 
 ### Move the config file to the bucket
 
@@ -84,14 +169,6 @@ The config file is a static file on syn.horse. The releases already live in the 
 3. Change `CONFIG_URL` in `src/miasma/remote_config.py` and in `host/release.py`, and the tests and wiki pages that name the address.
 4. Look at the handshake. The bucket's certificate comes from WE6, and syn.horse's from WE1, which `miasma.trust` holds to cut the longest step from 1460 ms to 628 ms. Once nothing fetches from syn.horse, put WE6 in WE1's place, taken from Google Trust Services and with its SHA-256 in `TRUST_ANCHOR_FINGERPRINTS`.
 5. Keep the copy on syn.horse, and edit both, until every Presto runs the new address.
-
-### Judge each Presto by its own numbers
-
-**Waits for:** a decision by syn.
-
-Both Prestos read one set of `verdicts`. The pressure's boundaries depend on the height that a Presto stands at, and gas resistance differs from sensor to sensor, so numbers that suit one can be wrong for the other. Each Presto knows its name from `devices`, so an entry there could carry `verdicts` of its own that replace the shared ones reading by reading. `parse_config()` would check both. The limits reach the monitor through the `on_config` that `run()` in `src/miasma/app.py` gives to `NetworkService`, which calls `Monitor.apply_verdict_limits()`, so the merge belongs there, once the service's `_apply_config()` has given the Presto its name. The height gives a hint of the location, and the file is public, so syn has to be happy with that first.
-
-## Smaller things
 
 ### Split the history's write to the card
 
@@ -107,10 +184,96 @@ A healthy card sometimes pauses for about 0.1 s while it tidies up. On 2027-01-0
 
 Importing the application takes about 10 s of the 36 s to the first reading, and most of that is compiling source on the Presto. `host/release.py` could run the pinned `mpy-cross -march=armv7emsp`, as `just compile` does, and pack the results. Check that a traceback still names files and lines, that the boot stage and `APPLICATION_PARTS` in `miasma.start` find the modules, and that `FIRMWARE` keeps a release away from a firmware with another `.mpy` version.
 
-### Keep `-dirty` for changes that are in the release
+### Smaller plans
 
-`build_release()` in `host/release.py` adds `-dirty` to the commit for any uncommitted file outside `docs/`. A new archive in `backups/` counts, so the second `just cycle` in a row marks a clean build as dirty. Leave `backups/` out, as `_without_wiki()` does for the wiki, and add a case to `host/test_release.py`.
+- **Updates for the co-processor.** COPRO.md has no plan for updating the co-processor's own files. If it goes to Mog, it needs a boot stage and releases of its own, with the Presto passing its pack over the UART. Sources: [`COPRO.md`](COPRO.md).
+- **The colour temperature on real light.** Since 2026-12-31 the Light page and Home's light tile show a colour temperature, and `verdicts.light_kelvin` judges by it when the config file gives boundaries. Nobody has checked the number against a lamp of known temperature. syn's tunable lamp favours ESPHome's matrix, which Miasma prefers, over Miasma's own, and daylight sits close to where it should with it, but nobody recorded that lamp's range, and both matrices probably read it too high. A halogen bulb at its rated voltage is the easiest, near 2700 K to 3000 K. Sources: [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix), [Light](https://github.com/synmux/miasma/wiki/Verdicts#light), R20.
+- **The bands' relative scale.** `PEAK_RESPONSIVITY_COUNTS` puts every band on one scale. Read together, the datasheet's Figures 8 and 11 suggest that it overstates the light at 405 nm and 425 nm by three or four times, and the near infrared by about six, and understates 745 nm by about four. That would skew the Light page's chart and, slightly, the blue share. It does not touch the colour temperature. Changing it means recalibrating `BLUE_SHARE_LIMITS`, and nobody has seen the skew on real light. Sources: `frontend/tools/light_model.py`.
+- **Light calibration on the device.** syn plans a calibration from the engineering screen, with the curves stored on the microSD card. `miasma.light_matrix` looks for a calibrated matrix first, but only on the flash, which nothing may write while the display runs, so the calibration needs a path on the card. Sources: [Light](https://github.com/synmux/miasma/wiki/Verdicts#light), [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix), R19.
+- **A gas baseline.** A baseline that learns the room's clean air could replace fixed gas boundaries. The idea on record tracks the logarithm of the resistance from 30 minutes after start-up and catches excursions in both directions. The plan promotes it only once four weeks of logs show that it catches real events and stays quiet through showers and cooking. Sources: [Gas](https://github.com/synmux/miasma/wiki/Verdicts#gas), R12, R18.
+- **A readout that stops reopening a sticky channel.** After a PCA9548 reset, a board that keeps holding its wire sticks the bus again at its row's next retry. Nobody has written a readout that stops reopening such a channel. Sources: [A co-processor that resets the bus](https://github.com/synmux/miasma/wiki/The-I2C-bus#a-co-processor-that-resets-the-bus).
+- **A touch interrupt.** A tap or swipe that falls wholly inside a blocking sensor read is lost, about 6% of short taps by estimate. The FT6236's INT pin, GPIO 32, and the driver's interrupt mode could catch them, and nobody has tried it. Sources: [Navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation#navigation), R19.
+- **A compass heading.** The LIS3MDL reports the field with the board's offsets in it, 65.3 µT against about 49 µT expected on 2026-12-14. A heading needs offset calibration and tilt correction from the LSM6DSOX, and the wrapper leaves both to an application that does not exist yet. Sources: [LIS3MDL](https://github.com/synmux/miasma/wiki/LIS3MDL), R5.
+- **A flash that refuses writes.** `host/test_flash_writes.py` stops Miasma's own code from writing to the flash while the display runs, and can't see inside a library. A block device in front of the flash that refuses writes and erases could. Mounting it read-only isn't enough, because making a folder and overwriting a file still erase. syn chose the test without the block device on 2027-01-01. Sources: [pull request 15](https://github.com/synmux/miasma/pull/15).
 
-### Answer DevSkim on the older lines
+## Tech debt in the code and tools
 
-About 60 lines from before the scanner was added match its rules, and it reports them whenever a pull request touches their files. Run it over `main` once, fix what is real, and give the rest an inline `DevSkim: ignore` comment with the rule's number, which is what syn chose for the lines found on 2027-01-01. `host/release.py` has examples.
+- **History lost on a planned restart.** The `restart` command, and a restart for an update, flush the log and the card log, then reset without saving the history, so up to 15 minutes of minute means go. A save goes to the card, which is safe while the display runs. Sources: `finish_before_restart()` in [`src/miasma/app.py`](src/miasma/app.py), R15.
+- **The card log's flush grows with its file.** Each flush opens the day's file again, and the file system walks its clusters to the end. Opening a 9.7 MB day file took 44 ms on 2026-12-20, and a 19.5 MB one 66 ms. An append of 2.6 KB took 44 ms to a new file and about 72 ms to one of 8 MB, about 3 ms more for each MB. A flush has an idle call to itself, but a busy day's file reached 19.5 MB on 2026-12-17. Hourly files, or a file kept open between flushes, would hold the cost flat. Sources: [How a page is drawn](https://github.com/synmux/miasma/wiki/Screens-and-navigation#how-a-page-is-drawn).
+- **An uncaught touch error.** After 10 failed reads the FT6236 driver raises `OSError` from `touch_poll()`, `update()` and `partial_update()`, and nothing in Miasma catches it, so Miasma crashes. The boot stage restarts it, and a panel that never answers then crashes every release in turn, as [Trial boots and rollback](https://github.com/synmux/miasma/wiki/Over-the-air-updates#trial-boots-and-rollback) says. Sources: [The application](https://github.com/synmux/miasma/wiki/The-application).
+- **A timed call announced as untimed.** In `Scd41.wake()`, the wake-up command goes through `machine.I2C`, which has a timeout, but `_run()` defaults to `untimed=True`. So the console logs a no-timeout call that is not one, and the guard waits 5 ms more. The fix is to pass `untimed=False` for that one call. Sources: `Scd41.wake()` and `_run()` in [`src/miasma/sensors/scd41.py`](src/miasma/sensors/scd41.py), [SCD-41](https://github.com/synmux/miasma/wiki/SCD41), R21.
+- **The AS3935's settings are never rechecked.** A chip that resets on its own loses its tuning and calibration, and `poll()` never reads its settings back. Sources: [`src/miasma/sensors/as3935.py`](src/miasma/sensors/as3935.py), R10.
+- **Home's interference notice ignores noise.** The notice counts disturbers only, so a run of "noise too high" events leaves Home silent. Sources: `home_notice()` in [`src/miasma/views.py`](src/miasma/views.py), R8.
+- **The DS3231's 32 kHz output.** The output is on from power-up, and the Presto does not use it. Nothing calls `set_32khz_output(False)`, which saves a little current. Sources: [DS3231](https://github.com/synmux/miasma/wiki/DS3231).
+- **"wrong password" in the log.** `FAILURE_REASONS` in `src/miasma/wifi.py` words the radio's status -3 as "wrong password", but the radio gives that status for any authentication that fails. Four logs of the second Presto, from the night of 2026-12-31 and the day after, show a first join that failed with it and a next one that worked with the same password. A wording like the Wi-Fi test's, "authentication failed: wrong password, or its messages were lost", would not mislead. `tests/test_wifi.py` looks for the two words. Sources: [The Wi-Fi test](https://github.com/synmux/miasma/wiki/Network#the-wi-fi-test).
+- **A slow run of the screen has no name.** The heartbeat says only `slowest run 703 ms by screen`, which can be a page drawn in full, a write to the card or a refresh. The first card's three slow calls on 2027-01-01, and some of up to 484 ms the night before, stay unexplained for that reason. `Ui.idle()` knows which job it did and could return its name, for `note_activity()` in `src/miasma/live_readout.py` to log, such as `screen (card)`. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout), [A card that fails](https://github.com/synmux/miasma/wiki/Storage#a-card-that-fails).
+- **Repeated failure announcements.** A row whose build succeeds and whose read then fails the same way announces the failure at every retry, as [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout) records. The audit of 2026-12-15 left that to syn, and no answer is on record. Sources: R21.
+- **The allocation rate.** By the soak test of 2026-12-19 Miasma allocated about 2.5 MB a minute. `CollectionSchedule` keeps the collections out of the rows' way, but nothing has reduced the allocation. On 2026-12-20 the screen's refresh worked out Home's regions again every second, in about 55 ms, whether anything had changed, which makes it one place to look. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout), R9.
+- **`just commit` after `just up`.** After `just up` has brought newer wiki commits, `docs/` sits on no branch and its local `master` is behind, so `just commit` refuses a change to the wiki until somebody runs `git -C docs switch master` and `git -C docs merge --ff-only origin/master`. `switch_wiki_to_master()` in `host/commit_and_push.py` could do that itself when `master` is an ancestor of the commit that `docs/` is on, because moving it forward then loses nothing. `git -C docs switch -C master` at that commit keeps the uncommitted changes. Add the case to `host/test_commit_and_push.py`, next to the one that refuses a `master` with commits of its own, and take the two commands out of [Update a checkout](https://github.com/synmux/miasma/wiki/Development#update-a-checkout).
+- **Releases called `-dirty` because of a backup.** `build_release()` in `host/release.py` adds `-dirty` to the commit for any uncommitted file outside `docs/`. A new archive in `backups/` counts, so the second `just cycle` in a row marks a clean build as dirty. Leave `backups/` out, as `_without_wiki()` does for the wiki, and add a case to `host/test_release.py`.
+- **The LIS3MDL driver is archived.** jposada202020 has archived the repository and marked the driver deprecated, so it gets no fixes. If it disappears, its files move into `src/micropython_lis3mdl/`, and ruff's complaints about them need fixing or excluding. Sources: [Drivers for the bill of materials](https://github.com/synmux/miasma/wiki/The-Presto#drivers-for-the-bill-of-materials).
+- **The LSM6DSOX driver has no pin of its own.** It follows `micropython_lib_ref`, so it moves only with the firmware's micropython-lib unless it gets its own ref. Sources: [Drivers for the bill of materials](https://github.com/synmux/miasma/wiki/The-Presto#drivers-for-the-bill-of-materials).
+- **Names-only stubs.** The 43 generated stubs in `stubs/device/` carry a `TODO` to replace their placeholder signatures, and real signatures come only from hand-written stubs. `tools/describe_modules.py` also has a `TODO` for unit tests of its rendering functions. Sources: [`tools/describe_modules.py`](tools/describe_modules.py), [How imports resolve](https://github.com/synmux/miasma/wiki/Development#how-imports-resolve).
+- **The sensor check screen has no test.** Its layout is checked only on the Presto. Sources: [Screenshots and tests](https://github.com/synmux/miasma/wiki/Screens-and-navigation#screenshots-and-tests).
+- **Unused WebSocket ports.** `remote/config.example.json` still lists the `ws` ports, which the TCP-only MQTT client never uses. Sources: [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file), R13.
+- **The mpstubs project manager.** The MicroPython project manager was set aside on 2026-12-10 because it fell inside the 7-day cooldown. It has cleared the cooldown since, and nobody has looked again. Sources: [Package managers](https://github.com/synmux/miasma/wiki/Development#package-managers).
+- **DevSkim's matches on older lines.** About 60 lines from before the scanner was added match its rules, and it reports them whenever a pull request touches their files. Run it over `main` once, fix what is real, and give the rest an inline `DevSkim: ignore` comment with the rule's number, which is what syn chose for the lines found on 2027-01-01. `host/release.py` has examples.
+- **The DevSkim action's pin.** The workflow pins the action by commit, but the note of 2026-12-17 found that its Dockerfile uses floating tags, so the pin does not fix what runs. Nobody has checked the version in use now. Sources: R24.
+
+## Documentation that has fallen behind
+
+- **The Verdicts page's last caveat.** [Caveats](https://github.com/synmux/miasma/wiki/Verdicts#caveats) says that no log yet holds the gas, CO2, temperature, or humidity values over time. The soak logs since 2026-12-17 hold every row's values every 30 s: the card log of that night has 1,105 BME690 value lines. Sources: [Caveats](https://github.com/synmux/miasma/wiki/Verdicts#caveats), [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout), `logs/card-20261217.txt` on syn's computer.
+- **The AS3935 page's options.** The table under [Options for a noisy room](https://github.com/synmux/miasma/wiki/AS3935#options-for-a-noisy-room) lists Wi-Fi as missing for an outdoor sensor, and the paragraph after it makes the Xweather check wait on Wi-Fi. Miasma has had Wi-Fi since 2026-12-17. The page also describes the differential link as untried, and syn has used one since 2026-12-31. Sources: [Options for a noisy room](https://github.com/synmux/miasma/wiki/AS3935#options-for-a-noisy-room), [Network](https://github.com/synmux/miasma/wiki/Network), R11.
+- **Old hardware in the research notes.** Several research notes describe wiring and power that have gone: the passive hub, the Qw/ST Pad, the battery, the OLED, and a BME280. Only R4 warns that older notes describe the earlier wiring. Sources: R4, R5, R25, R26, R27.
+
+## Accepted limitations
+
+The design accepts these as they stand. They are here so that nobody reports them as new.
+
+- **TLS handshakes block.** mbedtls does each step of a handshake in one call, which took up to about 0.7 s, past `RUN_BUDGET_MS`, and the longest network tick seen was 1.3 s, during a CA fetch or a handshake. syn accepted a stall of about 2 s every 10 minutes on 2026-12-17, and an AS3935 poll can wait behind it. Sources: [How it shares the loop](https://github.com/synmux/miasma/wiki/Network#how-it-shares-the-loop), R13.
+- **Long runs that delay the AS3935.** An AS7343 read that never gets a result holds the loop for about 1150 ms. After a failure, a rebuild can push an AS3935 poll to about 830 ms after the last one. Sources: [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout).
+- **Lost commands.** Commands travel at QoS 0, so one sent while the Presto has no MQTT session is lost. A Presto with no config file loaded takes no command at all, `check_config` included, until a routine check loads the file. Sources: [Commands](https://github.com/synmux/miasma/wiki/Network#commands), R16.
+- **History in RAM.** While no microSD card works, the history lives in RAM and a restart loses it. Sources: [Storage](https://github.com/synmux/miasma/wiki/Storage).
+- **A history saved ahead of the clock is replaced.** When the clock is behind the time of the saved history, Miasma refuses the file and replaces it at the next save, so a day of charts goes. That needs a DS3231 that is wrong by more than the time since the save, because the save got its time from the same clock. Keeping the file until the clock catches up would need a rule for a date far in the future, which would otherwise stop every save. Sources: [History](https://github.com/synmux/miasma/wiki/Conditions-and-history#history), a review of [pull request 18](https://github.com/synmux/miasma/pull/18).
+- **The card log starts late.** Lines wait in RAM until the clock is set, so a boot that hangs during the splash screen or the sensor check leaves nothing on the card. Sources: [The card log](https://github.com/synmux/miasma/wiki/Storage#the-card-log), R8.
+- **Sensor caveats.** The SCD-41's self-calibration assumes a weekly airing. The PMSA003I reads high outdoors, and Miasma applies no correction. The AS7343's irradiance is rough. Sources: [Caveats](https://github.com/synmux/miasma/wiki/Verdicts#caveats), [AS7343](https://github.com/synmux/miasma/wiki/AS7343).
+- **Fixed ambient temperature for the BME690's heater.** The binding fixes it at 20 °C, so the plate's real temperature drifts as the room warms or cools. Sources: [BME690](https://github.com/synmux/miasma/wiki/BME690).
+- **Small timing slips.** About 1 in 50 LIS3MDL reads mixes axes from two samples, `save_system_clock()` can leave the DS3231 up to a second behind, and the PMSA003I's settling countdown runs again after a reset of the Presto alone. Sources: [LIS3MDL](https://github.com/synmux/miasma/wiki/LIS3MDL), [DS3231](https://github.com/synmux/miasma/wiki/DS3231), [Live readout](https://github.com/synmux/miasma/wiki/The-application#live-readout).
+
+## Dates to remember
+
+- **WE1 expires on 2029-02-20.** `miasma.trust` trusts syn.horse's issuing intermediate, WE1, to speed up the handshake. Remove it when syn.horse moves to another issuer, and by 2029-02-20 at the latest. Sources: [HTTPS](https://github.com/synmux/miasma/wiki/Network#https), R13.
+
+## Research notes
+
+syn's private notes in Basic Memory, by title, with the date each was last updated:
+
+- R1: Miasma stuck I2C bus in the overnight soak test and the bus guard (2026-12-16)
+- R2: Miasma co-processor that resets a stuck I2C bus (2026-12-15)
+- R3: Miasma passive I2C hub, and how to bring it back for a GPIO expander (2026-12-15)
+- R4: Miasma wiring without the Qw-ST Pad and passive hub (2026-12-15)
+- R5: Miasma sensor driver audit and datasheet facts for MicroPython wrappers (2026-12-14)
+- R6: Miasma PMSA003I driver port and frame measurements (2026-12-16)
+- R7: Miasma overnight soak test of 2026-12-16 and PMSA003I torn frames (2026-12-16)
+- R8: Miasma overnight soak test of 2026-12-17 from the card log (2026-12-19)
+- R9: Miasma overnight soak test of 2026-12-19 and the slow history load (2026-12-19)
+- R10: Miasma AS3935 false lightning strikes (2026-12-16)
+- R11: Lightning detection options resilient to electrical noise (2026-12-16)
+- R12: Miasma live readout design and Presto timing measurements (2026-12-15)
+- R13: Miasma Wi-Fi, HTTPS config and MQTT groundwork (2026-12-18)
+- R14: Miasma over-the-air update design and MicroPython OTA research (2026-12-15)
+- R15: Miasma retrospective config keys and MQTT commands check (2026-12-18)
+- R16: Miasma AGENTS rule for config keys and MQTT commands (2026-12-19)
+- R17: Miasma configurable verdict thresholds design (2026-12-18)
+- R18: Miasma verdict thresholds and their sources (2026-12-17)
+- R19: Miasma four-page UX and engineering screen (2026-12-19)
+- R20: Miasma design system with Catppuccin Latte, Mocha and lime (2026-12-16)
+- R21: Miasma README and AGENTS claim audit against the code (2026-12-15)
+- R22: Miasma AGENTS and README split into docs (2026-12-19)
+- R23: GitHub wiki format and Miasma's docs move into the wiki (2026-12-19)
+- R24: Dependabot for uv projects needs the uv ecosystem only (2026-12-17)
+- R25: Pimoroni Presto spare pins, LiPo Amigo Pro charge current, and I2C sound options (2026-12-14)
+- R26: Presto BME280 reads -40.0C behind PCA9548 mux - address collision at 0x76 (2026-12-10)
+- R27: MicroPython drivers for SSD1306 OLED, LSM6DSOX and LIS3MDL IMU, and MAX17048 on the Presto (2026-12-14)
+- R28: Miasma sensor check screen and Presto MicroPython findings (2026-12-14)
+- R29: Miasma AGENTS prompt audit against Claude Opus 5.5 (2026-12-19)

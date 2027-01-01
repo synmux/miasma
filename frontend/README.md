@@ -85,13 +85,7 @@ What is left is under "Open decisions" below. syn confirmed the touch behaviour 
 
 ## Open decisions
 
-These are syn's to make. The design system names a placeholder for each and says so.
-
-- Where the dark limit for the Light page should sit. 35 mW/m² over the visible bands is about 5 lux, and Home's verdict uses a floor of its own, 70 mW/m², about 10 lux. At the wrapper's default gain the blue bands count very little near 35 mW/m², so the app may need to raise the gain or the integration time in dim light.
-- The AS7343 light levels where Auto switches between Latte and Mocha. Until they exist, Auto means Mocha.
-- Whether the splash, which stays dark, needs a Latte version. That needs a wordmark source, and only the PNG exists.
-- `touch-min` is 48 px. A 64 px target is kinder to a finger and costs space.
-- What the ambient LEDs show, if anything. The proposal is the verdict colour, dim and steady.
+Five are syn's to make: the dark limit for the Light page, the light levels where Auto switches between Latte and Mocha, a Latte splash, the size of a touch target, and what the ambient LEDs show. The design system names a placeholder for each and says so. [`DEFERRED.md`](../DEFERRED.md#verdicts-light-and-the-screens) has the details.
 
 ## Licence
 

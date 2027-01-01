@@ -34,8 +34,7 @@ Last updated: 2027-01-01
 | Find a `just` recipe or a pinned firmware commit       | `justfile`                        | Every task, plus the refs for the firmware, stubs and third-party drivers                                                                                                                               |
 | Write a test for a stuck, missing or lying board       | `tests/fake_boards.py`            | Builds the whole bus as wired from the `fake_*.py` chips                                                                                                                                                |
 | Look up measurements, history or a design reason       | `docs/Home.md`                    | Index of the wiki, a git submodule                                                                                                                                                                      |
-| See what is undecided or untested                      | `docs/Deferred-work.md`           | Open decisions, untested items and tech debt, each with a status                                                                                                                                        |
-| Pick up work that was put off                          | `DEFERRED.md`                     | How to start each item and what it waits for; whoever defers work adds to it                                                                                                                            |
+| See what is undecided, untested or put off             | `DEFERRED.md`                     | The only list of open work, with how to start on each item and what it waits for; whoever defers work adds to it                                                                                        |
 | Understand over-the-air updates                        | `OTA.md`                          | The short version, with the reasons; `docs/Over-the-air-updates.md` has the detail                                                                                                                      |
 | Read the co-processor design                           | `COPRO.md`                        | Findings for a bus-resetting sensor co-processor; nothing is built                                                                                                                                      |
 
@@ -197,4 +196,4 @@ Last updated: 2027-01-01
 - `CLAUDE.md` is a symlink to `AGENTS.md`, which holds the rules for agents; this file holds only the map.
 
 <!-- 📌-prefixed lines are manual notes, preserved across atlas updates -->
-<!-- atlas-hash:91807c862196 -->
+<!-- atlas-hash:f9c02e84c42e -->
