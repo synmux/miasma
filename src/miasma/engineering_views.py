@@ -332,6 +332,7 @@ def mqtt_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
             lines.append(("auth", "missing from secrets.py", BAD))
     else:
         lines.append(("auth", "none", NORMAL))
+    lines.append(("device", network.device.label(), NORMAL))
 
     lines.append(("Session", "", HEADING))
     session = link.session

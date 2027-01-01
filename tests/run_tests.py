@@ -69,7 +69,7 @@ def main():
     for module_name in discover_test_modules():
         passed_count, failures = run_test_module(module_name)
         # Let go of the module and everything its tests built, so that each module starts with as much heap as the
-        # first. The Unix port's default heap is 2 MB, and the TLS contexts that some tests build take tens of KB.
+        # first. `just test` gives the Unix port a heap of 4 MB, and the TLS contexts that some tests build take tens of KB.
         sys.modules.pop(module_name, None)
         gc.collect()
         total_passed += passed_count

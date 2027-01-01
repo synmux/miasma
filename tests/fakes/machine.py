@@ -35,10 +35,18 @@ SD_CHIP_SELECT_PIN = 39
 # The card in the slot, a fake_sd_card.FakeSdCard, or None.
 sd_card_slot = None
 
+# The chip's unique ID, made up. The last six digits are the Presto's identifier in `miasma.device_identity`.
+UNIQUE_ID = b"\x4f\x1c\x2a\x7b\xe9\x0a\xbb\x01"
+
 _lines = None
 _open_drain_pins = set()
 # Every I2C built since the test started, as (bus_id, sda, scl, freq), so a test can count how often the bus reopened.
 i2c_constructions = []
+
+
+def unique_id() -> bytes:
+    """The RP2350's unique ID, 8 bytes."""
+    return UNIQUE_ID
 
 
 def connect_lines(lines):

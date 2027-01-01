@@ -6,8 +6,9 @@ own schedule and runs the screen between reads, as `miasma.ui` describes.
 
 Wi-Fi, the config file on syn.horse and MQTT run from the loop's background hook, as `miasma.network_service`
 describes, and the heartbeat gains a `network:` line. MQTT carries the telemetry, every 30 s unless the config file
-says otherwise, and a copy of every console line, unless the config file switches that off. Commands arrive on the MQTT
-commands topic, as `miasma.commands` describes: `restart` restarts the Presto, and `check_config` and `check_update`
+says otherwise, and a copy of every console line, unless the config file switches that off. Each message names the
+Presto that sent it, as `miasma.device_identity` describes. Commands arrive on the MQTT commands topic, for one Presto or
+for all, as `miasma.commands` describes: `restart` restarts the Presto, and `check_config` and `check_update`
 check the config file and the newest release at once. Without Wi-Fi credentials in secrets.py the network stays off, and
 the rest runs as before.
 
@@ -18,8 +19,6 @@ network, MQTT, the system and the console's latest lines, from the EngineeringSo
 Started by the boot stage, Miasma also looks for updates every six hours, as `miasma.update_check` describes, and
 restarts for one behind a page that says so. `miasma.updater` has installed it by the time the display starts again.
 """
-
-import binascii
 
 import machine
 from micropython import const
@@ -33,6 +32,7 @@ from miasma.card_log import CardLog
 from miasma.commands import CHECK_CONFIG, CHECK_UPDATE, RESTART, CommandHandler
 from miasma.console import add_line_sink, drain, log, running_ms
 from miasma.credentials import mqtt_credentials, update_credentials, wifi_credentials
+from miasma.device_identity import DeviceIdentity, read_unique_id
 from miasma.dns import name_server
 from miasma.engineering_views import EngineeringSources
 from miasma.heap import CollectionSchedule
@@ -59,7 +59,7 @@ from miasma.trust_bundle import TrustBundle
 from miasma.ui import Ui
 from miasma.update_check import UpdateCheck
 from miasma.update_page import show_update_page
-from miasma.wifi import WifiLink, open_station
+from miasma.wifi import WifiLink, name_station, open_station
 from miasma.wifi_events import RadioTrace
 from miasma.wifi_test import WifiTest
 
@@ -70,12 +70,6 @@ if TYPE_CHECKING:
 # Relative to the src/ root, which is the working directory under both `just run` and a deployed boot.
 SPLASH_IMAGE_PATH = "images/splash.png"
 SPLASH_DURATION_MS = const(10_000)
-# How much of the RP2350's unique ID the telemetry carries: enough to tell syn's two Prestos apart.
-DEVICE_ID_DIGITS = const(6)
-
-
-def _unique_id() -> str:
-    return binascii.hexlify(machine.unique_id()).decode()
 
 
 def _update_check(wifi: "tuple[str, str] | None") -> "UpdateCheck | None":
@@ -90,6 +84,7 @@ def _update_check(wifi: "tuple[str, str] | None") -> "UpdateCheck | None":
 
 def _start_network(
     credentials: "tuple[str, str] | None",
+    device: DeviceIdentity,
     monitor: Monitor,
     log_relay: "LogRelay | None",
     on_network_time: "Callable[[int], object]",
@@ -103,18 +98,17 @@ def _start_network(
     ssid, password = credentials
     wifi = WifiLink(open_station(), ssid, password)
     wifi_test = WifiTest(wifi, RadioTrace(wifi.wlan))
-    unique_id = _unique_id()
-    device_id = unique_id[-DEVICE_ID_DIGITS:]
 
     def telemetry() -> bytes:
         epoch_s = monitor.now_s() if monitor.clock_set else None
-        return telemetry_payload(monitor.conditions, running_ms() // 1000, epoch_s, release.fields(), device_id)
+        return telemetry_payload(monitor.conditions, device, running_ms() // 1000, epoch_s, release.fields())
 
     network = NetworkService(
         wifi_test,
         clock_ready=lambda: monitor.clock_set,
+        device=device,
         # The client identifier holds the whole unique ID, so that no two Prestos share one on a broker.
-        mqtt=MqttLink("miasma-" + unique_id, credentials=mqtt_credentials()),
+        mqtt=MqttLink("miasma-" + device.unique_id, credentials=mqtt_credentials()),
         telemetry=telemetry,
         log_relay=log_relay,
         network_time=NetworkTime(),
@@ -149,7 +143,8 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
         log_relay = LogRelay()
         add_line_sink(log_relay.add)
     reset_cause = machine.reset_cause()
-    log(f"starting Miasma {VERSION}, reset cause {reset_cause}")
+    device = DeviceIdentity(read_unique_id())
+    log(f"starting Miasma {VERSION} on Presto {device.identifier}, reset cause {reset_cause}")
     card_mounted = mount_sd_card()
     # A card that never finishes starting takes about four seconds.
     boot_link.feed()
@@ -160,6 +155,8 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     release = ReleaseReport(boot_link.current(), read_last_crash(card_mounted), _update_check(credentials))
     for line in release.log_lines():
         log(line)
+    # Presto() starts the Wi-Fi chip, which takes the name that it has then.
+    name_station()
     presto = Presto(full_res=True, ambient_light=True)
     # `just screenshot` finds the display here after it stops Miasma, as `miasma.screenshot` explains.
     remember_for_screenshot(presto)
@@ -213,7 +210,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
         clock_restored()
         clock_save.request()
 
-    started = _start_network(credentials, monitor, log_relay, network_time_set, release)
+    started = _start_network(credentials, device, monitor, log_relay, network_time_set, release)
     network = None
     if started is not None:
         network, wifi_test = started
@@ -256,7 +253,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
             it installs comes from the signed manifest, never from the command."""
             started_network.request_update_check()
 
-        commands = CommandHandler({RESTART: restart, CHECK_CONFIG: check_config, CHECK_UPDATE: check_update})
+        commands = CommandHandler({RESTART: restart, CHECK_CONFIG: check_config, CHECK_UPDATE: check_update}, device)
         sources.commands = commands
         network.on_message = commands.handle
         network.on_update = restart_for_update

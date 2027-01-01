@@ -243,3 +243,10 @@ WITH_HIGH_PRESSURE_BETTER = WITH_VERDICT_LIMITS.replace(
 # the tests for it need. `remote/config.example.json` shows the key at its default, false.
 WITH_COMMANDS_ALLOWED = PUBLISHED.replace('{\n  "mqtt": {', '{\n  "allow_commands": true,\n  "mqtt": {', 1)
 assert WITH_COMMANDS_ALLOWED != PUBLISHED
+
+# A file that is not one syn published: the file of 2026-12-18 with the optional top-level key `devices`, which names
+# each Presto by its identifier, as the tests for it need. The identifiers are made up.
+WITH_DEVICE_NAMES = PUBLISHED_WITH_AUTH.replace(
+    '{\n  "mqtt": {', '{\n  "devices": {\n    "0abb01": "bench",\n    "0abb02": "mog"\n  },\n  "mqtt": {', 1
+)
+assert WITH_DEVICE_NAMES != PUBLISHED_WITH_AUTH

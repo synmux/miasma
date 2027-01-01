@@ -10,7 +10,7 @@ JSON reader accepts.
 
 An example, shortened to two quantities:
 
-    {"device":"miasma","id":"0abb01","version":"0.1.0","release":{"sequence":1798761600,"standing":"confirmed",
+    {"device":"bench","id":"0abb01","version":"0.1.0","release":{"sequence":1798761600,"standing":"confirmed",
      "last_run":"restarted","last_install":null,"last_crash":null,"update_problem":null,"waiting":null,
      "rejected":null},"time":"2026-12-17T20:30:00Z","uptime_s":312,
      "quantities":{"temperature":{"value":21.23,"unit":"°C","source":"BME690","age_s":1,"stale":false,
@@ -18,7 +18,8 @@ An example, shortened to two quantities:
      "particles_settling_s":0,"light":null,
      "lightning":{"storm_distance_km":null,"disturbers_last_minute":0,"last_strike":null}}
 
-`id` tells two Prestos on one topic apart. `release` is null without a boot stage, as under `just run`, and
+`device` and `id` tell two Prestos on one topic apart: the name that the config file gives this one, and its
+identifier, as `miasma.device_identity` describes. Until the file has loaded, both hold the identifier. `release` is null without a boot stage, as under `just run`, and
 `miasma.release_report` explains its fields. `time` is null until the DS3231 has set the clock.
 """
 
@@ -36,6 +37,7 @@ from miasma.views import UNITS
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from miasma.conditions import Conditions
+    from miasma.device_identity import DeviceIdentity
 
 TELEMETRY_INTERVAL_MS = const(30_000)
 # Decimal places in the telemetry, about each sensor's resolution. 0 sends a whole number.
@@ -113,16 +115,16 @@ def _lightning(conditions: "Conditions") -> dict:
 
 def telemetry_document(
     conditions: "Conditions",
+    device: "DeviceIdentity",
     uptime_s: int,
     epoch_s: "int | None",
     release: "dict | None" = None,
-    device_id: "str | None" = None,
 ) -> dict:
-    """Everything that the telemetry message holds. `epoch_s` is UTC seconds, or None until the clock is set. `release`
-    is `miasma.release_report`'s, and `device_id` tells this Presto from another on the same topic."""
+    """Everything that the telemetry message holds. `device` is this Presto. `epoch_s` is UTC seconds, or None until
+    the clock is set. `release` is `miasma.release_report`'s."""
     return {
-        "device": "miasma",
-        "id": device_id,
+        "device": device.name,
+        "id": device.identifier,
         "version": VERSION,
         "release": release,
         "time": None if epoch_s is None else utc_stamp(epoch_s),
@@ -136,11 +138,11 @@ def telemetry_document(
 
 def telemetry_payload(
     conditions: "Conditions",
+    device: "DeviceIdentity",
     uptime_s: int,
     epoch_s: "int | None",
     release: "dict | None" = None,
-    device_id: "str | None" = None,
 ) -> bytes:
     """The telemetry message's bytes: `telemetry_document()` as compact JSON in UTF-8."""
-    document = telemetry_document(conditions, uptime_s, epoch_s, release, device_id)
+    document = telemetry_document(conditions, device, uptime_s, epoch_s, release)
     return json.dumps(document, separators=(",", ":")).encode()

@@ -10,6 +10,7 @@ from sample_config import (
     PUBLISHED,
     PUBLISHED_WITH_AUTH,
     WITH_COMMANDS_ALLOWED,
+    WITH_DEVICE_NAMES,
     WITH_HIGH_PRESSURE_BETTER,
     WITH_LOGS_OFF,
     WITH_TELEMETRY_EVERY_MINUTE,
@@ -121,6 +122,55 @@ def test_allow_commands_inside_mqtt_is_an_unknown_key_and_allows_nothing():
     document = published()
     document["mqtt"]["allow_commands"] = True
     assert parse_config(config_text(document)).allow_commands is False
+
+
+def test_without_a_devices_key_no_presto_has_a_name():
+    assert parse_config(PUBLISHED).device_names == {}
+    assert parse_config(PUBLISHED_WITH_AUTH).device_names == {}
+    assert RemoteConfig(parse_config(PUBLISHED).mqtt).device_names == {}
+
+
+def test_devices_gives_each_presto_a_name():
+    config = parse_config(WITH_DEVICE_NAMES)
+    assert config.device_names == {"0abb01": "bench", "0abb02": "mog"}
+    assert config.mqtt == parse_config(PUBLISHED_WITH_AUTH).mqtt
+    document = published()
+    document["devices"] = {}
+    assert parse_config(config_text(document)).device_names == {}
+
+    document["devices"] = {"0abb01": "b" * 32}
+    assert parse_config(config_text(document)).device_names == {"0abb01": "b" * 32}
+
+
+def test_a_bad_devices_key_fails_the_file_and_is_named_by_its_path():
+    wrong_identifier = "must have the last 6 digits of a Presto's unique ID as its key, in lower case"
+    cases = (
+        ("bench", "devices must be a JSON object"),
+        (None, "devices must be a JSON object"),
+        (["0abb01"], "devices must be a JSON object"),
+        ({"0abb01": ""}, "devices.0abb01 must be a string that is not empty"),
+        ({"0abb01": None}, "devices.0abb01 must be a string that is not empty"),
+        ({"0abb01": 7}, "devices.0abb01 must be a string that is not empty"),
+        # An identifier that no Presto can have would otherwise leave its Presto without a name, and say nothing.
+        ({"0ABB01": "bench"}, f"devices.0ABB01 {wrong_identifier}"),
+        ({"4f1c2a7be90abb01": "bench"}, f"devices.4f1c2a7be90abb01 {wrong_identifier}"),
+        ({"bench": "0abb01"}, f"devices.bench {wrong_identifier}"),
+        # A command for that name would reach both.
+        ({"0abb01": "bench", "0abb02": "bench"}, "devices gives two Prestos the name 'bench'"),
+        ({"0abb01": "0abb02"}, "devices.0abb01 must not have the form of an identifier"),
+        ({"0abb01": "b" * 33}, "devices.0abb01 must have at most 32 characters"),
+    )
+    for value, words in cases:
+        document = published()
+        document["devices"] = value
+        error = expect_error(ConfigError, lambda document=document: parse_config(config_text(document)))
+        assert str(error) == words, (value, str(error))
+
+
+def test_the_example_config_file_names_two_prestos():
+    with open("remote/config.example.json") as example_file:
+        names = parse_config(example_file.read()).device_names
+    assert sorted(names.values()) == ["bench", "mog"], names
 
 
 def test_without_a_telemetry_stanza_the_interval_is_left_to_the_default():
@@ -269,16 +319,20 @@ def test_text_that_is_not_a_json_object_raises_config_error():
         expect_error(ConfigError, lambda text=text: parse_config(text))
 
 
-def test_a_key_left_without_a_value_counts_as_missing():
-    # MicroPython's json reads {"a": 1, "host": } as {"a": 1} rather than raising, when the brace follows the colon, so
-    # only the check for the key catches it.
-    document = published()
-    del document["mqtt"]["host"]
-    text = config_text(document)
+def test_a_key_left_without_a_value_fails_the_file():
+    """MicroPython's json drops the key instead of raising, and a file that lost a Presto's name that way, or its
+    verdicts, would apply without them."""
+    text = config_text(published())
     assert text.endswith("}}"), text[-10:]
-    text = text[:-2] + ', "host": }}'
-    error = expect_error(ConfigError, lambda: parse_config(text))
-    assert "mqtt.host" in str(error), str(error)
+    for ending, key in (
+        (', "host": }}', "host"),
+        ('}, "devices": }', "devices"),
+        ('}, "devices": {"0abb01": "bench", "0abb02": }}', "0abb02"),
+        ('}, "verdicts": }', "verdicts"),
+        ('}, "allow_commands"}', "allow_commands"),
+    ):
+        error = expect_error(ConfigError, lambda ending=ending: parse_config(text[:-2] + ending))
+        assert f'"{key}" has no value' in str(error), str(error)
 
 
 def test_settings_compare_by_value():
@@ -318,6 +372,15 @@ def test_configs_that_differ_only_in_allow_commands_are_not_equal():
     assert refused != allowed and allowed != refused
     assert (refused == allowed) is False
     assert allowed == RemoteConfig(refused.mqtt, allow_commands=True)
+
+
+def test_configs_that_differ_only_in_the_device_names_are_not_equal():
+    unnamed = parse_config(PUBLISHED_WITH_AUTH)
+    named = parse_config(WITH_DEVICE_NAMES)
+    assert unnamed.mqtt == named.mqtt
+    assert unnamed != named and named != unnamed
+    assert named == RemoteConfig(unnamed.mqtt, device_names={"0abb02": "mog", "0abb01": "bench"})
+    assert named != RemoteConfig(unnamed.mqtt, device_names={"0abb02": "mog", "0abb01": "testbed"})
 
 
 def test_configs_that_differ_only_in_the_telemetry_interval_are_not_equal():
@@ -728,6 +791,20 @@ def test_a_check_that_changes_only_allow_commands_returns_the_new_config():
     config = check(poller, server)
     assert config is not None and config.allow_commands is True
     assert config.mqtt == first.mqtt
+    assert poller.config is config
+
+
+def test_a_check_that_changes_only_the_device_names_returns_the_new_config():
+    poller = ConfigPoller(report=quiet)
+    first = check(poller, FakeHttpServer(("GET", response(body=PUBLISHED_WITH_AUTH))))
+    assert first is not None and first.device_names == {}
+    server = FakeHttpServer(
+        ("HEAD", response(etag='"two"', body=b"")),
+        ("GET", response(etag='"two"', body=WITH_DEVICE_NAMES)),
+    )
+    advance(CHECK_INTERVAL_MS)
+    config = check(poller, server)
+    assert config is not None and config.device_names == {"0abb01": "bench", "0abb02": "mog"}
     assert poller.config is config
 
 

@@ -15,12 +15,16 @@ from presto_reports import (
     MIN_REPORT_INTERVAL_SECONDS,
     Broker,
     ReportError,
+    SharedNameError,
+    device_names,
+    identifier_of,
     read_broker,
     wait_for_confirmation,
 )
 
 SEQUENCE = 1_798_761_600
 TOPIC = "syn.horse/miasma/out/telemetry"
+BENCH_IDENTIFIER = "0abb01"
 REPOSITORY = Path(__file__).parent.parent
 EXAMPLE_CONFIG = REPOSITORY / "remote/config.example.json"
 # Runs on the Unix port, from the repository root: prints where a Presto with this config file reports, how often, and
@@ -32,16 +36,18 @@ from miasma.remote_config import MAX_TELEMETRY_INTERVAL_S, MIN_TELEMETRY_INTERVA
 config = parse_config(open(sys.argv[1]).read())
 print(config.mqtt.host, config.mqtt.tls_port, config.mqtt.telemetry_topic, config.telemetry_interval_s)
 print(MIN_TELEMETRY_INTERVAL_S, MAX_TELEMETRY_INTERVAL_S)
+for identifier, name in sorted(config.device_names.items()):
+    print(identifier, name)
 """
 ACCEPTED = b"\x20\x02\x00\x00"
 REFUSED = b"\x20\x02\x00\x05"
 SUBSCRIBED = b"\x90\x03\x00\x01\x00"
 
 
-def telemetry(sequence: int, standing: str, device: str = "0abb01", **more) -> bytes:
+def telemetry(sequence: int, standing: str, device: "str | None" = BENCH_IDENTIFIER, **more) -> bytes:
     """A PUBLISH packet with a report as the Presto sends it. Its length takes two bytes, as a real one's does."""
     document = {
-        "device": "miasma",
+        "device": "bench",
         "id": device,
         "release": {"sequence": sequence, "standing": standing},
         "padding": "x" * 200,
@@ -89,7 +95,7 @@ class WaitForConfirmation(unittest.TestCase):
         broker = FakeBroker(answers, messages, **settings)
         self.addCleanup(broker.close)
         self.broker = broker
-        wait_for_confirmation(broker.client, TOPIC, "a user", "a password", SEQUENCE, timeout_seconds=0.5)
+        wait_for_confirmation(broker.client, TOPIC, "a user", "a password", SEQUENCE, BENCH_IDENTIFIER, 0.5)
 
     def test_a_confirmed_release_ends_the_wait(self):
         self.listen([ACCEPTED, SUBSCRIBED], [telemetry(SEQUENCE, "trial"), telemetry(SEQUENCE, "confirmed")])
@@ -103,12 +109,20 @@ class WaitForConfirmation(unittest.TestCase):
         self.assertTrue(subscribe.endswith(TOPIC.encode() + b"\x00"))
 
     def test_a_release_still_on_trial_is_not_enough(self):
-        with self.assertRaisesRegex(ReportError, f"no Presto has reported {SEQUENCE} as confirmed.*0abb01: .*trial"):
+        with self.assertRaisesRegex(
+            ReportError, f"Presto 0abb01 has not reported {SEQUENCE} as confirmed.*0abb01: .*trial"
+        ):
             self.listen([ACCEPTED, SUBSCRIBED], [telemetry(SEQUENCE, "trial")])
 
     def test_another_release_is_not_enough(self):
         with self.assertRaisesRegex(ReportError, "0abb01: 5, confirmed; ffee99: 6, factory"):
             self.listen([ACCEPTED, SUBSCRIBED], [telemetry(5, "confirmed"), telemetry(6, "factory", device="ffee99")])
+
+    def test_another_prestos_word_is_not_enough(self):
+        """Mog's Presto must never get a release because it, or a third one, runs it already."""
+        for other in ("0abb02", None):
+            with self.subTest(other), self.assertRaisesRegex(ReportError, f"{other}: {SEQUENCE}, confirmed"):
+                self.listen([ACCEPTED, SUBSCRIBED], [telemetry(SEQUENCE, "confirmed", device=other)])
 
     def test_silence_says_that_nothing_reported(self):
         with self.assertRaisesRegex(ReportError, "nothing reported"):
@@ -159,6 +173,7 @@ class ReadBroker(unittest.TestCase):
                 str(broker.report_interval_seconds),
                 str(MIN_REPORT_INTERVAL_SECONDS),
                 str(MAX_REPORT_INTERVAL_SECONDS),
+                *(word for entry in sorted(device_names(EXAMPLE_CONFIG.read_bytes()).items()) for word in entry),
             ],
         )
 
@@ -187,6 +202,32 @@ class ReadBroker(unittest.TestCase):
         for text in ("nope", "[]", "{}", '{"mqtt": {"host": "a", "ports": {"tcp": {"tls": null}}}}'):
             with self.subTest(text), self.assertRaisesRegex(ReportError, "the config file names no broker"):
                 read_broker(text)
+
+
+class DeviceNames(unittest.TestCase):
+    def test_it_finds_the_name_of_each_presto(self):
+        self.assertEqual(device_names(EXAMPLE_CONFIG.read_bytes()), {"0abb01": "bench", "0abb02": "mog"})
+
+    def test_a_file_without_names_names_nobody(self):
+        self.assertEqual(device_names('{"mqtt": {}}'), {})
+
+    def test_a_file_that_holds_something_else_there_raises(self):
+        for text in (
+            "nope",
+            "[]",
+            '{"devices": ["0abb01"]}',
+            '{"devices": {"0abb01": 7}}',
+            # The Prestos refuse a key that no identifier can be, and a promotion would wait in vain for its report.
+            '{"devices": {"0ABB01": "bench"}}',
+        ):
+            with self.subTest(text), self.assertRaisesRegex(ReportError, "devices"):
+                device_names(text)
+
+    def test_two_prestos_with_one_name_raise(self):
+        """The Prestos refuse such a file, and keep the names that they had."""
+        for find_out in (device_names, lambda text: identifier_of("bench", text)):
+            with self.assertRaisesRegex(SharedNameError, "0abb01 and 0abb02.*bench"):
+                find_out('{"devices": {"0abb01": "bench", "0abb02": "bench"}}')
 
 
 if __name__ == "__main__":

@@ -26,6 +26,10 @@ waiting to go, unless the config file has switched the relay off, as `_apply_con
 services the session, which sends, reads and keeps it alive without waiting, and hands each message from the commands
 topic to `on_message`. A lost Wi-Fi link ends the session.
 
+Every message that goes out says which Presto sent it, because several share the topics. `device` holds the name that
+the config file gives this one, and its identifier until then, as `miasma.device_identity` describes. The config check
+comes before the first session, so a Presto that can reach the file has its name by the time it says anything.
+
 A message from the commands topic reaches `on_message` only when the session is `authenticated`, because the broker
 took the credentials in secrets.py, or when the config file's `allow_commands` is true. syn asked for this on
 2026-12-19, so that nobody on a broker that takes anyone, such as the built-in test.mosquitto.org, can command the
@@ -65,6 +69,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
     from typing import Callable, Protocol
 
+    from miasma.device_identity import DeviceIdentity
     from miasma.http_client import HttpResponse
     from miasma.log_relay import LogRelay
     from miasma.mqtt import InboundMessage
@@ -122,7 +127,8 @@ def _clock_error(offset_s: int) -> str:
 
 class NetworkService:
     """Runs the network's work from the loop. `clock_ready()` says whether the clock holds the real time, as
-    `Monitor.clock_set` does. `on_config(config)` gets each new set of settings from the config file, after `mqtt`,
+    `Monitor.clock_set` does. `device` is this Presto's identity, which takes its name from the config file and goes with
+    every log line. `on_config(config)` gets each new set of settings from the config file, after `mqtt`,
     the MqttLink, and the service itself have taken what they use. `telemetry()` returns the telemetry message's bytes,
     and `log_relay` holds the console's lines for MQTT. `on_update(reason, words)` restarts the Presto when
     `update_check` says that it should. Without an `update_check`, updates are off."""
@@ -131,6 +137,7 @@ class NetworkService:
         self,
         wifi: "Link",
         clock_ready: "Callable[[], bool]",
+        device: "DeviceIdentity",
         poller: "ConfigPoller | None" = None,
         request: "Callable[..., Generator[None, None, HttpResponse]]" = http_request,
         on_config: "Callable[[RemoteConfig], object] | None" = None,
@@ -147,6 +154,7 @@ class NetworkService:
     ):
         self.wifi = wifi
         self.clock_ready = clock_ready
+        self.device = device
         self.poller = ConfigPoller(report=report) if poller is None else poller
         self.request = request
         self.on_config = on_config
@@ -386,7 +394,7 @@ class NetworkService:
             return
         lines = relay.take(count)
         for index, line in enumerate(lines):
-            if not link.publish(link.settings.logs_topic, line.encode()):
+            if not link.publish(link.settings.logs_topic, self.device.tagged_line(line)):
                 relay.give_back(lines[index:])
                 return
             self.log_lines_sent += 1
@@ -496,6 +504,9 @@ class NetworkService:
         wanted_relay_logs = config.relay_logs
         wanted_interval_s = config.telemetry_interval_s
         wanted_allow_commands = config.allow_commands
+        device_names = config.device_names
+        # First, so that the lines which go out as the relay is switched off carry the new name.
+        self._without_raising("applying the devices' names", lambda: self.device.apply_names(device_names))
         self._without_raising("applying the log relay setting", lambda: self._apply_relay_logs(wanted_relay_logs))
         self._without_raising(
             "applying the telemetry interval", lambda: self._apply_telemetry_interval(wanted_interval_s)

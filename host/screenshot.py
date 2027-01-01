@@ -150,7 +150,9 @@ def describe_device_error(error: TransportExecError) -> str:
 
 def main(arguments: "Sequence[str]") -> int:
     parser = argparse.ArgumentParser(description="Save a PNG of what the Presto's display shows.")
-    parser.add_argument("--port", default=AUTO_PORT, help="serial port of the Presto, or `auto` for the first USB one")
+    parser.add_argument(
+        "--port", default=AUTO_PORT, help="the Presto's port, its identifier, or `auto` for the only one"
+    )
     parser.add_argument("--output", default="", help=f"PNG to write; by default {DEFAULT_DIRECTORY}/<UTC time>.png")
     options = parser.parse_args(arguments)
     output_path = options.output or default_output_path(datetime.now(timezone.utc))
