@@ -219,14 +219,14 @@ A Raspberry Pi on the Presto's USB port would solve everything, firmware include
 
 ## The workflow
 
-| Recipe                            | Change                                                                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `just deploy`, `just cycle`       | Same command. They check the clock, write the boot stage and `/factory/`, and make that release the one that runs. They stop if the secrets file is for the other Presto |
-| `just run`                        | None. No boot stage, no watchdog and no update checks                                                                                                                    |
-| `just release`                    | Runs the checks, refuses uncommitted changes, then builds, signs and uploads for the bench Presto                                                                        |
-| `just promote`                    | Signs the _same_ pack for Mog's Presto, and refuses unless the bench one itself has reported it as confirmed                                                             |
-| `just zero-restarts`, `just soak` | Same commands. The boot stage keeps the boot count now                                                                                                                   |
-| `just mip`                        | No longer needed to set up a device, because each release carries its drivers                                                                                            |
+| Recipe                            | Change                                                                                                                                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `just deploy`, `just cycle`       | Same command. They check the clock, write the boot stage and `/factory/`, and make that release the one that runs. They stop if the secrets file is for the other Presto, or if the config file gives both one name |
+| `just run`                        | None. No boot stage, no watchdog and no update checks                                                                                                                                                               |
+| `just release`                    | Runs the checks, refuses uncommitted changes, then builds, signs and uploads for the bench Presto                                                                                                                   |
+| `just promote`                    | Signs the _same_ pack for Mog's Presto, and refuses unless the bench one itself has reported it as confirmed                                                                                                        |
+| `just zero-restarts`, `just soak` | Same commands. The boot stage keeps the boot count now                                                                                                                                                              |
+| `just mip`                        | No longer needed to set up a device, because each release carries its drivers                                                                                                                                       |
 
 ## What is left
 
