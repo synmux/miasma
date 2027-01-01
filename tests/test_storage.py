@@ -5,8 +5,11 @@ job is to survive on a file system.
 """
 
 import os
+import time
 
+import sdcard
 from assertions import expect_error
+from fake_clock import advance
 from fake_flash import blank_card, call_on_presto_file_systems, formatted_card
 from missing_module import call_without_module
 from scratch_files import empty_scratch_folder, read_text, write_text
@@ -147,6 +150,54 @@ def test_a_card_mounts_once_and_then_counts_as_mounted():
 
     call_on_presto_file_systems(mount_twice, card=formatted_card())
     assert messages == ["storage: microSD card mounted at /sd", "storage: microSD card already mounted at /sd"]
+
+
+def mounted_with_a_busy_card(refusals: int, try_ms: int) -> "tuple[bool, list[str], int]":
+    """Mount a card whose first `refusals` tries fail after `try_ms` each. Return what `mount_sd_card()` returned and
+    reported, and how long it took."""
+    real_driver = sdcard.SDCard
+    messages = []
+    tries = 0
+
+    def busy_driver(spi, cs):
+        nonlocal tries
+        tries += 1
+        advance(try_ms)
+        if tries <= refusals:
+            raise OSError("no SD card")
+        return real_driver(spi, cs)
+
+    def mount(flash):
+        began_ms = time.ticks_ms()
+        mounted = mount_sd_card(messages.append)
+        return mounted, messages, time.ticks_diff(time.ticks_ms(), began_ms)
+
+    sdcard.SDCard = busy_driver
+    try:
+        return call_on_presto_file_systems(mount, card=formatted_card())
+    finally:
+        sdcard.SDCard = real_driver
+
+
+def test_a_card_that_a_reset_caught_in_a_write_gets_more_tries():
+    mounted, messages, _ = mounted_with_a_busy_card(refusals=2, try_ms=60)
+    assert mounted
+    assert messages == ["storage: microSD card mounted at /sd, at try 3"]
+
+
+def test_a_card_that_never_answers_keeps_the_start_waiting_for_two_seconds():
+    mounted, messages, took_ms = mounted_with_a_busy_card(refusals=1_000, try_ms=60)
+    assert not mounted
+    assert messages == ["storage: no microSD card mounted at /sd: OSError: no SD card"]
+    # The last try starts within the two seconds, and takes its 60 ms.
+    assert 1_850 <= took_ms <= 2_060, took_ms
+
+
+def test_slow_tries_never_keep_the_watchdog_waiting():
+    """The driver can wait six seconds for a card that has answered once, and the watchdog allows 16."""
+    mounted, _, took_ms = mounted_with_a_busy_card(refusals=1_000, try_ms=6_500)
+    assert not mounted
+    assert took_ms < 8_600, took_ms
 
 
 def test_a_card_mounts_over_a_folder_called_sd_on_the_flash_and_takes_the_writes():

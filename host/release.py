@@ -40,7 +40,7 @@ from presto_reports import ReportError, connect, read_broker, wait_for_confirmat
 
 # The value of `version.PIMORONI_PICO_SHA` on a Presto that runs firmware v2.0.0. Change it with the firmware, as "Update
 # the firmware" in docs/The-Presto.md describes. A Presto refuses a release for any other.
-FIRMWARE = "b96a8cbe3ff0b22213141e3d3810e8217a288b89"
+FIRMWARE = "b96a8cbe3ff0b22213141e3d3810e8217a288b89"  # DevSkim: ignore DS173237
 # The pack in a manifest that is for the Presto itself.
 TARGET = "presto"
 # Each Presto has a folder in the bucket with its own manifest, signed with its own key.

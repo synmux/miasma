@@ -150,6 +150,8 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     reset_cause = machine.reset_cause()
     log(f"starting Miasma {VERSION}, reset cause {reset_cause}")
     card_mounted = mount_sd_card()
+    # A card that answers slowly can take eight seconds.
+    boot_link.feed()
     if not card_mounted:
         card_log.enabled = False
     # The display's second core never pauses for a write to the flash, so one from here on would hang the Presto, as

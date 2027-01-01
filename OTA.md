@@ -95,7 +95,7 @@ The install runs after the restart and before the display starts. It has to, bec
 3. Unpack it into `.partial`, then read every file back from flash and check its hash.
 4. Rename the directory, record it as "on trial", and restart.
 
-If any step fails, the old release starts as normal and the Presto tries again after half an hour, then after longer waits of up to six hours. `check_update` skips the wait. About 3 in 10 single Wi-Fi joins fail even in syn's own room, so failed attempts are expected and must not count against the release.
+If any step fails, the old release starts as normal and the Presto tries again after half an hour, then after longer waits of up to six hours. The log says how long, and `check_update` skips the wait. About 3 in 10 single Wi-Fi joins fail even in syn's own room, so failed attempts are expected and must not count against the release.
 
 An ordinary power-up skips all this, so the screen still comes up quickly after a power cut. A boot that follows a crash or a hang does check first. That way a release that crashes on start-up can still receive its own fix. An updater that hangs is the exception: a marker file makes the next start skip it, so that Miasma still shows its readings.
 
@@ -152,7 +152,7 @@ Each Presto has its own key and its own manifest. The Presto refuses absolute pa
 
 ### Reporting back
 
-The telemetry has the running sequence, its state (factory, trial or confirmed), why updates don't come if they don't, and the last rejected release with the reason. The last line of a crash's traceback goes to the microSD card, because the flash is off limits while the display runs, and is reported after the restart. The engineering screen shows the same. The first design put this in the web server's request log, before MQTT existed. Using MQTT means any plain file host will do.
+The telemetry has the running sequence, its state (factory, trial or confirmed), why updates don't come if they don't, and the last rejected release with the reason. The last line of a crash's traceback goes to the microSD card, because the flash is off limits while the display runs. It is reported after the restart, as long as it belongs to the running release or the one rejected last. The engineering screen shows the same. The first design put this in the web server's request log, before MQTT existed. Using MQTT means any plain file host will do.
 
 ## What changed from the first design
 
@@ -230,9 +230,9 @@ A Raspberry Pi on the Presto's USB port would solve everything, firmware include
 
 ## What is left
 
-The code is built and passes its tests, and a simulated Presto comes through every fire drill below. The [wiki page](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested) lists what has run on a real one. What is left before the Presto goes to Mog:
+The code is built and passes its tests. A simulated Presto comes through every fire drill below. On 2027-01-01 the second Presto updated itself from the real bucket, with nobody touching it, and came through the drills that a release or a download can cause. The [wiki page](https://github.com/synmux/miasma/wiki/Over-the-air-updates#tested) has the results. What is left before the Presto goes to Mog:
 
-1. **Real updates on the second Presto**, and the fire drills with real releases. The bucket is there, at `miasma.syn.horse`, and the second Presto has already thrown out a crash and two kinds of hang by itself.
+1. **Power cuts during a real install**, which need a hand on the plug. Only the simulated flash has been through them so far.
 2. **The config file**, which still has to move to the bucket.
 3. **A soak** of the boot stage and the exact factory release that will ship.
 

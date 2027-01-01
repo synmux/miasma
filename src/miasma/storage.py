@@ -24,6 +24,7 @@ name on the flash would take the writes. So only the table of mounted file syste
 
 import errno
 import os
+import time
 
 import vfs
 from micropython import const
@@ -34,6 +35,8 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import BinaryIO, Callable
 
+    from sdcard import SDCard
+
 TEMPORARY_SUFFIX = ".new"
 
 SD_MOUNT_POINT = "/sd"
@@ -42,6 +45,9 @@ SD_SCK_PIN = const(34)
 SD_MOSI_PIN = const(35)
 SD_MISO_PIN = const(36)
 SD_CHIP_SELECT_PIN = const(39)
+# No new try starts after this long. One try takes the driver up to about six seconds, and the watchdog allows 16.
+SD_CARD_PATIENCE_MS = const(2_000)
+SD_CARD_PAUSE_MS = const(100)
 
 _flash_writes_forbidden = False
 
@@ -83,23 +89,41 @@ def on_sd_card(path: str) -> bool:
     return path.startswith(SD_MOUNT_POINT + "/") and sd_card_mounted()
 
 
+def _find_sd_card() -> "tuple[SDCard, int]":
+    """Return the driver's card and the try at which it answered. Raises OSError if it never does.
+
+    A reset does not cut the card's power. One that strikes in the middle of a write leaves the card busy, and it then
+    refuses the first try or two of the next start. docs/Storage.md has the test that showed it.
+    """
+    import sdcard
+    from machine import SPI, Pin
+
+    bus = SPI(
+        SD_SPI_ID,
+        sck=Pin(SD_SCK_PIN, Pin.OUT),
+        mosi=Pin(SD_MOSI_PIN, Pin.OUT),
+        miso=Pin(SD_MISO_PIN, Pin.OUT),
+    )
+    began_ms = time.ticks_ms()
+    tries = 0
+    while True:
+        tries += 1
+        try:
+            return sdcard.SDCard(bus, Pin(SD_CHIP_SELECT_PIN)), tries
+        except OSError:
+            if time.ticks_diff(time.ticks_ms(), began_ms) + SD_CARD_PAUSE_MS > SD_CARD_PATIENCE_MS:
+                raise
+        time.sleep_ms(SD_CARD_PAUSE_MS)
+
+
 def mount_sd_card(report: "Callable[[str], object]" = log) -> bool:
     """Mount the microSD card at SD_MOUNT_POINT and return True, or report why not and return False. A card that is
-    already mounted counts as mounted."""
+    already mounted counts as mounted. Without a card in the slot this takes SD_CARD_PATIENCE_MS."""
     if sd_card_mounted():
         report(f"storage: microSD card already mounted at {SD_MOUNT_POINT}")
         return True
     try:
-        import sdcard
-        from machine import SPI, Pin
-
-        bus = SPI(
-            SD_SPI_ID,
-            sck=Pin(SD_SCK_PIN, Pin.OUT),
-            mosi=Pin(SD_MOSI_PIN, Pin.OUT),
-            miso=Pin(SD_MISO_PIN, Pin.OUT),
-        )
-        card = sdcard.SDCard(bus, Pin(SD_CHIP_SELECT_PIN))
+        card, tries = _find_sd_card()
         os.mount(card, SD_MOUNT_POINT)
     except ImportError as error:
         report(f"storage: no microSD card, because the sdcard driver is missing: {error}")
@@ -107,7 +131,7 @@ def mount_sd_card(report: "Callable[[str], object]" = log) -> bool:
     except (OSError, AttributeError, TypeError, ValueError) as error:
         report(f"storage: no microSD card mounted at {SD_MOUNT_POINT}: {type(error).__name__}: {error}")
         return False
-    report(f"storage: microSD card mounted at {SD_MOUNT_POINT}")
+    report(f"storage: microSD card mounted at {SD_MOUNT_POINT}" + (f", at try {tries}" if tries > 1 else ""))
     return True
 
 
