@@ -21,7 +21,7 @@ Miasma shows four pages, after a splash screen and a check of every sensor, and 
 3. History charts one quantity over the last hour or the last day.
 4. Light shows the light's own verdict, its colour temperature, and a chart of the AS7343's 12 bands.
 
-Miasma saves the history and a copy of its log to the microSD card. Over Wi-Fi it sets its clock from a network time server, and every 10 minutes it checks a config file on syn.horse. It publishes telemetry and its log to an MQTT broker, a server that relays messages, and it takes the `restart` and `check_config` commands from that broker.
+Miasma saves the history and a copy of its log to the microSD card. Over Wi-Fi it sets its clock from a network time server, and every 10 minutes it checks its config file, which sits beside its updates. It publishes telemetry and its log to an MQTT broker, a server that relays messages, and it takes the `restart` and `check_config` commands from that broker.
 
 Three taps on a page's header open the engineering screen, with tabs for the sensors, the network, a Wi-Fi test, MQTT, the system, and the log. The Wi-Fi test joins over and over, and shows the signal and why each join fails.
 
@@ -72,8 +72,9 @@ For Wi-Fi, MQTT and updates, copy `src/secrets.example.py` to `src/secrets.py` a
 | `just logger`             | Copies the serial console to `logs/`, with timestamps, until Ctrl-C                          | no               |
 | `just screenshot`         | Saves a PNG of the display in `screenshots/`, then resets the Presto                         | no               |
 | `just soak`               | Backs up, deploys, clears the boot count, then logs a long unattended soak test              | **yes**          |
-| `just release`            | Publishes an update for the Presto on the bench, which installs it over Wi-Fi                | over the air     |
-| `just promote`            | Offers Mog's Presto the release that the bench one has confirmed                             | over the air     |
+| `just release bench`      | Publishes an update for the Presto on the bench, which installs it over Wi-Fi                | over the air     |
+| `just release mog`        | Offers Mog's Presto the release that the bench one has confirmed                             | over the air     |
+| `just config bench`       | Gives the bench Presto `remote/config.json`; then `just config mog` does so for Mog's        | over the air     |
 | `just commit "<message>"` | Commits every change in the wiki, then in the code, after `just check` when the code changed | no               |
 | `just push`               | Pushes the wiki, then the code                                                               | no               |
 
@@ -106,10 +107,11 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 - Only one program can hold the serial port. Stop `just logger`, or disconnect MicroPico in Visual Studio Code, before you run a recipe.
 - Backups are encrypted and committed. A `just backup` that fails can leave an unencrypted copy, with `secrets.py` inside, in `backups/`. Delete it.
 - Screenshots stay out of git because the engineering screen's network and Wi-Fi test tabs show the Wi-Fi network's name.
-- Two Prestos share the MQTT topics and the config file. Every message says which one it is from, in `device`. Put `"device": "bench"` in a command that is for one of them, because a command without it reaches both. [Which Presto is which](https://github.com/synmux/miasma/wiki/Network#which-presto-is-which) explains the names.
+- Two Prestos share the MQTT topics. Every message says which one it is from, in `device`. Put `"device": "bench"` in a command that is for one of them, because a command without it reaches both. [Which Presto is which](https://github.com/synmux/miasma/wiki/Network#which-presto-is-which) explains the names.
 - Keep the lightning sensor away from electronics. Next to the Presto or a laptop, the AS3935 reports interference and false strikes.
 - Keep the Presto's location out of the repository, which is public.
 - Never run MicroPico's **Initialize MicroPico Project** command here. It overwrites the `.vscode` settings. Don't use its **Upload Project to Board** either, because that replaces the boot stage.
+- The live config file is `remote/config.json`, which Git ignores. `just release` and `just config` upload it beside one Presto's updates, and Mog's Presto gets only a file that the bench one has had. Anyone can read it there, so it holds no secrets. [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file) explains every key.
 - Every verdict number needs a source. [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts) gives them, and the config file can override only the boundaries between levels.
 
 ## Where it stands

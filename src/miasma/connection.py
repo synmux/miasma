@@ -8,7 +8,7 @@ because the firmware offers no way round it:
 
 - mbedtls does each step of a TLS handshake's arithmetic in one call. On the Presto on 2026-12-17 the longest step
   took 347 ms to test.mosquitto.org, 603 ms to its web server, and 628 ms to syn.horse, or 1460 ms without the
-  intermediate certificate that `miasma.trust` explains. The whole handshake, waits included, took 0.9 s to 4 s on a
+  intermediate certificate of its issuer that `miasma.trust` explains. The whole handshake, waits included, took 0.9 s to 4 s on a
   weak link, and a blocking one stalled the loop for all of it, up to 5.3 s.
 
 A TLS connection's handshake starts with its first `write_some()` or `read_some()`, and each call does one step. The

@@ -1,4 +1,8 @@
-"""The config file as syn published it at https://syn.horse/miasma/config.json, for the tests."""
+"""The config file as syn published it at https://syn.horse/miasma/config.json, for the tests, and a made-up address for
+it."""
+
+# Beside the releases of `UPDATE_URL` in tests/fake_secrets.py.
+CONFIG_URL = "https://updates.example.org/bench/config.json"
 
 # The file as syn published it on 2026-12-17.
 PUBLISHED = """{

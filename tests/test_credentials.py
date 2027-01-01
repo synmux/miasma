@@ -1,6 +1,6 @@
 """Tests for miasma.credentials: the Wi-Fi and MQTT credentials in secrets.py."""
 
-from miasma.credentials import mqtt_credentials, read_pair, update_credentials, wifi_credentials
+from miasma.credentials import config_url, mqtt_credentials, read_pair, update_credentials, wifi_credentials
 
 
 def test_the_wifi_credentials_come_from_the_named_secrets_module():
@@ -32,6 +32,17 @@ def test_the_update_address_and_key_come_from_the_named_secrets_module():
 def test_an_update_address_that_is_not_https_counts_as_missing():
     """Miasma fetches releases only over verified HTTPS."""
     assert update_credentials("fake_plain_http_secrets") is None
+
+
+def test_the_config_file_is_beside_the_releases():
+    """One address in secrets.py says where both are, so a Presto never follows one folder for its releases and another
+    for its settings."""
+    assert config_url("fake_secrets") == "https://updates.example.org/bench/config.json"
+
+
+def test_without_an_update_address_over_https_there_is_no_config_file():
+    for module_name in ("fake_wifi_only_secrets", "fake_empty_secrets", "fake_plain_http_secrets", "no_such_module"):
+        assert config_url(module_name) is None, module_name
 
 
 def test_a_missing_module_holds_no_credentials():

@@ -4,7 +4,7 @@ The pages are Home, Verdicts, History and Light, as `miasma.navigation` describe
 raw readout of every sensor, behind three taps on a page's header. The live readout's loop reads every sensor on its
 own schedule and runs the screen between reads, as `miasma.ui` describes.
 
-Wi-Fi, the config file on syn.horse and MQTT run from the loop's background hook, as `miasma.network_service`
+Wi-Fi, the config file and MQTT run from the loop's background hook, as `miasma.network_service`
 describes, and the heartbeat gains a `network:` line. MQTT carries the telemetry, every 30 s unless the config file
 says otherwise, and a copy of every console line, unless the config file switches that off. Each message names the
 Presto that sent it, as `miasma.device_identity` describes. Commands arrive on the MQTT commands topic, for one Presto or
@@ -31,7 +31,7 @@ from miasma.card_keeper import CardKeeper
 from miasma.card_log import CardLog
 from miasma.commands import CHECK_CONFIG, CHECK_UPDATE, RESTART, CommandHandler
 from miasma.console import add_line_sink, drain, log, running_ms
-from miasma.credentials import mqtt_credentials, update_credentials, wifi_credentials
+from miasma.credentials import config_url, mqtt_credentials, update_credentials, wifi_credentials
 from miasma.device_identity import DeviceIdentity, read_unique_id
 from miasma.dns import name_server
 from miasma.engineering_views import EngineeringSources
@@ -49,6 +49,7 @@ from miasma.network_service import NetworkService
 from miasma.network_time import NetworkTime, set_system_clock
 from miasma.readout_probes import ClockSave, live_readout_rows
 from miasma.release_report import ReleaseReport, read_last_crash
+from miasma.remote_config import ConfigPoller
 from miasma.screen import draw_centred_png, wait_for_timeout_or_touch
 from miasma.screenshot import remember as remember_for_screenshot
 from miasma.sensor_check import sensor_checks
@@ -107,6 +108,7 @@ def _start_network(
         wifi_test,
         clock_ready=lambda: monitor.clock_set,
         device=device,
+        poller=ConfigPoller(config_url()),
         # The client identifier holds the whole unique ID, so that no two Prestos share one on a broker.
         mqtt=MqttLink("miasma-" + device.unique_id, credentials=mqtt_credentials()),
         telemetry=telemetry,

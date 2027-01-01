@@ -1,4 +1,5 @@
-"""Tests for the justfile's recipes that write to a Presto, and the one that says which Presto it is. Run on the computer with `just test-host`.
+"""Tests for the justfile's recipes that write to a Presto or to the bucket, and the one that says which Presto it is. Run
+on the computer with `just test-host`.
 
 They run the real recipes in an empty folder, with stand-ins on the PATH for the programs that would reach a Presto, or
 that this computer may lack. The stand-in for `uv` writes down what each recipe runs, and answers for a Presto with the
@@ -28,6 +29,9 @@ esac
 ZSTD = '#!/usr/bin/env bash\ntouch "$2.zst"\n'
 AGE = '#!/usr/bin/env bash\ntouch "$5"\n'
 SLEEP = "#!/usr/bin/env bash\n"
+# Called as `op run --env-file=.env -- uv ...`.
+OP = '#!/usr/bin/env bash\necho "$1 $2" >> calls.txt\nshift 3\nexec "$@"\n'
+MICROPYTHON = "#!/usr/bin/env bash\necho micropython >> calls.txt\n"
 
 
 class DeviceRecipes(unittest.TestCase):
@@ -37,7 +41,14 @@ class DeviceRecipes(unittest.TestCase):
         self.folder = Path(folder.name)
         programs = self.folder / "programs"
         programs.mkdir()
-        for name, text in (("uv", UV), ("zstd", ZSTD), ("age", AGE), ("sleep", SLEEP)):
+        for name, text in (
+            ("uv", UV),
+            ("zstd", ZSTD),
+            ("age", AGE),
+            ("sleep", SLEEP),
+            ("op", OP),
+            ("micropython", MICROPYTHON),
+        ):
             (programs / name).write_text(text, encoding="utf-8")
             (programs / name).chmod(0o755)
         (self.folder / "secrets.bench.py").write_text("", encoding="utf-8")
@@ -45,10 +56,10 @@ class DeviceRecipes(unittest.TestCase):
         self.environment.pop("PRESTO_PORT", None)
         self.environment["PRESTO_SECRETS"] = "secrets.bench.py"
 
-    def run_recipe(self, recipe: str, stage_status: int = 0) -> "tuple[int, list[str]]":
+    def run_recipe(self, *recipe: str, stage_status: int = 0) -> "tuple[int, list[str]]":
         """Run a recipe. Return its status, and what it ran, without the folder that the release was staged in."""
         finished = subprocess.run(
-            [JUST, "--justfile", str(REPOSITORY / "justfile"), "--working-directory", str(self.folder), recipe],
+            [JUST, "--justfile", str(REPOSITORY / "justfile"), "--working-directory", str(self.folder), *recipe],
             env={**self.environment, "STAGE_STATUS": str(stage_status)},
             capture_output=True,
             text=True,
@@ -68,6 +79,25 @@ class DeviceRecipes(unittest.TestCase):
     def test_identify_lists_every_presto_whichever_one_the_recipes_are_for(self):
         self.environment["PRESTO_PORT"] = "0abb02"
         self.assertEqual(self.run_recipe("identify"), (0, ["host/presto_port.py list"]))
+
+    def test_a_release_for_the_bench_is_checked_first(self):
+        for arguments in (("release",), ("release", "bench")):
+            (self.folder / "calls.txt").unlink(missing_ok=True)
+            with self.subTest(arguments):
+                status, calls = self.run_recipe(*arguments)
+                self.assertEqual(status, 0)
+                self.assertIn("micropython", calls)
+                self.assertEqual(calls[-2:], ["run --env-file=.env", "host/release.py release bench"])
+
+    def test_what_builds_nothing_checks_nothing(self):
+        for arguments, job in (
+            (("release", "mog"), "release mog"),
+            (("config",), "config bench"),
+            (("config", "mog"), "config mog"),
+        ):
+            (self.folder / "calls.txt").unlink(missing_ok=True)
+            with self.subTest(arguments):
+                self.assertEqual(self.run_recipe(*arguments), (0, ["run --env-file=.env", f"host/release.py {job}"]))
 
     def test_a_deploy_stays_with_the_presto_whose_secrets_were_checked(self):
         status, calls = self.run_recipe("deploy")

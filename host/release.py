@@ -6,11 +6,15 @@ their licences in stubs/drivers/, and Miasma's own licence. Its sequence is the 
 takes only a higher one than it has tried. docs/Over-the-air-updates.md describes the design, and `miasma.manifest` and
 `miasma.installer` read what this writes.
 
-It does three jobs:
+It does four jobs:
 
 - `just deploy` runs `stage`, which lays out the boot stage and the factory release in a folder, for mpremote to copy.
-- `just release` runs `publish`, which puts a pack in the bucket, and a manifest for the bench Presto.
-- `just promote` runs `promote`, which offers Mog's Presto the release that the bench one has confirmed.
+- `just release bench` runs `publish`, which puts a pack in the bucket, and a manifest for the bench Presto.
+- `just release mog` runs `promote`, which offers Mog's Presto the release that the bench one has confirmed.
+- `just config` runs `publish_config`, which puts the config file there without a release.
+
+Each Presto reads its config file beside its manifest, and both copies come from remote/config.json, which
+`host/config_file.py` checks. `publish` and `promote` take it along, and Mog's Presto gets only what the bench one has.
 
 `stage` and `publish` both stop unless this computer's clock agrees with the network's, because a release from the
 future would stand in the way of every later one. The update keys, and what opens the bucket and the broker, come from
@@ -39,6 +43,7 @@ from pathlib import Path, PurePosixPath
 
 from bucket import USER_AGENT, Bucket, BucketError
 from commit_and_push import WIKI_DIRECTORY, SyncError, changed_paths, run_git
+from config_file import ConfigFileError, difference, read_config_file
 from network_clock import ClockCheckError, require_good_clock
 from presto_port import PortNotFoundError, list_ports, require_identifier
 from presto_reports import (
@@ -60,11 +65,14 @@ TARGET = "presto"
 # gives the Prestos the same names.
 BENCH = "bench"
 MOG = "mog"
-# The config file, as `miasma.remote_config` has it. `just deploy` runs without the environment that `promote` has.
-CONFIG_URL = "https://syn.horse/miasma/config.json"
+# The live config file in the checkout, which git ignores, and its name in each Presto's folder, as `miasma.credentials`
+# has it.
+CONFIG_PATH = "remote/config.json"
+CONFIG_FILE_NAME = "config.json"
 
 PACK_CACHE_RULE = "public, max-age=31536000, immutable"
-MANIFEST_CACHE_RULE = "no-cache"
+# For the files that a new one replaces: a cache must ask whether it has the newest.
+REPLACED_CACHE_RULE = "no-cache"
 TIMEOUT_SECONDS = 60
 # How often, and after how many seconds each time, to look for a file that was just published.
 PUBLIC_TRIES = 5
@@ -253,8 +261,48 @@ def _published(updates: Updates, device: str) -> "tuple[dict, bytes] | None":
 def _put_manifest(updates: Updates, device: str, body: bytes, wait: "Callable[[float], object]") -> None:
     path = f"{device}/manifest.json"
     content = sign(body, updates.keys[device])
-    updates.bucket.put(path, content, "text/plain; charset=utf-8", MANIFEST_CACHE_RULE)
+    updates.bucket.put(path, content, "text/plain; charset=utf-8", REPLACED_CACHE_RULE)
     _require_public(updates, path, content, wait)
+
+
+def _read_config(repository: Path, updates: Updates, device: str) -> bytes:
+    """Return the config file for `device`, once nothing speaks against it. Raises ConfigFileError for a file that no
+    Presto could use, ReportError for one that doesn't name both Prestos, and ReleaseError for one that would reach Mog's
+    Presto before the bench one."""
+    content = read_config_file(repository / CONFIG_PATH)
+    for name in (BENCH, MOG):
+        identifier_of(name, content)
+    if device == MOG and updates.bucket.get(f"{BENCH}/{CONFIG_FILE_NAME}") != content:
+        raise ReleaseError(
+            f"{BENCH} has not had this {CONFIG_FILE_NAME}. Run `just config {BENCH}`, and see that it works there first"
+        )
+    return content
+
+
+def _put_config(
+    updates: Updates, device: str, content: bytes, report: Report, wait: "Callable[[float], object]"
+) -> None:
+    """Put the config file where `device` reads it, and say first what that changes."""
+    path = f"{device}/{CONFIG_FILE_NAME}"
+    live = updates.bucket.get(path)
+    if live == content:
+        report(f"{path} is already the same as {CONFIG_PATH}")
+        return
+    report(difference(path, live, content))
+    updates.bucket.put(path, content, "application/json", REPLACED_CACHE_RULE)
+    _require_public(updates, path, content, wait)
+    report(f"{device} has a new config file. It checks every ten minutes, or when it gets `check_config`.")
+
+
+def publish_config(
+    repository: Path,
+    updates: Updates,
+    device: str,
+    report: Report = print,
+    wait: "Callable[[float], object]" = time.sleep,
+) -> None:
+    """Put remote/config.json where `device` reads it, without a release."""
+    _put_config(updates, device, _read_config(repository, updates, device), report, wait)
 
 
 def _now() -> int:
@@ -269,11 +317,13 @@ def publish(
     report: Report = print,
     wait: "Callable[[float], object]" = time.sleep,
 ) -> None:
-    """Build a release from a checkout without uncommitted changes, and offer it to the bench Presto."""
+    """Build a release from a checkout without uncommitted changes, and offer it to the bench Presto, with the config
+    file that is there now."""
     changes = _without_wiki(changed_paths(repository))
     if changes:
         raise ReleaseError(f"the checkout has uncommitted changes, and a release comes from a commit: {changes}")
     check_clock()
+    config = _read_config(repository, updates, BENCH)
     sequence = now()
     before = _published(updates, BENCH)
     if before is not None and before[0]["sequence"] >= sequence:
@@ -288,18 +338,21 @@ def publish(
     # The pack first, and then a look at it from outside, so that no Presto reads of a pack that it cannot fetch.
     updates.bucket.put(pack_path, pack, "application/gzip", PACK_CACHE_RULE)
     _require_public(updates, pack_path, pack, wait)
+    _put_config(updates, BENCH, config, report, wait)
     _put_manifest(updates, BENCH, body, wait)
     report(f"{BENCH} is offered release {sequence}. It checks every six hours, or when it gets `check_update`.")
 
 
 def promote(
+    repository: Path,
     updates: Updates,
     wait_for_confirmation: "Callable[[int], object]",
     report: Report = print,
     wait: "Callable[[float], object]" = time.sleep,
 ) -> None:
-    """Offer Mog's Presto the release that the bench one is offered, once that one has reported it as confirmed. The
-    pack and the manifest's fields stay the same, and only the key differs."""
+    """Offer Mog's Presto the release that the bench one is offered, once that one has reported it as confirmed, with
+    the config file that the bench one has. The pack and the manifest's fields stay the same, and only the key differs."""
+    config = _read_config(repository, updates, MOG)
     bench = _published(updates, BENCH)
     if bench is None:
         raise ReleaseError(f"nothing is published for {BENCH}, so there is nothing to promote")
@@ -314,6 +367,7 @@ def promote(
             raise ReleaseError(f"{pack['path']} is not the pack that the manifest names")
     report(f"release {sequence}: {fields['version']} from {fields['commit']}. Waiting for {BENCH} to confirm it")
     wait_for_confirmation(sequence)
+    _put_config(updates, MOG, config, report, wait)
     _put_manifest(updates, MOG, content.partition(b"\n")[2], wait)
     report(f"{MOG} is offered release {sequence}. It checks every six hours, or when it gets `check_update`.")
 
@@ -321,9 +375,9 @@ def promote(
 # ─── Deploying over USB ──────────────────────────────────────────────────────
 
 
-def _update_settings(secrets: Path) -> "tuple[str, str] | None":
-    """Return the update address and key in a secrets.py, or None if it has neither. It reads the file without running
-    it, and says nothing about what else the file holds."""
+def _update_settings(secrets: Path) -> "tuple[str, str]":
+    """Return the update address and key in a secrets.py. Raises ReleaseError unless it has both. It reads the file
+    without running it, and says nothing about what else the file holds."""
     values = {"UPDATE_URL": "", "UPDATE_KEY": ""}
     try:
         statements = ast.parse(secrets.read_text(encoding="utf-8")).body
@@ -335,19 +389,26 @@ def _update_settings(secrets: Path) -> "tuple[str, str] | None":
                 if isinstance(target, ast.Name) and target.id in values:
                     values[target.id] = str(statement.value.value)
     if not any(values.values()):
-        return None
+        raise ReleaseError(
+            f"{secrets.name} has no UPDATE_URL and no UPDATE_KEY. That Presto would get no updates and no config file, "
+            "which is beside them, so it would send its telemetry and its log to the default broker, which is public"
+        )
     if not all(values.values()):
         raise ReleaseError(f"{secrets.name} has only one of UPDATE_URL and UPDATE_KEY, and updates need both")
     return values["UPDATE_URL"], values["UPDATE_KEY"]
 
 
-def _check_secrets_fit(secrets: Path, address: str, presto: str, config_url: str, report: Report) -> None:
+def _check_secrets_fit(secrets: Path, address: str, presto: str, report: Report) -> None:
     """Raise ReleaseError if the secrets file is for another Presto than `presto`, the identifier of the one that is
-    plugged in. Its update address says which it is for. The config file says what the Presto is called, and when it
-    cannot, this only warns, because a deploy is also the way to mend a Presto. A file that gives two Prestos one name
-    raises too, because a name in it may be the wrong one."""
+    plugged in. Its update address says which it is for. The config file beside the updates says what the Presto is
+    called, and when it cannot, this only warns, because a deploy is also the way to mend a Presto. A file that gives two
+    Prestos one name raises too, because a name in it may be the wrong one."""
+    config_url = f"{address.rpartition('/')[0]}/{CONFIG_FILE_NAME}"
     try:
-        name = device_names(fetch_public(config_url) or b"").get(presto)
+        content = fetch_public(config_url)
+        if content is None:
+            raise ReportError(f"there is nothing at {config_url}. Put the config file there with `just config`")
+        name = device_names(content).get(presto)
         problem = f"{config_url} has no name for it"
     except SharedNameError as error:
         raise ReleaseError(f"{error}, so nothing says whose {secrets.name} is. Mend {config_url} first") from None
@@ -373,18 +434,16 @@ def stage(
     now: "Callable[[], int]" = _now,
     check_clock: "Callable[[], object]" = require_good_clock,
     report: Report = print,
-    config_url: str = CONFIG_URL,
 ) -> None:
     """Lay out what `just deploy` copies to the flash in `directory`: the boot stage, and the checkout as the factory
     release. `secrets` is the secrets.py that goes with them, which says what that Presto is offered already and which
     one it is. `presto` is the identifier of the one that is plugged in, if it is known."""
     check_clock()
     sequence = now()
-    settings = None if secrets is None else _update_settings(secrets)
-    if settings is not None:
-        address, key = settings
-        if secrets is not None and presto is not None:
-            _check_secrets_fit(secrets, address, presto, config_url, report)
+    if secrets is not None:
+        address, key = _update_settings(secrets)
+        if presto is not None:
+            _check_secrets_fit(secrets, address, presto, report)
         content = fetch_public(address)
         published = 0 if content is None else read_signed(content, key)["sequence"]
         if published >= sequence:
@@ -398,8 +457,6 @@ def stage(
     report(f"factory release {sequence}: {release.version} from {release.commit}, {len(release.files)} files")
     if secrets is None:
         report("no secrets file here, so the Presto keeps the one it has")
-    elif settings is None:
-        report(f"{secrets.name} has no UPDATE_URL, so updates are off")
 
 
 # ─── Command line ────────────────────────────────────────────────────────────
@@ -437,9 +494,9 @@ def updates_from(environment: "Mapping[str, str]") -> Updates:
 
 
 def confirmation_from(environment: "Mapping[str, str]") -> "Callable[[int], object]":
-    """Return what waits for the bench Presto to report a release as confirmed, on the broker that the config file
+    """Return what waits for the bench Presto to report a release as confirmed, on the broker that its config file
     names."""
-    config_url = _https_setting(environment, "MIASMA_CONFIG_URL")
+    config_url = f"{_https_setting(environment, 'MIASMA_UPDATES_URL')}/{BENCH}/{CONFIG_FILE_NAME}"
     username = _setting(environment, "MIASMA_MQTT_USERNAME")
     password = _setting(environment, "MIASMA_MQTT_PASSWORD")
 
@@ -473,8 +530,12 @@ def main(arguments: "Sequence[str]") -> int:
     stage_parser.add_argument("directory", type=Path, help="an empty folder")
     stage_parser.add_argument("--secrets", type=Path, help="the secrets.py that goes to the same Presto, if it exists")
     stage_parser.add_argument("--port", help="the port of that Presto, `auto`, or its identifier, to check the secrets")
-    commands.add_parser("publish", help="offer a new release to the bench Presto")
-    commands.add_parser("promote", help="offer Mog's Presto the release that the bench one has confirmed")
+    release_parser = commands.add_parser(
+        "release", help="offer the bench Presto a new release, or Mog's the one that the bench one has confirmed"
+    )
+    config_parser = commands.add_parser("config", help="give a Presto the config file, without a release")
+    for device_parser in (release_parser, config_parser):
+        device_parser.add_argument("device", choices=(BENCH, MOG), help="the Presto that it is for")
     options = parser.parse_args(arguments)
     repository = Path(__file__).resolve().parent.parent
     try:
@@ -482,11 +543,21 @@ def main(arguments: "Sequence[str]") -> int:
             secrets = options.secrets if options.secrets is not None and options.secrets.is_file() else None
             presto = None if options.port is None else require_identifier(options.port, list_ports())
             stage(repository, options.directory, secrets, presto)
-        elif options.command == "publish":
+        elif options.command == "config":
+            publish_config(repository, updates_from(os.environ), options.device)
+        elif options.device == BENCH:
             publish(repository, updates_from(os.environ))
         else:
-            promote(updates_from(os.environ), confirmation_from(os.environ))
-    except (BucketError, ClockCheckError, PortNotFoundError, ReleaseError, ReportError, SyncError) as error:
+            promote(repository, updates_from(os.environ), confirmation_from(os.environ))
+    except (
+        BucketError,
+        ClockCheckError,
+        ConfigFileError,
+        PortNotFoundError,
+        ReleaseError,
+        ReportError,
+        SyncError,
+    ) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
