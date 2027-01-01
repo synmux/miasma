@@ -1,0 +1,174 @@
+"""Listen for what the Prestos report over MQTT. Runs on the computer under CPython, never on the Presto.
+
+`just promote` gives a release to Mog's Presto only once another one has confirmed it. Every Presto says in its
+telemetry which release it runs and how far the boot stage trusts it, as `miasma.release_report` describes. Mog's
+cannot have the release yet, so whichever Presto reports it as confirmed is the one that tried it.
+
+The broker and the topic come from the config file that the Prestos read. Listening takes three kinds of MQTT 3.1.1
+packet, so this sends and reads them itself: http://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html
+"""
+
+import json
+import os
+import socket
+import ssl
+import time
+from dataclasses import dataclass
+
+# The Prestos report every 30 s, or as often as the config file says.
+REPORT_TIMEOUT_SECONDS = 180.0
+CONNECT_TIMEOUT_SECONDS = 15.0
+
+_CONNECT = 0x10
+_CONNACK = 0x20
+_PUBLISH = 0x30
+_SUBSCRIBE = 0x82
+_SUBACK = 0x90
+_CLEAN_SESSION_WITH_LOGIN = 0xC2
+# Longer than this listens, so it never has to send a ping.
+_KEEPALIVE_SECONDS = 600
+_SUBSCRIPTION_FAILED = 0x80
+
+
+class ReportError(Exception):
+    """The report that was waited for did not come, or nothing could be asked. Never holds the password."""
+
+
+@dataclass(frozen=True)
+class Broker:
+    """Where the Prestos report. `ca_url` holds the certificate authority's certificate, if the file names one."""
+
+    host: str
+    port: int
+    topic: str
+    ca_url: "str | None"
+
+
+def read_broker(config_text: "str | bytes") -> Broker:
+    """Return the broker that the Prestos' config file names, and the topic of their telemetry."""
+    try:
+        mqtt = json.loads(config_text)["mqtt"]
+        topic = mqtt["topic"]
+        broker = Broker(
+            host=mqtt["host"],
+            port=mqtt["ports"]["tcp"]["tls"],
+            topic=f"{topic['toplevel']}/{topic['subtopics']['out']['telemetry']}",
+            ca_url=mqtt.get("ca"),
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise ReportError(f"the config file names no broker: {type(error).__name__}: {error}") from None
+    if not isinstance(broker.host, str) or type(broker.port) is not int:
+        raise ReportError("the config file names no broker that takes TLS")
+    return broker
+
+
+def connect(broker: Broker, ca_pem: "str | None") -> ssl.SSLSocket:
+    """Connect to the broker over verified TLS. `ca_pem` is what `ca_url` holds."""
+    context = ssl.create_default_context(cadata=ca_pem)
+    connection = socket.create_connection((broker.host, broker.port), timeout=CONNECT_TIMEOUT_SECONDS)
+    try:
+        return context.wrap_socket(connection, server_hostname=broker.host)
+    except OSError:
+        connection.close()
+        raise
+
+
+def _text(value: str) -> bytes:
+    content = value.encode()
+    return len(content).to_bytes(2, "big") + content
+
+
+def _packet(first_byte: int, content: bytes) -> bytes:
+    length = len(content)
+    digits = bytearray()
+    while True:
+        length, digit = divmod(length, 128)
+        digits.append(digit | (0x80 if length else 0))
+        if not length:
+            return bytes([first_byte]) + bytes(digits) + content
+
+
+def _read(connection: socket.socket, count: int, deadline: float) -> bytes:
+    content = b""
+    while len(content) < count:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        connection.settimeout(remaining)
+        piece = connection.recv(count - len(content))
+        if not piece:
+            raise ReportError("the broker closed the connection")
+        content += piece
+    return content
+
+
+def _read_packet(connection: socket.socket, deadline: float) -> "tuple[int, bytes]":
+    first_byte = _read(connection, 1, deadline)[0]
+    length = 0
+    for place in range(4):
+        digit = _read(connection, 1, deadline)[0]
+        length |= (digit & 0x7F) << (7 * place)
+        if not digit & 0x80:
+            break
+    return first_byte, _read(connection, length, deadline)
+
+
+def _report(packet: bytes) -> "dict | None":
+    """Return the telemetry document in a PUBLISH packet at QoS 0, or None if it holds no release."""
+    topic_length = int.from_bytes(packet[:2], "big")
+    try:
+        document = json.loads(packet[2 + topic_length :])
+    except ValueError:
+        return None
+    if isinstance(document, dict) and isinstance(document.get("release"), dict):
+        return document
+    return None
+
+
+def wait_for_confirmation(
+    connection: socket.socket,
+    topic: str,
+    username: str,
+    password: str,
+    sequence: int,
+    timeout_seconds: float = REPORT_TIMEOUT_SECONDS,
+) -> None:
+    """Return once a Presto reports that it runs release `sequence` and that the release is confirmed. Raises
+    ReportError with every Presto's last report if none does in time."""
+    deadline = time.monotonic() + timeout_seconds
+    last_reports: "dict[str, str]" = {}
+    client_id = f"miasma-release-{os.urandom(4).hex()}"
+    try:
+        connection.sendall(
+            _packet(
+                _CONNECT,
+                _text("MQTT")
+                + bytes([4, _CLEAN_SESSION_WITH_LOGIN])
+                + _KEEPALIVE_SECONDS.to_bytes(2, "big")
+                + _text(client_id)
+                + _text(username)
+                + _text(password),
+            )
+        )
+        kind, content = _read_packet(connection, deadline)
+        if kind != _CONNACK or content[1] != 0:
+            raise ReportError(f"the broker refused the connection: {content[-1]}")
+        connection.sendall(_packet(_SUBSCRIBE, b"\x00\x01" + _text(topic) + b"\x00"))
+        while True:
+            kind, content = _read_packet(connection, deadline)
+            if kind == _SUBACK and content[2] == _SUBSCRIPTION_FAILED:
+                raise ReportError(f"the broker refused the subscription to {topic}")
+            report = _report(content) if kind & 0xF0 == _PUBLISH else None
+            if report is None:
+                continue
+            release = report["release"]
+            if release.get("sequence") == sequence and release.get("standing") == "confirmed":
+                return
+            last_reports[str(report.get("id"))] = f"{release.get('sequence')}, {release.get('standing')}"
+    except TimeoutError:
+        seen = "; ".join(f"{device}: {last}" for device, last in last_reports.items()) or "nothing reported"
+        raise ReportError(
+            f"no Presto has reported {sequence} as confirmed within {timeout_seconds:.0f} s: {seen}"
+        ) from None
+    except OSError as error:
+        raise ReportError(f"the connection to the broker failed: {error}") from None

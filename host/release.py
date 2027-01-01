@@ -1,0 +1,431 @@
+"""Build a release of Miasma, and put it where a Presto finds it. Runs on the computer under CPython, never on the
+Presto.
+
+A release is every file that the application needs: the package and the pictures in src/, the third-party drivers and
+their licences in stubs/drivers/, and Miasma's own licence. Its sequence is the time at which it was built, and a Presto
+takes only a higher one than it has tried. docs/Over-the-air-updates.md describes the design, and `miasma.manifest` and
+`miasma.installer` read what this writes.
+
+It does three jobs:
+
+- `just deploy` runs `stage`, which lays out the boot stage and the factory release in a folder, for mpremote to copy.
+- `just release` runs `publish`, which puts a pack in the bucket, and a manifest for the bench Presto.
+- `just promote` runs `promote`, which offers Mog's Presto the release that the bench one has confirmed.
+
+`stage` and `publish` both stop unless this computer's clock agrees with the network's, because a release from the
+future would stand in the way of every later one. The update keys, and what opens the bucket and the broker, come from
+the environment. `op run` fills them in from 1Password, as .env.example describes.
+"""
+
+import argparse
+import ast
+import gzip
+import hashlib
+import hmac
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from bucket import Bucket, BucketError
+from commit_and_push import WIKI_DIRECTORY, SyncError, changed_paths, run_git
+from network_clock import ClockCheckError, require_good_clock
+from presto_reports import ReportError, connect, read_broker, wait_for_confirmation
+
+# The value of `version.PIMORONI_PICO_SHA` on a Presto that runs firmware v2.0.0. Change it with the firmware, as "Update
+# the firmware" in docs/The-Presto.md describes. A Presto refuses a release for any other.
+FIRMWARE = "b96a8cbe3ff0b22213141e3d3810e8217a288b89"
+# The pack in a manifest that is for the Presto itself.
+TARGET = "presto"
+# Each Presto has a folder in the bucket with its own manifest, signed with its own key.
+BENCH = "bench"
+MOG = "mog"
+
+PACK_CACHE_RULE = "public, max-age=31536000, immutable"
+MANIFEST_CACHE_RULE = "no-cache"
+TIMEOUT_SECONDS = 60
+# How often, and after how many seconds each time, to look for a file that was just published.
+PUBLIC_TRIES = 5
+PUBLIC_WAIT_SECONDS = 3.0
+
+Report = Callable[[str], object]
+
+
+class ReleaseError(Exception):
+    """A release that must not go out, for a reason that you can act on. Never holds a key."""
+
+
+@dataclass(frozen=True)
+class ReleaseFile:
+    """One file, at its path inside the release."""
+
+    path: str
+    content: bytes
+
+
+@dataclass(frozen=True)
+class Release:
+    """Every file of a release, and what the manifest says about them all."""
+
+    sequence: int
+    version: str
+    commit: str
+    firmware: str
+    files: "list[ReleaseFile]"
+
+
+@dataclass
+class Updates:
+    """Where releases go. `address` is what the Prestos see of the bucket, and `keys` holds each one's update key."""
+
+    address: str
+    bucket: Bucket
+    keys: "dict[str, str]"
+
+
+# ─── Building ────────────────────────────────────────────────────────────────
+
+
+def tracked_files(repository: Path, folder: str) -> "list[str]":
+    """Return every file in `folder` that git has or would take, new ones included, in order. .gitignore keeps
+    src/secrets.py out, and this refuses a file that looks like another copy of it."""
+    listing = run_git(repository, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder)
+    paths = sorted({path for path in listing.split("\0") if path and (repository / path).is_file()})
+    for path in paths:
+        name = PurePosixPath(path).name
+        if name.startswith("secrets") and name != "secrets.example.py":
+            raise ReleaseError(f"{path} may hold credentials, and git does not ignore it. Move it out of {folder}/.")
+    return paths
+
+
+def _without_wiki(paths: "list[str]") -> "list[str]":
+    return [path for path in paths if path != WIKI_DIRECTORY]
+
+
+def _version(repository: Path) -> str:
+    text = (repository / "src/miasma/__init__.py").read_text(encoding="utf-8")
+    found = re.search(r'^VERSION = "([^"]+)"$', text, re.MULTILINE)
+    if found is None:
+        raise ReleaseError("src/miasma/__init__.py has no VERSION")
+    return found.group(1)
+
+
+def build_release(repository: Path, sequence: int) -> Release:
+    """Build a release from the files in the checkout, uncommitted ones included."""
+    version = _version(repository)
+    commit = run_git(repository, "rev-parse", "--short", "HEAD").strip()
+    if _without_wiki(changed_paths(repository)):
+        commit += "-dirty"
+    about = {"sequence": sequence, "version": version, "commit": commit, "firmware": FIRMWARE}
+    # The boot stage reads the factory release's sequence here.
+    files = [ReleaseFile("release.json", json.dumps(about, indent=2).encode() + b"\n")]
+    sources = {"LICENSE": "LICENSE"}
+    for path in tracked_files(repository, "src"):
+        # The boot stage takes main.py's place, and the template is for people.
+        if path not in ("src/main.py", "src/secrets.example.py"):
+            sources[path.removeprefix("src/")] = path
+    for path in tracked_files(repository, "stubs/drivers"):
+        sources["lib/" + path.removeprefix("stubs/drivers/")] = path
+    files += [ReleaseFile(path, (repository / source).read_bytes()) for path, source in sources.items()]
+    return Release(sequence, version, commit, FIRMWARE, files)
+
+
+def pack_release(release: Release) -> bytes:
+    """Return every file joined end to end and compressed. The same release always gives the same bytes."""
+    return gzip.compress(b"".join(each.content for each in release.files), compresslevel=9, mtime=0)
+
+
+def manifest_body(release: Release, pack: bytes) -> bytes:
+    """Return the manifest for `release` and its pack, still unsigned."""
+    fields = {
+        "sequence": release.sequence,
+        "version": release.version,
+        "commit": release.commit,
+        "firmware": release.firmware,
+        "packs": [
+            {
+                "target": TARGET,
+                "path": f"packs/{release.sequence}.gz",
+                "size": len(pack),
+                "sha256": hashlib.sha256(pack).hexdigest(),
+                "files": [
+                    {"path": each.path, "size": len(each.content), "sha256": hashlib.sha256(each.content).hexdigest()}
+                    for each in release.files
+                ],
+            }
+        ],
+    }
+    return json.dumps(fields, separators=(",", ":")).encode()
+
+
+def _signature(body: bytes, key: str) -> bytes:
+    return hmac.new(key.encode(), body, hashlib.sha256).hexdigest().encode()
+
+
+def sign(body: bytes, key: str) -> bytes:
+    """Return the manifest as a Presto reads it: the signature, a line end, and the body."""
+    return _signature(body, key) + b"\n" + body
+
+
+def read_signed(content: bytes, key: str) -> dict:
+    """Return the fields of a signed manifest. Raises ReleaseError if `key` did not sign it."""
+    signature, _, body = content.partition(b"\n")
+    if not hmac.compare_digest(signature, _signature(body, key)):
+        raise ReleaseError("the manifest is not signed with the key that this computer has for it")
+    return json.loads(body)
+
+
+# ─── Publishing ──────────────────────────────────────────────────────────────
+
+
+def fetch_public(url: str) -> "bytes | None":
+    """Return what a Presto would get from `url`, or None if there is nothing."""
+    try:
+        with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
+            return response.read()
+    except urllib.error.HTTPError as error:
+        with error:
+            if error.code == 404:
+                return None
+            raise ReleaseError(f"{url}: HTTP {error.code}") from None
+    except (OSError, ValueError) as error:
+        raise ReleaseError(f"{url}: {error}") from None
+
+
+def _require_public(updates: Updates, path: str, content: bytes, wait: "Callable[[float], object]") -> None:
+    """Raise ReleaseError unless the Prestos see `content` at `path`."""
+    url = f"{updates.address}/{path}"
+    for attempt in range(PUBLIC_TRIES):
+        if attempt:
+            wait(PUBLIC_WAIT_SECONDS)
+        if fetch_public(url) == content:
+            return
+    raise ReleaseError(f"{url} does not serve what was just put in the bucket")
+
+
+def _published(updates: Updates, device: str) -> "tuple[dict, bytes] | None":
+    """Return what `device` is offered now, as the manifest's fields and its bytes, or None if that is nothing."""
+    path = f"{device}/manifest.json"
+    content = updates.bucket.get(path)
+    if content is None:
+        return None
+    try:
+        return read_signed(content, updates.keys[device]), content
+    except ReleaseError as error:
+        raise ReleaseError(f"{path}: {error}") from None
+
+
+def _put_manifest(updates: Updates, device: str, body: bytes, wait: "Callable[[float], object]") -> None:
+    path = f"{device}/manifest.json"
+    content = sign(body, updates.keys[device])
+    updates.bucket.put(path, content, "text/plain; charset=utf-8", MANIFEST_CACHE_RULE)
+    _require_public(updates, path, content, wait)
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def publish(
+    repository: Path,
+    updates: Updates,
+    now: "Callable[[], int]" = _now,
+    check_clock: "Callable[[], object]" = require_good_clock,
+    report: Report = print,
+    wait: "Callable[[float], object]" = time.sleep,
+) -> None:
+    """Build a release from a checkout without uncommitted changes, and offer it to the bench Presto."""
+    changes = _without_wiki(changed_paths(repository))
+    if changes:
+        raise ReleaseError(f"the checkout has uncommitted changes, and a release comes from a commit: {changes}")
+    check_clock()
+    sequence = now()
+    before = _published(updates, BENCH)
+    if before is not None and before[0]["sequence"] >= sequence:
+        raise ReleaseError(f"release {before[0]['sequence']} is already published, and {sequence} is not newer")
+    release = build_release(repository, sequence)
+    pack = pack_release(release)
+    body = manifest_body(release, pack)
+    pack_path = f"packs/{sequence}.gz"
+    report(
+        f"release {sequence}: {release.version} from {release.commit}, {len(release.files)} files, {len(pack)} bytes"
+    )
+    # The pack first, and then a look at it from outside, so that no Presto reads of a pack that it cannot fetch.
+    updates.bucket.put(pack_path, pack, "application/gzip", PACK_CACHE_RULE)
+    _require_public(updates, pack_path, pack, wait)
+    _put_manifest(updates, BENCH, body, wait)
+    report(f"{BENCH} is offered release {sequence}. It checks every six hours, or when it gets `check_update`.")
+
+
+def promote(
+    updates: Updates,
+    wait_for_confirmation: "Callable[[int], object]",
+    report: Report = print,
+    wait: "Callable[[float], object]" = time.sleep,
+) -> None:
+    """Offer Mog's Presto the release that the bench one is offered, once a Presto has reported it as confirmed. The
+    pack and the manifest's fields stay the same, and only the key differs."""
+    bench = _published(updates, BENCH)
+    if bench is None:
+        raise ReleaseError(f"nothing is published for {BENCH}, so there is nothing to promote")
+    fields, content = bench
+    sequence = fields["sequence"]
+    before = _published(updates, MOG)
+    if before is not None and before[0]["sequence"] >= sequence:
+        raise ReleaseError(f"release {before[0]['sequence']} is already published for {MOG}")
+    for pack in fields["packs"]:
+        found = fetch_public(f"{updates.address}/{pack['path']}")
+        if found is None or hashlib.sha256(found).hexdigest() != pack["sha256"]:
+            raise ReleaseError(f"{pack['path']} is not the pack that the manifest names")
+    report(f"release {sequence}: {fields['version']} from {fields['commit']}. Waiting for a Presto to confirm it")
+    wait_for_confirmation(sequence)
+    _put_manifest(updates, MOG, content.partition(b"\n")[2], wait)
+    report(f"{MOG} is offered release {sequence}. It checks every six hours, or when it gets `check_update`.")
+
+
+# ─── Deploying over USB ──────────────────────────────────────────────────────
+
+
+def _update_settings(secrets: Path) -> "tuple[str, str] | None":
+    """Return the update address and key in a secrets.py, or None if it has neither. It reads the file without running
+    it, and says nothing about what else the file holds."""
+    values = {"UPDATE_URL": "", "UPDATE_KEY": ""}
+    try:
+        statements = ast.parse(secrets.read_text(encoding="utf-8")).body
+    except SyntaxError as error:
+        raise ReleaseError(f"{secrets.name} is no Python: line {error.lineno}") from None
+    for statement in statements:
+        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Constant):
+            for target in statement.targets:
+                if isinstance(target, ast.Name) and target.id in values:
+                    values[target.id] = str(statement.value.value)
+    if not any(values.values()):
+        return None
+    if not all(values.values()):
+        raise ReleaseError(f"{secrets.name} has only one of UPDATE_URL and UPDATE_KEY, and updates need both")
+    return values["UPDATE_URL"], values["UPDATE_KEY"]
+
+
+def stage(
+    repository: Path,
+    directory: Path,
+    secrets: "Path | None" = None,
+    now: "Callable[[], int]" = _now,
+    check_clock: "Callable[[], object]" = require_good_clock,
+    report: Report = print,
+) -> None:
+    """Lay out what `just deploy` copies to the flash in `directory`: the boot stage, and the checkout as the factory
+    release. `secrets` is the secrets.py that goes with them, which only says what that Presto is offered already."""
+    check_clock()
+    sequence = now()
+    settings = None if secrets is None else _update_settings(secrets)
+    if settings is not None:
+        address, key = settings
+        content = fetch_public(address)
+        published = 0 if content is None else read_signed(content, key)["sequence"]
+        if published >= sequence:
+            raise ReleaseError(f"release {published} is already published for this Presto, and {sequence} is not newer")
+    release = build_release(repository, sequence)
+    files = {path.removeprefix("boot/"): (repository / path).read_bytes() for path in tracked_files(repository, "boot")}
+    files.update({f"factory/{each.path}": each.content for each in release.files})
+    for path, content in files.items():
+        (directory / path).parent.mkdir(parents=True, exist_ok=True)
+        (directory / path).write_bytes(content)
+    report(f"factory release {sequence}: {release.version} from {release.commit}, {len(release.files)} files")
+    if secrets is None:
+        report("no secrets file here, so the Presto keeps the one it has")
+    elif settings is None:
+        report(f"{secrets.name} has no UPDATE_URL, so updates are off")
+
+
+# ─── Command line ────────────────────────────────────────────────────────────
+
+
+def _setting(environment: "Mapping[str, str]", name: str) -> str:
+    value = environment.get(name, "").strip()
+    if not value or value.startswith("op://"):
+        raise ReleaseError(f"{name} is not set. Copy .env.example to .env and fill it in, and run this through `just`.")
+    return value
+
+
+def _https_setting(environment: "Mapping[str, str]", name: str) -> str:
+    value = _setting(environment, name).rstrip("/")
+    if not value.startswith("https://"):
+        raise ReleaseError(f"{name} must start with https://")
+    return value
+
+
+def updates_from(environment: "Mapping[str, str]") -> Updates:
+    """Return where releases go, as the environment has it."""
+    return Updates(
+        address=_https_setting(environment, "MIASMA_UPDATES_URL"),
+        bucket=Bucket(
+            _https_setting(environment, "MIASMA_R2_ENDPOINT"),
+            _setting(environment, "MIASMA_R2_BUCKET"),
+            _setting(environment, "MIASMA_R2_ACCESS_KEY_ID"),
+            _setting(environment, "MIASMA_R2_SECRET_ACCESS_KEY"),
+        ),
+        keys={
+            BENCH: _setting(environment, "MIASMA_UPDATE_KEY_BENCH"),
+            MOG: _setting(environment, "MIASMA_UPDATE_KEY_MOG"),
+        },
+    )
+
+
+def confirmation_from(environment: "Mapping[str, str]") -> "Callable[[int], object]":
+    """Return what waits for a Presto to report a release as confirmed, on the broker that the config file names."""
+    config_url = _https_setting(environment, "MIASMA_CONFIG_URL")
+    username = _setting(environment, "MIASMA_MQTT_USERNAME")
+    password = _setting(environment, "MIASMA_MQTT_PASSWORD")
+
+    def fetch(url: str) -> bytes:
+        content = fetch_public(url)
+        if content is None:
+            raise ReleaseError(f"{url}: there is nothing")
+        return content
+
+    def wait_for(sequence: int) -> None:
+        broker = read_broker(fetch(config_url))
+        ca_pem = None if broker.ca_url is None else fetch(broker.ca_url).decode()
+        try:
+            connection = connect(broker, ca_pem)
+        except OSError as error:
+            raise ReportError(f"could not connect to the broker at {broker.host}: {error}") from None
+        with connection:
+            wait_for_confirmation(connection, broker.topic, username, password, sequence)
+
+    return wait_for
+
+
+def main(arguments: "Sequence[str]") -> int:
+    parser = argparse.ArgumentParser(description="Build a release of Miasma, and put it where a Presto finds it.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    stage_parser = commands.add_parser("stage", help="lay out the boot stage and the factory release for a deploy")
+    stage_parser.add_argument("directory", type=Path, help="an empty folder")
+    stage_parser.add_argument("--secrets", type=Path, help="the secrets.py that goes to the same Presto, if it exists")
+    commands.add_parser("publish", help="offer a new release to the bench Presto")
+    commands.add_parser("promote", help="offer Mog's Presto the release that the bench one has confirmed")
+    options = parser.parse_args(arguments)
+    repository = Path(__file__).resolve().parent.parent
+    try:
+        if options.command == "stage":
+            secrets = options.secrets if options.secrets is not None and options.secrets.is_file() else None
+            stage(repository, options.directory, secrets)
+        elif options.command == "publish":
+            publish(repository, updates_from(os.environ))
+        else:
+            promote(updates_from(os.environ), confirmation_from(os.environ))
+    except (BucketError, ClockCheckError, ReleaseError, ReportError, SyncError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

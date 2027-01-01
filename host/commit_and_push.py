@@ -80,8 +80,9 @@ def forbidden_reason(path: str) -> "str | None":
     """Why `path` must never be committed, or None when it may be."""
     parts = PurePosixPath(path).parts
     name = parts[-1] if parts else ""
-    if path == "src/secrets.py":
-        return "it holds the Wi-Fi and MQTT credentials"
+    # src/secrets.py, and any other Presto's beside it, such as src/secrets.bench.py.
+    if parts[:1] == ("src",) and name.startswith("secrets") and name != "secrets.example.py":
+        return "it holds a Presto's credentials"
     if parts[:1] == ("backups",) and not name.endswith(".tar.zst.age"):
         return "only encrypted backups, *.tar.zst.age, may be committed"
     if parts[:1] == ("screenshots",):
