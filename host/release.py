@@ -33,7 +33,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from bucket import Bucket, BucketError
+from bucket import USER_AGENT, Bucket, BucketError
 from commit_and_push import WIKI_DIRECTORY, SyncError, changed_paths, run_git
 from network_clock import ClockCheckError, require_good_clock
 from presto_reports import ReportError, connect, read_broker, wait_for_confirmation
@@ -187,7 +187,8 @@ def read_signed(content: bytes, key: str) -> dict:
 def fetch_public(url: str) -> "bytes | None":
     """Return what a Presto would get from `url`, or None if there is nothing."""
     try:
-        with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             return response.read()
     except urllib.error.HTTPError as error:
         with error:

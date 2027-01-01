@@ -15,7 +15,7 @@ class Request:
 
 class FakeWebServer:
     """Serves `files`, by path. `requests` holds every request so far, and `refuse_with`, a status and a body, answers
-    all of them from when it is set."""
+    all of them from when it is set. Like Cloudflare, it refuses a client that calls itself Python's urllib."""
 
     def __init__(self):
         self.files: "dict[str, bytes]" = {}
@@ -26,18 +26,25 @@ class FakeWebServer:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 fake.requests.append(Request("GET", self.path, self.headers))
-                if fake.refuse_with is not None:
-                    return self.answer(*fake.refuse_with)
+                refusal = self.refusal()
+                if refusal is not None:
+                    return self.answer(*refusal)
                 content = fake.files.get(self.path)
                 return self.answer(404, b"<Code>NoSuchKey</Code>") if content is None else self.answer(200, content)
 
             def do_PUT(self):
                 content = self.rfile.read(int(self.headers["Content-Length"]))
                 fake.requests.append(Request("PUT", self.path, self.headers))
-                if fake.refuse_with is not None:
-                    return self.answer(*fake.refuse_with)
+                refusal = self.refusal()
+                if refusal is not None:
+                    return self.answer(*refusal)
                 fake.files[self.path] = content
                 return self.answer(200, b"")
+
+            def refusal(self) -> "tuple[int, bytes] | None":
+                if self.headers.get("User-Agent", "").startswith("Python-urllib"):
+                    return 403, b"error code: 1010"
+                return fake.refuse_with
 
             def answer(self, status: int, content: bytes):
                 self.send_response(status)

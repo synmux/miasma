@@ -18,6 +18,8 @@ from urllib.parse import quote, urlsplit
 REGION = "auto"
 SERVICE = "s3"
 TIMEOUT_SECONDS = 60
+# Cloudflare answers 403 to a client that calls itself Python's urllib, as urllib does unless it is told otherwise.
+USER_AGENT = "Miasma-release"
 
 
 class BucketError(Exception):
@@ -97,6 +99,7 @@ class Bucket:
             "x-amz-date": self._now().strftime("%Y%m%dT%H%M%SZ"),
         }
         headers["Authorization"] = authorization(method, path, headers, self._key_id, self._secret)
+        headers["User-Agent"] = USER_AGENT
         request = urllib.request.Request(
             self._endpoint + path, data=content if method == "PUT" else None, headers=headers, method=method
         )
