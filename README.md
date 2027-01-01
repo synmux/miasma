@@ -118,11 +118,11 @@ Over-the-air updates are built, because the finished Presto goes to Mog and a fi
 
 These parts are designed or planned but not built:
 
-- A calibration of the light. The colour temperature works, but nobody has checked it against a lamp of known colour, and the two matrices that Miasma can use disagree by about a fifth. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) explains. syn plans a calibration on the Presto, under "Light curves" in [`_human/TODO.md`](_human/TODO.md).
+- A calibration of the light. The colour temperature works, but nobody has checked it against a lamp of known colour, and the two matrices that Miasma can use disagree by about a fifth. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) explains. syn plans a calibration on the Presto, under "Light curves" in [`humans/TODO.md`](humans/TODO.md).
 - A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
 - Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
 
-[Deferred work](https://github.com/synmux/miasma/wiki/Deferred-work) gathers all the open work into one list, with a source and a status for each item. syn's roadmap is [`_human/TODO.md`](_human/TODO.md).
+[Deferred work](https://github.com/synmux/miasma/wiki/Deferred-work) gathers all the open work into one list, with a source and a status for each item. syn's roadmap is [`humans/TODO.md`](humans/TODO.md).
 
 ## Documentation
 
