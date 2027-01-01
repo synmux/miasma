@@ -1,13 +1,14 @@
-"""Template for src/secrets.py, which holds Wi-Fi and other credentials and is gitignored.
+"""Template for a Presto's credentials: Wi-Fi, MQTT and updates. Each Presto has a file of its own.
 
-Copy this file to src/secrets.py and fill it in. The firmware's ezwifi module reads WIFI_SSID and
-WIFI_PASSWORD when the Presto connects. Pimoroni's clock examples read UTC_OFFSET.
+Copy this file to secrets/secrets.<name>.py and fill it in. <name> is the one that `devices` in remote/config.json gives
+the Presto, so the two are secrets.bench.py and secrets.mog.py. Git ignores everything in this folder but this template.
 
-`just run` mounts src/, so the Presto imports your local src/secrets.py. `just deploy` copies
-src/secrets.py to flash if it exists, and never copies this template. For a second Presto, keep a
-file such as src/secrets.bench.py, and deploy with PRESTO_SECRETS=src/secrets.bench.py.
+`just deploy` and `just cycle` read the identifier of the Presto that is plugged in, look its name up in
+remote/config.json, and copy that Presto's file to it as /secrets.py. They refuse a Presto without a name or a file, a
+file that leaves any of the first six settings below empty, and an UPDATE_URL for another Presto, all before they write
+anything. `just run` copies nothing: Miasma then reads the /secrets.py that the last deploy put on the Presto.
 
-No update can change these values, because no release holds them.
+No release holds these values, so no update can change them. After a change here, deploy again.
 """
 
 WIFI_SSID = ""
@@ -16,10 +17,11 @@ WIFI_PASSWORD = ""
 MQTT_USERNAME = ""
 MQTT_PASSWORD = ""
 
-# Where this Presto's updates are, such as "https://updates.example/bench/manifest.json", and the key that signs
-# them: a long random string that is different on each Presto. Updates are off while either is empty.
+# Where this Presto's updates are, such as "https://updates.example/bench/manifest.json": an https address that ends in
+# its name and manifest.json. Miasma's config file, config.json, comes from the same folder. The key signs the updates:
+# a long random string that is different on each Presto.
 UPDATE_URL = ""
 UPDATE_KEY = ""
 
-# Hours to add to UTC for local time, for example 0 for GMT or 1 for BST.
+# Hours to add to UTC for local time, for example 0 for GMT or 1 for BST. Only Pimoroni's clock examples read it.
 UTC_OFFSET = 0

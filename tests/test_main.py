@@ -15,8 +15,9 @@ class StartModule:
         self.import_path = list(sys.path)
 
 
-def test_the_releases_drivers_come_before_old_ones_in_lib():
-    """`just mip` and the deploys before the boot stage left drivers in /lib, and they must not shadow newer ones."""
+def test_the_application_gets_the_paths_that_the_boot_stage_would_add():
+    """`just mip` and the deploys before the boot stage left drivers in /lib, and they must not shadow newer ones. The
+    Presto's own secrets.py is at the flash root, which comes last, so that nothing else there shadows anything."""
     start_module = StartModule()
     saved_path = list(sys.path)
     saved_module = sys.modules.get("miasma.start")
@@ -31,4 +32,4 @@ def test_the_releases_drivers_come_before_old_ones_in_lib():
         if saved_module is not None:
             sys.modules["miasma.start"] = saved_module
     # Miasma itself still comes first, from the computer.
-    assert start_module.import_path == ["", "/factory/lib", ".frozen", "/lib"], start_module.import_path
+    assert start_module.import_path == ["", "/factory/lib", ".frozen", "/lib", "/"], start_module.import_path
