@@ -8,23 +8,25 @@ Under `just run`, `src/` is mounted at `/remote` and the working directory is `/
 because every write there would land in the computer's `src/` folder. `running_from_flash()` tells the callers apart:
 code that persists anything asks it first, and skips the write when it answers False.
 
-Nothing may write to the flash once `presto.Presto()` has started the display. The Presto's display driver runs on the
-RP2350's second core, and after every frame it updates the ambient LEDs through code that runs from the flash, whatever
-the LEDs are set to. A write to the flash stops the flash for both cores. On 2026-12-17 the first history save to
-`/history.json`, 10 minutes after start-up, hung the Presto so hard that Ctrl-C, mpremote and a 1200-baud touch could
-not reach it, and only a power cycle brought it back. `count_boot()` writes before `Presto()` and is safe, and so are
-mpremote's writes, because mpremote resets MicroPython first, which stops the second core. `miasma.app.run()` calls
-`forbid_flash_writes()` before it builds the `Presto`, and from then on `replace_file_text()` refuses any path that is
-not on the microSD card, so a mistake raises an error instead of hanging the device.
+Nothing may write to the flash once `presto.Presto()` has started the display. The display driver runs on the RP2350's
+second core, which has to pause while the flash is written or erased. In firmware v2.0.0 the driver never answers the
+Pico SDK's request to pause, so the write waits for it for ever (pimoroni/presto issue 121, as docs/Storage.md explains).
+On 2026-12-17 the first history save to `/history.json`, 10 minutes after start-up, hung the Presto so hard that Ctrl-C,
+mpremote and a 1200-baud touch could not reach it, and only a power cycle brought it back. `count_boot()` writes before
+`Presto()` and is safe, and so are mpremote's writes, because mpremote resets MicroPython first, which stops the second
+core. `miasma.app.run()` calls `forbid_flash_writes()` before it builds the `Presto`, and from then on the helpers here
+refuse any path that is not on the microSD card, so a mistake raises an error instead of hanging the device.
 
 The microSD card sits on its own SPI bus, SPI0 on GPIO 34 to 36 with its chip select on GPIO 39, which never touches the
 flash. `mount_sd_card()` mounts it at SD_MOUNT_POINT, as Pimoroni's examples do, through the firmware's frozen `sdcard`
-driver.
+driver. While no card is mounted there, a path under SD_MOUNT_POINT belongs to the flash, and a plain folder of that
+name on the flash would take the writes. So only the table of mounted file systems can say whether a path is on the card.
 """
 
 import errno
 import os
 
+import vfs
 from micropython import const
 
 from miasma.console import log
@@ -66,19 +68,21 @@ def flash_writes_forbidden() -> bool:
     return _flash_writes_forbidden
 
 
+def sd_card_mounted() -> bool:
+    """Whether a file system is mounted at SD_MOUNT_POINT. `os.stat()` cannot tell, because it also finds a plain folder
+    of that name on the flash."""
+    return any(mount_point == SD_MOUNT_POINT for _, mount_point in vfs.mount())
+
+
 def on_sd_card(path: str) -> bool:
-    """Whether `path` lies on the microSD card, under SD_MOUNT_POINT."""
-    return path.startswith(SD_MOUNT_POINT + "/")
+    """Whether `path` lies on the microSD card: under SD_MOUNT_POINT, while a card is mounted there."""
+    return path.startswith(SD_MOUNT_POINT + "/") and sd_card_mounted()
 
 
 def mount_sd_card(report: "Callable[[str], object]" = log) -> bool:
     """Mount the microSD card at SD_MOUNT_POINT and return True, or report why not and return False. A card that is
     already mounted counts as mounted."""
-    try:
-        os.stat(SD_MOUNT_POINT + "/")
-    except OSError:
-        pass
-    else:
+    if sd_card_mounted():
         report(f"storage: microSD card already mounted at {SD_MOUNT_POINT}")
         return True
     try:

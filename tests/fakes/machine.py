@@ -39,8 +39,11 @@ class Pin:
             self.init(mode, pull, value=value)
 
     def init(self, mode: "int | None" = None, pull: "int | None" = None, *, value: "int | None" = None):
+        if mode == Pin.OUT and (_lines is None or not _lines.carries(self.number)):
+            # The microSD card's pins. tests/fakes/sdcard.py stands in for everything behind them.
+            return
         if mode != Pin.OPEN_DRAIN:
-            raise AssertionError("the fake Pin models only an open-drain output")
+            raise AssertionError("the fake Pin models only an open-drain output on the I2C wires")
         _open_drain_pins.add(self.number)
         if _lines is not None and _lines.carries(self.number):
             _lines.pins_on_i2c = False
@@ -89,3 +92,10 @@ class RTC:
             return RTC._datetime
         RTC._datetime = tuple(datetime_tuple)
         return None
+
+
+class SPI:
+    """The microSD card's bus. tests/fakes/sdcard.py never uses it, so it only takes the real one's arguments."""
+
+    def __init__(self, bus_id: int, *, sck: Pin, mosi: Pin, miso: Pin):
+        pass

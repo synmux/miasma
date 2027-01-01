@@ -129,8 +129,8 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     card_mounted = mount_sd_card()
     if not card_mounted:
         card_log.enabled = False
-    # The display's second core runs code from the flash, so a write to the flash from here on would hang the Presto,
-    # as `miasma.storage` explains. The guard turns such a write into an error.
+    # The display's second core never pauses for a write to the flash, so one from here on would hang the Presto, as
+    # `miasma.storage` explains. The guard turns such a write into an error.
     forbid_flash_writes()
     presto = Presto(full_res=True, ambient_light=True)
     # `just screenshot` finds the display here after it stops Miasma, as `miasma.screenshot` explains.

@@ -41,7 +41,8 @@ QUARTER_SLOTS = const(96)
 # One quarter hour holds this many minutes. A saved quarter number must equal its minute number divided by this.
 MINUTES_PER_QUARTER = const(15)
 
-# Where the history lives: on the microSD card, never on the flash, which the display's second core runs from.
+# Where the history lives: on the microSD card, never on the flash, because a write there hangs the Presto while the
+# display runs, as `miasma.storage` explains.
 HISTORY_PATH = "/sd/miasma-history.json"
 SAVE_FORMAT = const(1)
 # How many decimals each quantity keeps in the saved file, which is also the precision that a reload restores.
