@@ -64,16 +64,13 @@ up:
 
 # Lint and check formatting with ruff
 lint:
-    trunk check -a
     uv run --frozen ruff check
     uv run --frozen ruff format --check
 
 # Apply ruff's autofixes and formatting
 fix:
-    trunk check -a --fix
-    uv run --frozen ruff check --fix
-    trunk fmt -a
     prettier --write .
+    uv run --frozen ruff check --fix
     uv run --frozen ruff format
 
 # Type check src/, boot/, tools/ and tests/ against the MicroPython and Presto stubs, and host/ against CPython
