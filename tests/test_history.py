@@ -1027,6 +1027,17 @@ def test_a_file_that_is_not_a_history_raises_value_error_and_leaves_the_history_
         assert_empty(history, SAVED_NOW_S)
 
 
+def test_filling_gaps_lines_up_two_histories_when_the_older_one_reached_a_later_minute():
+    """The clock can go back between the load of the older one and the merge."""
+    older = History()
+    older.add("co2", 500.0, START_S + 2 * MINUTE_S)
+    newer = History()
+    newer.add("co2", 900.0, START_S)
+    newer.fill_gaps_from(older, START_S + MINUTE_S)
+    now_s = START_S + 2 * MINUTE_S
+    assert [newer.minute_mean("co2", minutes_ago, now_s) for minutes_ago in (0, 1, 2)] == [500, None, 900]
+
+
 def test_a_file_far_larger_than_any_history_is_refused_unread():
     """A damaged card can claim any size for a file, and reading it all would leave Miasma without memory."""
     path = empty_test_folder() + "/history.json"

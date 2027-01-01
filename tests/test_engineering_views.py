@@ -338,9 +338,10 @@ def test_the_system_tab_follows_the_card():
         (StandInCard(True, losses=1), ("mounted, lost once", WARN), None),
         (StandInCard(True, losses=4), ("mounted, lost 4 times", WARN), None),
         (StandInCard(False, next_try_ms=5_000), ("none, next try in 5 s", WARN), None),
+        (StandInCard(False, losses=1, next_try_ms=5_000), ("lost once, next try in 5 s", WARN), None),
         (
             StandInCard(False, losses=2, problem="OSError: no SD card", next_try_ms=240_000),
-            ("none, next try in 4 min", WARN),
+            ("lost 2 times, next try in 4 min", WARN),
             ("OSError: no SD card", WARN),
         ),
         (

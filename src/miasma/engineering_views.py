@@ -374,15 +374,16 @@ def card_lines(card: "CardKeeper | None") -> "list[Line]":
     """Whether a microSD card is mounted, how often one failed since the start, and what is wrong while there is none."""
     if card is None:
         return [("card", "none", WARN)]
+    lost = "lost once" if card.losses == 1 else f"lost {card.losses} times"
     if card.mounted:
         if card.losses == 0:
             return [("card", "mounted", GOOD)]
-        times = "once" if card.losses == 1 else f"{card.losses} times"
-        return [("card", f"mounted, lost {times}", WARN)]
+        return [("card", f"mounted, {lost}", WARN)]
+    state = lost if card.losses else "none"
     next_try_ms = card.next_try_ms()
-    lines: "list[Line]" = [
-        ("card", "none" if next_try_ms is None else f"none, next try in {duration_text(next_try_ms)}", WARN)
-    ]
+    if next_try_ms is not None:
+        state += f", next try in {duration_text(next_try_ms)}"
+    lines: "list[Line]" = [("card", state, WARN)]
     if card.problem is not None:
         lines.append(("card fault", card.problem, WARN))
     return lines

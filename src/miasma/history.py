@@ -241,11 +241,11 @@ class History:
         return self._started
 
     def fill_gaps_from(self, older: "History", now_s: int):
-        """Take from `older` every mean that this History lacks. Both move on to `now_s` first, or to this History's own
-        newest minute when the clock went back meanwhile. Where both have a mean for a closed bucket, this one's stays.
+        """Take from `older` every mean that this History lacks. Both move on to `now_s` first, or to the newest minute
+        that either has reached when the clock went back meanwhile. Where both have a mean for a closed bucket, this one's stays.
         The readings of the bucket that is still open add up, because after a restart each History has its own part of
         it. Both must track the same quantities, on UTC, and `older` is of no use afterwards."""
-        now_s = max(now_s, self._minute_bucket * MINUTE_S)
+        now_s = max(now_s, self._minute_bucket * MINUTE_S, older._minute_bucket * MINUTE_S)
         self.advance(now_s)
         older.advance(now_s)
         for quantity in self.quantities:

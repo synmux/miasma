@@ -105,7 +105,7 @@ def test_an_outage_loses_no_line_of_the_log_and_no_reading():
         miasma.run(2 * QUARTER_S)
         assert miasma.card.mounted
         text = log_text()
-        for minute in range(85):
+        for minute in range(90):
             assert text.count(f"reading at {60 * minute} s\n") == 1, minute
         now_s = miasma.now_s()
         saved = saved_history(now_s)
@@ -268,7 +268,8 @@ def test_a_card_that_was_missing_at_the_start_gives_back_the_day_before():
         for history in (miasma.monitor.history, saved_history(now_s)):
             means = [history.quarter_mean("co2", quarters_ago, now_s) for quarters_ago in range(1, 6)]
             assert means == [900, 900, None, 500, 500], means
-        assert "reading at 0 s" in log_text()
+        lines = [line for line in log_text().split("\n") if "reading at " in line]
+        assert len(lines) == 30 + 30, len(lines)
         miasma.check_flash()
 
     on_presto(card, first_run)

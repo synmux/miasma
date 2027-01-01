@@ -382,6 +382,26 @@ def test_a_history_that_a_working_card_cannot_give_is_tried_once_and_holds_nothi
         assert card_log.flush_checks >= 2, card_log.flush_checks
 
 
+def test_a_history_that_was_replaced_is_not_read_back_when_the_card_returns():
+    """It would be this run's own, and the readings of the open quarter would count twice."""
+    folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
+    monitor, card, wall_clock, messages = monitor_with_card(folder, mounted=True)
+    store = monitor.store = FailingStore(monitor.store.path, enabled=True)
+    monitor.clock_restored()
+    store.fails = False
+    monitor.conditions.note_scd41(scd41.Scd41Reading(650, 21.0, 40.0))
+    wall_clock.epoch_s += QUARTER_S
+    while monitor.tick():
+        pass
+    assert any("history: saved" in line for line in messages.lines), messages.lines
+    card.mounted = False
+    monitor.tick()
+    card.mounted = True
+    while monitor.tick():
+        pass
+    assert not [line for line in messages.lines if "history: loaded" in line], messages.lines
+
+
 def test_a_card_that_fails_during_the_load_is_read_when_it_comes_back():
     folder = scratch_files.empty_scratch_folder("miasma-monitor-tests")
     save_old_history(folder, 700, CLOCK_EPOCH_S - QUARTER_S)

@@ -157,7 +157,8 @@ class CardLog:
         CATCH_UP_INTERVAL_MS after one that left lines behind, and after a growing pause while the writes fail."""
         now_ms = time.ticks_ms()
         if not self.enabled:
-            # The next card gets the lines as soon as it is there, whatever the last one did.
+            # The next card gets the lines as soon as it is there, whatever the last one did or held.
+            self._directory_ready = False
             self._pause_ms = FLUSH_INTERVAL_MS
             self._next_flush_ms = now_ms
             return False

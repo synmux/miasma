@@ -145,6 +145,21 @@ def test_without_a_card_the_lines_wait_and_go_to_the_next_one_at_once():
     assert messages.lines == []
 
 
+def test_another_card_without_the_folder_gets_one():
+    """The first card can fail in the history's save, so that no flush finds out."""
+    log, folder, _, messages = card_log()
+    log.directory = folder + "/logs"
+    log.add("on the first card")
+    assert log.flush() is True
+    log.enabled = False
+    log.flush_if_due()
+    log.directory = folder + "/other-card"
+    log.enabled = True
+    log.add("on the second card")
+    assert log.flush() is True, messages.lines
+    assert read(folder + "/other-card/20261217.txt").endswith("on the second card\n")
+
+
 def test_the_dropped_lines_are_still_counted_after_a_write_that_failed():
     log, folder, _, _ = card_log()
     log.directory = "/no/such/folder/for/miasma/logs"

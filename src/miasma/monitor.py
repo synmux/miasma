@@ -224,6 +224,8 @@ class Monitor:
         self._longest_step_ms = max(self._longest_step_ms, step_ms)
         if finished:
             self._save_steps = None
+            # What the card held from before the restart is gone. Reading the file now would count this run twice.
+            self._unread = False
             self.report(
                 f"history: saved {self.store.path} in {self._save_ms} ms, "
                 f"with {self._longest_step_ms} ms for the longest step"
