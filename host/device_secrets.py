@@ -35,7 +35,8 @@ def _plain_values(statement: ast.stmt) -> "Mapping[str, object] | None":
     """Return what a line like NAME = "..." sets, nothing for a note, and None for a line that has to run to tell."""
     if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant):
         return {}
-    if not isinstance(statement, ast.Assign):
+    # `ast.literal_eval` would take set() for a value, although that is a call.
+    if not isinstance(statement, ast.Assign) or any(isinstance(part, ast.Call) for part in ast.walk(statement)):
         return None
     try:
         value = ast.literal_eval(statement.value)

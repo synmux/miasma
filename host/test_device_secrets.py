@@ -170,6 +170,8 @@ class ReadSettings(unittest.TestCase):
             "from shared import *",
             "def UPDATE_URL(): pass",
             "globals().update(UPDATE_URL='')",
+            # ast.literal_eval takes set() for a value, and the Presto would call whatever `set` is by then.
+            "UTC_OFFSET = [set()]",
         ):
             with (
                 self.subTest(line),
