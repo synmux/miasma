@@ -45,7 +45,8 @@ class Broker:
 
 
 def read_broker(config_text: "str | bytes") -> Broker:
-    """Return the broker that the Prestos' config file names, and the topic of their telemetry."""
+    """Return the broker that the Prestos' config file names, and the topic of their telemetry. Raises ReportError for
+    one that asks for no login: anybody could report a release as confirmed there, and it must not get ours."""
     try:
         mqtt = json.loads(config_text)["mqtt"]
         topic = mqtt["topic"]
@@ -55,10 +56,13 @@ def read_broker(config_text: "str | bytes") -> Broker:
             topic=f"{topic['toplevel']}/{topic['subtopics']['out']['telemetry']}",
             ca_url=mqtt.get("ca"),
         )
+        authentication = mqtt.get("auth")
     except (KeyError, TypeError, ValueError) as error:
         raise ReportError(f"the config file names no broker: {type(error).__name__}: {error}") from None
     if not isinstance(broker.host, str) or type(broker.port) is not int:
         raise ReportError("the config file names no broker that takes TLS")
+    if not isinstance(authentication, dict) or authentication.get("enabled") is not True:
+        raise ReportError(f"the broker at {broker.host} asks for no login, so anybody could report there")
     return broker
 
 

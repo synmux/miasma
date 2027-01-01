@@ -13,6 +13,7 @@ from presto_reports import Broker, ReportError, read_broker, wait_for_confirmati
 
 SEQUENCE = 1_798_761_600
 TOPIC = "syn.horse/miasma/telemetry"
+EXAMPLE_CONFIG = Path(__file__).parent.with_name("remote") / "config.example.json"
 ACCEPTED = b"\x20\x02\x00\x00"
 REFUSED = b"\x20\x02\x00\x05"
 SUBSCRIBED = b"\x90\x03\x00\x01\x00"
@@ -112,12 +113,20 @@ class WaitForConfirmation(unittest.TestCase):
 
 class ReadBroker(unittest.TestCase):
     def test_it_finds_the_telemetry_in_the_config_file(self):
-        text = Path(__file__).parent.with_name("remote").joinpath("config.example.json").read_text()
+        text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
         broker = read_broker(text)
         mqtt = json.loads(text)["mqtt"]
         self.assertEqual(
             broker, Broker(host=mqtt["host"], port=mqtt["ports"]["tcp"]["tls"], topic=TOPIC, ca_url=mqtt["ca"])
         )
+
+    def test_a_broker_that_asks_for_no_login_raises(self):
+        """Anybody could report a release as confirmed there, and the login would go to a broker that never asked."""
+        mqtt = json.loads(EXAMPLE_CONFIG.read_text(encoding="utf-8"))["mqtt"]
+        without = {name: value for name, value in mqtt.items() if name != "auth"}
+        for changed in (without, {**mqtt, "auth": {"enabled": False}}, {**mqtt, "auth": {}}, {**mqtt, "auth": "yes"}):
+            with self.subTest(changed.get("auth")), self.assertRaisesRegex(ReportError, "asks for no login"):
+                read_broker(json.dumps({"mqtt": changed}))
 
     def test_a_file_without_a_broker_raises(self):
         for text in ("nope", "[]", "{}", '{"mqtt": {"host": "a", "ports": {"tcp": {"tls": null}}}}'):
