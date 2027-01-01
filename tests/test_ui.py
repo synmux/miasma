@@ -2,6 +2,7 @@
 page drawn in every state without leaving the screen, and taps, swipes and the header's three taps doing what they
 should through the real gesture recogniser and navigator."""
 
+import os
 import time
 
 import fake_clock
@@ -51,6 +52,8 @@ from miasma.verdicts import GAS_SETTLE_MS
 from miasma.wifi_test import WifiTest
 
 CLOCK_EPOCH_S = epoch_from_civil(2026, 12, 16, 21, 5, 0)
+# Working out the text, writing it, and renaming the file, each in an idle call of its own.
+STEPS_OF_A_SAVE = 3
 
 
 class TextRow(ReadoutRow):
@@ -426,7 +429,9 @@ def test_the_idle_hook_is_quick_when_nothing_changes():
 
 
 def history_saved(store: HistoryStore, now_s: int) -> bool:
-    return store.load(History(), now_s)
+    """Whether the file itself is there. A load on its own would also find the temporary file, before its rename."""
+    folder, file_name = store.path.rsplit("/", 1)
+    return file_name in os.listdir(folder) and store.load(History(), now_s)
 
 
 def test_the_idle_call_that_saves_the_history_leaves_the_refresh_to_the_next_call():
@@ -440,10 +445,12 @@ def test_the_idle_call_that_saves_the_history_leaves_the_refresh_to_the_next_cal
     screen.monitor.conditions.note_scd41(scd41.Scd41Reading(700, 22.0, 40.0))
     screen.wall_clock.epoch_s += QUARTER_S
     fake_clock.advance(REFRESH_INTERVAL_MS)
-    screen.ui.idle()
+    for _ in range(STEPS_OF_A_SAVE):
+        assert not history_saved(store, screen.wall_clock.epoch_s)
+        screen.ui.idle()
+        assert len(screen.presto.partial_updates) == partial_count
+        fake_clock.advance(IDLE_HOOK_INTERVAL_MS)
     assert history_saved(store, screen.wall_clock.epoch_s)
-    assert len(screen.presto.partial_updates) == partial_count
-    fake_clock.advance(IDLE_HOOK_INTERVAL_MS)
     screen.ui.idle()
     assert home_tile_rect(1, 0) in screen.presto.partial_updates[partial_count:]
 
@@ -461,9 +468,11 @@ def test_the_idle_call_that_turns_the_page_leaves_the_history_save_to_the_next_c
     screen.ui.idle()
     assert screen.page() == HOME
     assert screen.presto.updates == updates_before + 1
-    assert not history_saved(store, screen.wall_clock.epoch_s)
-    fake_clock.advance(IDLE_HOOK_INTERVAL_MS)
-    screen.ui.idle()
+    assert os.listdir(store.path.rsplit("/", 1)[0]) == []
+    for _ in range(STEPS_OF_A_SAVE):
+        assert not history_saved(store, screen.wall_clock.epoch_s)
+        fake_clock.advance(IDLE_HOOK_INTERVAL_MS)
+        screen.ui.idle()
     assert history_saved(store, screen.wall_clock.epoch_s)
 
 

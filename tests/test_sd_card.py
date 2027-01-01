@@ -8,7 +8,7 @@ from fake_flash import CARD_BLOCK_BYTES, RamBlockDevice
 from fake_sd_card import HIGH_CAPACITY_UNIT_BLOCKS, FakeSdCard, checksum
 from machine import SPI, Pin
 
-from miasma.sd_card import READY_LIMIT_MS, READY_POLL_MS, WRITE_BUSY_LIMIT_MS, GuardedSDCard, block_checksum
+from miasma.sd_card import READY_LIMIT_MS, READY_POLL_MS, WAIT_LIMIT_MS, GuardedSDCard, block_checksum
 from miasma.storage import SD_CHIP_SELECT_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_SCK_PIN, SD_SPI_ID
 
 # What every other transfer of a test may take on top of the wait that it is about.
@@ -140,11 +140,43 @@ def test_a_card_that_never_finishes_starting_is_given_up():
 
 
 def test_a_write_waits_for_a_slow_card():
-    card = small_card(write_busy_ms=WRITE_BUSY_LIMIT_MS - 50)
-    driver = started(card)
-    driver.writeblocks(1, block_of(7))
-    driver.writeblocks(2, block_of(8) + block_of(9))
+    """The specification lets one block take 250 ms, or 500 ms on some cards, and recommends more patience than that."""
+    driver = started(small_card(write_busy_ms=WAIT_LIMIT_MS - 50))
+    for block_number in range(3):
+        driver.start_job()
+        driver.writeblocks(block_number, block_of(7))
     assert driver.failure is None
+
+
+def test_the_waits_of_one_job_add_up():
+    """A card that is slow but never stuck could otherwise hold the loop for seconds, one block after the other."""
+
+    def write_one_by_one(driver):
+        for block_number in range(8):
+            driver.writeblocks(block_number, block_of(7))
+
+    def write_together(driver):
+        driver.writeblocks(0, bytearray(8 * CARD_BLOCK_BYTES))
+
+    def read_one_by_one(driver):
+        for block_number in range(8):
+            driver.readblocks(block_number, bytearray(CARD_BLOCK_BYTES))
+
+    def read_together(driver):
+        driver.readblocks(0, bytearray(8 * CARD_BLOCK_BYTES))
+
+    for job in (write_one_by_one, write_together, read_one_by_one, read_together):
+        card = small_card(write_busy_ms=200)
+        # A card has 100 ms for each block that it is asked for.
+        card.read_delay_ms = 90
+        driver = started(card)
+        driver.start_job()
+        began_ms = fake_clock.now_ms()
+        error = expect_error(OSError, lambda job=job, driver=driver: job(driver))
+        assert str(WAIT_LIMIT_MS) in str(error), error
+        took_ms = fake_clock.now_ms() - began_ms
+        assert WAIT_LIMIT_MS <= took_ms < WAIT_LIMIT_MS + 2 * TRANSFERS_MS, took_ms
+        assert driver.failure == str(error)
 
 
 def test_a_card_that_stays_busy_after_a_write_is_given_up():
@@ -154,7 +186,7 @@ def test_a_card_that_stays_busy_after_a_write_is_given_up():
         began_ms = fake_clock.now_ms()
         error = expect_error(OSError, lambda blocks=blocks, driver=driver: driver.writeblocks(1, blocks))
         assert "busy" in str(error), error
-        assert WRITE_BUSY_LIMIT_MS <= fake_clock.now_ms() - began_ms < WRITE_BUSY_LIMIT_MS + TRANSFERS_MS
+        assert WAIT_LIMIT_MS <= fake_clock.now_ms() - began_ms < WAIT_LIMIT_MS + TRANSFERS_MS
         assert driver.failure == str(error)
 
 

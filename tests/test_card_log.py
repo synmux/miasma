@@ -84,7 +84,7 @@ def test_the_buffer_keeps_only_the_newest_lines_and_says_how_many_it_dropped():
     for line_number in range(BUFFER_LINES + 5):
         log.add(f"line {line_number}")
     log.clock_set = True
-    log.flush()
+    log.flush_everything()
     text = read(folder + "/20261217.txt")
     assert "card log: dropped 5 lines while waiting" in text
     assert "line 4\n" not in text
@@ -153,7 +153,8 @@ def test_the_dropped_lines_are_still_counted_after_a_write_that_failed():
     assert log.flush() is False
     log.add("one more")
     log.directory = folder
-    assert log.flush() is True
+    log.flush_everything()
+    assert log.waiting == 0
     text = read(folder + "/20261217.txt")
     assert text.count("card log: dropped 4 lines while waiting") == 1, text[:200]
     assert text.count("\n") == BUFFER_LINES + 1
@@ -182,6 +183,23 @@ def test_a_long_wait_is_written_in_parts_that_each_take_little_time():
     assert [int(each.split(" ")[1]) for each in lines[:-1]] == list(range(BUFFER_LINES))
 
 
+def test_lines_that_waited_over_midnight_go_to_the_file_of_their_own_day():
+    log, folder, wall_clock, _ = card_log(clock_set=False)
+    log.add("before the clock")
+    log.clock_set = True
+    log.add("the day before")
+    wall_clock.epoch_s = epoch_from_civil(2026, 12, 19, 0, 0, 1)
+    log.add("the day after")
+    flushes = 0
+    while log.flush():
+        flushes += 1
+    assert flushes == 2, flushes
+    assert log.waiting == 0
+    lines_before = read(folder + "/20261217.txt").split("\n")
+    assert [line.split("Z ")[-1] for line in lines_before] == ["before the clock", "the day before", ""], lines_before
+    assert read(folder + "/20261219.txt") == "2026-12-19T00:00:01Z the day after\n"
+
+
 def test_a_line_longer_than_one_flush_still_goes():
     log, folder, _, _ = card_log()
     log.add("y" * (2 * MOST_CHARACTERS_PER_FLUSH))
@@ -194,7 +212,8 @@ def test_a_flush_before_a_restart_writes_everything():
     log, folder, _, _ = card_log()
     for line_number in range(BUFFER_LINES):
         log.add(f"{line_number} " + "x" * 100)
-    assert log.flush() is True
+    log.flush_everything()
+    assert log.waiting == 0
     assert read(folder + "/20261217.txt").count("\n") == BUFFER_LINES
 
 

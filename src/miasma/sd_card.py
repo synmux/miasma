@@ -5,8 +5,10 @@ being busy, with no limit, so a card that stays busy hangs Miasma until the watc
 refuses a block, it drops the block without a word. It sends no checksum and looks at none. Starting a card can hold the
 caller for more than five seconds. GuardedSDCard keeps that driver's commands and replaces those four parts:
 
-- A card that stays busy for WRITE_BUSY_LIMIT_MS after a write raises OSError.
-- So does a block that the card refuses.
+- Once a card has kept one job waiting for WAIT_LIMIT_MS, the job ends with an OSError. A job is whatever the loop
+  does with the card in one go, such as a flush of the log. All its waits count together, because a card that takes
+  200 ms for each of ten blocks holds the loop as long as one that is stuck for two seconds.
+- So does a job with a block that the card refuses.
 - Each block carries its checksum both ways. A bad contact can then damage a file only by making its write fail. A card
   that a reset caught inside a block waits for the rest of it, and takes the next start's commands for that. The checksum
   makes it throw such a block away and keep the old one, where it would otherwise write the commands into the file.
@@ -18,7 +20,8 @@ failure GuardedSDCard raises at once, without touching the card, and keeps the r
 card then takes it off, and tries it again with a new GuardedSDCard.
 
 The limits come from the SD Physical Layer Simplified Specification, version 3.01. Section 4.6.2.2 lets a card stay
-busy for 250 ms after a block, or 500 ms on some, and strongly recommends that the host waits for more than 500 ms.
+busy for 250 ms after a block, or 500 ms on some, and strongly recommends that the host waits for more than 500 ms. It
+says nothing of several slow blocks in a row, so giving up a card for those is Miasma's own choice.
 Section 4.2.3 gives a card one second to start, and has the host repeat the question for at least that long. Section 4.5
 defines the checksum, and section 7.2.2 the command that makes a card in SPI mode look at it.
 """
@@ -38,7 +41,7 @@ if TYPE_CHECKING:
 
     from machine import SPI, Pin
 
-WRITE_BUSY_LIMIT_MS = const(600)
+WAIT_LIMIT_MS = const(600)
 READY_LIMIT_MS = const(1_500)
 READY_POLL_MS = const(50)
 
@@ -96,10 +99,16 @@ class GuardedSDCard(SDCard):
         # Whether the card looks at the checksums. None does before it has started.
         self._checks = False
         self._checksum = bytearray(2)
+        # How long the card has kept the present job waiting.
+        self._waited_ms = 0
         super().__init__(spi, cs)
 
     def init_card(self, baudrate: int) -> None:
         """Nothing. The firmware driver's constructor calls this to start the card, and `start()` does that here."""
+
+    def start_job(self) -> None:
+        """Say that what follows is a new job, with all of WAIT_LIMIT_MS for its waits."""
+        self._waited_ms = 0
 
     def start(self) -> "Generator[int, None, None]":
         """Start the card, as a generator that yields how many ms to wait before its next step. No step lasts longer
@@ -182,14 +191,17 @@ class GuardedSDCard(SDCard):
     def readinto(self, buf) -> None:
         """Receive one block. The firmware driver's `readblocks()` calls this."""
         self.cs(0)
+        began_ms = time.ticks_ms()
         for _ in range(_BLOCK_POLLS):
             self.spi.readinto(self.tokenbuf, 0xFF)
             if self.tokenbuf[0] == _BLOCK_TOKEN:
                 break
+            self._check_wait(time.ticks_diff(time.ticks_ms(), began_ms))
             time.sleep_ms(1)
         else:
             self._release()
             raise OSError("the microSD card did not send a block")
+        self._waited_ms += time.ticks_diff(time.ticks_ms(), began_ms)
         self.spi.readinto(buf, 0xFF)
         self.spi.readinto(self._checksum, 0xFF)
         self._release()
@@ -225,11 +237,16 @@ class GuardedSDCard(SDCard):
         while True:
             self.spi.readinto(self.tokenbuf, 0xFF)
             if self.tokenbuf[0] != 0:
+                self._waited_ms += time.ticks_diff(time.ticks_ms(), began_ms)
                 self._release()
                 return
-            if time.ticks_diff(time.ticks_ms(), began_ms) > WRITE_BUSY_LIMIT_MS:
-                self._release()
-                raise OSError(f"the microSD card was still busy after {WRITE_BUSY_LIMIT_MS} ms")
+            self._check_wait(time.ticks_diff(time.ticks_ms(), began_ms))
+
+    def _check_wait(self, present_wait_ms: int) -> None:
+        """Give the card up if the present wait and the job's earlier ones come to more than the limit."""
+        if self._waited_ms + present_wait_ms > WAIT_LIMIT_MS:
+            self._release()
+            raise OSError(f"the microSD card was busy for {WAIT_LIMIT_MS} ms of one job")
 
     def _release(self) -> None:
         self.cs(1)

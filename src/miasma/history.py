@@ -30,7 +30,11 @@ from array import array
 
 from micropython import const
 
-from miasma.storage import TEMPORARY_SUFFIX, read_saved_text, replace_file_text
+from miasma.storage import TEMPORARY_SUFFIX, read_saved_text, replace_file_text_steps
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 QUANTITIES = ("pressure", "temperature", "humidity", "co2", "particles", "gas")
 
@@ -498,9 +502,18 @@ class HistoryStore:
 
         Raises ValueError if the History has never met the time, and OSError if the file system fails.
         """
+        for _ in self.save_steps(history):
+            pass
+
+    def save_steps(self, history: History) -> "Generator[None, None, None]":
+        """Do what `save()` does as a generator of three steps: work out the text, write the temporary file, and rename
+        it. Together they take longer than an idle call of the screen has. What the History gets after the first step
+        waits for the next save."""
         if not self.enabled:
             return
-        replace_file_text(self.path, history.to_text())
+        text = history.to_text()
+        yield
+        yield from replace_file_text_steps(self.path, text)
 
     def load(self, history: History, now_s: int) -> bool:
         """Load the file into `history`, rolled forward to `now_s`. Returns True when it did.

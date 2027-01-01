@@ -225,7 +225,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
         def finish_before_restart():
             """Send what the log holds, say goodbye to the broker, and save the card log."""
             started_network.prepare_for_restart()
-            card_log.flush()
+            card_log.flush_everything()
             drain()
 
         def restart(command: dict):

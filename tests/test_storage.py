@@ -31,6 +31,7 @@ from miasma.storage import (
     remove_file,
     rename_path,
     replace_file_text,
+    replace_file_text_steps,
     sd_card_failure,
     sd_card_mount_steps,
     sd_card_mounted,
@@ -270,6 +271,25 @@ def test_a_card_mounts_over_a_folder_called_sd_on_the_flash_and_takes_the_writes
             call_on_presto_file_systems(write_to_card, formatted_card(), sd_folder_on_flash)
         finally:
             allow_flash_writes()
+
+
+def test_a_card_that_goes_between_the_steps_of_a_replacement_leaves_the_flash_alone():
+    """The path belongs to the flash from then on."""
+
+    def replace(flash):
+        assert mount_sd_card(ignore_report) is True
+        forbid_flash_writes()
+        steps = replace_file_text_steps("/sd/miasma-history.json", "{}")
+        next(steps)
+        changes_before = flash.changes
+        unmount_sd_card()
+        expect_error(FlashWriteForbiddenError, lambda: next(steps))
+        assert flash.changes == changes_before, f"{flash.changes - changes_before} changes to the flash"
+
+    try:
+        call_on_presto_file_systems(replace, formatted_card())
+    finally:
+        allow_flash_writes()
 
 
 def test_without_a_mounted_card_nothing_under_sd_reaches_the_flash():

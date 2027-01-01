@@ -19,7 +19,13 @@ import time
 from micropython import const
 
 from miasma.console import log
-from miasma.storage import SD_MOUNT_POINT, sd_card_failure, sd_card_mount_steps, unmount_sd_card
+from miasma.storage import (
+    SD_MOUNT_POINT,
+    sd_card_failure,
+    sd_card_mount_steps,
+    start_sd_card_job,
+    unmount_sd_card,
+)
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -59,9 +65,11 @@ class CardKeeper:
 
     def tick(self) -> bool:
         """Notice a card that has failed, or take the next step towards mounting one when it is due. Returns True when
-        it went to the slot, so that the caller leaves its own slow work for its next call. Never raises."""
+        it went to the slot, so that the caller leaves its own slow work for its next call. Whatever the caller does
+        with a mounted card before the next `tick()` counts as one job, as `miasma.sd_card` explains. Never raises."""
         if self.mounted:
             self._check_card()
+            start_sd_card_job()
             return False
         if not self._has_driver or time.ticks_diff(time.ticks_ms(), self._due_ms) < 0:
             return False

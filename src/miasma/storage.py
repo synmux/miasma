@@ -159,6 +159,13 @@ def sd_card_failure() -> "str | None":
     return None if _mounted_card is None else _mounted_card.failure
 
 
+def start_sd_card_job() -> None:
+    """Give the card its full patience for what the loop does with it next. `miasma.sd_card` adds up a job's waits, and
+    gives the card up once they pass its limit."""
+    if _mounted_card is not None:
+        _mounted_card.start_job()
+
+
 def unmount_sd_card() -> None:
     """Take the card's file system off SD_MOUNT_POINT, without a word to the card. Every write there then raises
     FlashWriteForbiddenError while the display runs, because the path belongs to the flash again."""
@@ -178,10 +185,20 @@ def replace_file_text(path: str, text: str) -> None:
     Raises FlashWriteForbiddenError for a path off the microSD card once `forbid_flash_writes()` has run, and OSError
     if the file system fails.
     """
+    for _ in replace_file_text_steps(path, text):
+        pass
+
+
+def replace_file_text_steps(path: str, text: str) -> "Generator[None, None, None]":
+    """Do what `replace_file_text()` does as a generator that stops once between the write and the rename, for a loop
+    that has no time for both in one go. Dropping it there leaves `path` as it was."""
     require_flash_writes(path)
     temporary_path = path + TEMPORARY_SUFFIX
     with open(temporary_path, "w") as temporary_file:
         temporary_file.write(text)
+    yield
+    # The card can have gone meanwhile, and the path then belongs to the flash.
+    require_flash_writes(path)
     os.rename(temporary_path, path)
 
 

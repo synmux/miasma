@@ -10,7 +10,7 @@ ignores every command. It refuses a block, takes long to start, or leaves the sl
 the data line has a pull-up. A card that loses contact inside a block waits for the rest of it, and takes whatever comes
 next for that.
 
-Every block carries a checksum, which a card in SPI mode looks at only after CMD59 has asked for that.
+Every block carries a checksum, which a card in SPI mode looks at only after command 59 has asked for that.
 """
 
 import time
@@ -44,13 +44,13 @@ def checksum(block) -> bytes:
 
 
 class FakeSdCard:
-    """A card with `blocks` as its memory. `ready_after_polls` is how many times ACMD41 finds it still starting.
+    """A card with `blocks` as its memory. `ready_after_polls` is how many questions find it still starting.
 
-    `write_busy_ms` is how long the card stays busy after each block. `refuse_writes` makes it answer a block with a
-    write error. `damage_reads` turns over one bit of each block that it sends. `stay_busy(duration_ms)` makes it busy
-    now, as a reset in the middle of a write leaves it, and `pull_out()` empties the slot. With `lose_contact_at` set, the
-    card hears nothing more once it has that many bytes of a block, until `touch_again()`. It keeps its power, as through
-    a reset of the Presto.
+    `write_busy_ms` is how long the card stays busy after each block, and `read_delay_ms` how long it takes to find one
+    that it was asked for. `refuse_writes` makes it answer a block with a write error. `damage_reads` turns over one bit
+    of each block that it sends. `stay_busy(duration_ms)` makes it busy now, as a reset in the middle of a write leaves
+    it, and `pull_out()` empties the slot. With `lose_contact_at` set, the card hears nothing more once it has that many
+    bytes of a block, until `touch_again()`. It keeps its power, as through a reset of the Presto.
     """
 
     def __init__(self, blocks, ready_after_polls: int = 0, write_busy_ms: int = 0):
@@ -59,6 +59,7 @@ class FakeSdCard:
         self.high_capacity = self.block_count % HIGH_CAPACITY_UNIT_BLOCKS == 0
         self.ready_after_polls = ready_after_polls
         self.write_busy_ms = write_busy_ms
+        self.read_delay_ms = 0
         self.refuse_writes = False
         self.damage_reads = False
         self.lose_contact_at: "int | None" = None
@@ -83,6 +84,8 @@ class FakeSdCard:
         self._data = None
         self._busy_after_answer = False
         self._reading_from = None
+        self._one_block = False
+        self._block_due_ms = time.ticks_ms()
 
     def pull_out(self):
         self.in_slot = False
@@ -129,11 +132,15 @@ class FakeSdCard:
 
     def _next_read_byte(self) -> int:
         """What the card sends of its own accord: the next block of a read that goes on until CMD12, or ones."""
-        if self._reading_from is None:
+        if self._reading_from is None or time.ticks_diff(self._block_due_ms, time.ticks_ms()) > 0:
             return 0xFF
         self._send_block(self._reading_from)
-        self._reading_from += 1
+        self._reading_from = None if self._one_block else self._reading_from + 1
+        self._look_for_block()
         return 0xFF
+
+    def _look_for_block(self):
+        self._block_due_ms = time.ticks_add(time.ticks_ms(), self.read_delay_ms)
 
     def _reply(self, *sent: int):
         """Send these bytes after one byte's pause, which the specification calls NCR."""
@@ -219,12 +226,14 @@ class FakeSdCard:
             self._reply(0)
         elif number == 17:
             self._reply(0)
-            first_answer = self._answer
-            self._send_block(self._block_number(argument))
-            self._answer = first_answer + self._answer
+            self._one_block = True
+            self._reading_from = self._block_number(argument)
+            self._look_for_block()
         elif number == 18:
             self._reply(0)
+            self._one_block = False
             self._reading_from = self._block_number(argument)
+            self._look_for_block()
         elif number == 12:
             self._reading_from = None
             self._reply(0)

@@ -21,10 +21,12 @@ import time
 from miasma.conditions import Conditions
 from miasma.console import log
 from miasma.history import History, HistoryStore
+from miasma.storage import start_sd_card_job
 from miasma.verdicts import CO2_LIMITS_PPM, DEFAULT_BANDS, PARTICLES_LIMITS_UG_PER_M3, VerdictMemory, bands_from_config
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from typing import Callable
 
     from miasma.card_keeper import CardKeeper
@@ -97,6 +99,10 @@ class Monitor:
         # What else waits for an idle call of its own: filling in what a late card held, and saving.
         self._late_history: "History | None" = None
         self._save_due = False
+        # A save under way, and how long its steps have taken together and the longest of them.
+        self._save_steps: "Generator[None, None, None] | None" = None
+        self._save_ms = 0
+        self._longest_step_ms = 0
 
     def now_s(self) -> int:
         """UTC seconds once the clock is set, and seconds since start-up until then."""
@@ -124,6 +130,9 @@ class Monitor:
         read, so that the next one is worth a try, and True when there is nothing more to get."""
         if not self.store.enabled:
             return False
+        # The first load runs in the build of the DS3231's row, outside the idle calls that the card's keeper counts as
+        # jobs.
+        start_sd_card_job()
         try:
             loaded = self.store.load(history, self.now_s())
         except (OSError, ValueError) as error:
@@ -144,6 +153,9 @@ class Monitor:
             # Whatever this card holds is older than what is in RAM. Before the clock is set there is nothing to save.
             self._save_due = self.clock_set
             self._load_due = self._unread
+        if not self.card.mounted:
+            # The next card gets a save of its own, from the beginning.
+            self._save_steps = None
         self.store.enabled = self.card.mounted
         if self.card_log is not None:
             self.card_log.enabled = self.card.mounted
@@ -170,34 +182,52 @@ class Monitor:
 
     def tick(self) -> bool:
         """Move the history on to now, then do at most one job with the card. In order: a step of the card's keeper
-        towards mounting one; the history from before the restart, off a card that came late; a save, when a quarter
-        hour has closed or a card has come back; and a flush of the card log when it is due. Nothing but the keeper and
-        the log needs to run before the clock is set. Returns True when it went to the card, so that the screen leaves
-        its own work for its next idle call: one idle call has room for one such job, as `miasma.ui` explains."""
+        towards mounting one; the history from before the restart, off a card that came late; one step of a save, when a
+        quarter hour has closed or a card has come back; and a flush of the card log when it is due. Nothing but the
+        keeper and the log needs to run before the clock is set. Returns True when it took one of these steps, so that
+        the screen leaves its own work for its next idle call: one idle call has room for one such job, as `miasma.ui`
+        explains."""
         self.history.advance(self.now_s())
-        quarter_closed = self.history.take_quarter_closed()
+        if self.history.take_quarter_closed() and self.clock_set:
+            self._save_due = True
         if self._follow_card():
             return True
         if self.clock_set and self.store.enabled:
             if self._load_late():
                 return True
-            if quarter_closed or self._save_due:
+            if self._save_due and self._save_steps is None:
                 self._save_due = False
-                self._save_history()
+                self._save_steps = self.store.save_steps(self.history)
+                self._save_ms = 0
+                self._longest_step_ms = 0
+            if self._save_steps is not None:
+                self._save_history(self._save_steps)
                 return True
         if self.card_log is not None:
             return self.card_log.flush_if_due()
         return False
 
-    def _save_history(self):
-        """Save the history to the card, and report how long it took, or why it failed."""
-        started_ms = time.ticks_ms()
+    def _save_history(self, steps: "Generator[None, None, None]"):
+        """Take the next step of a save. At the end, report how long the steps took, or why one failed."""
+        began_ms = time.ticks_ms()
+        finished = False
         try:
-            self.store.save(self.history)
+            next(steps)
+        except StopIteration:
+            finished = True
         except (OSError, RuntimeError, ValueError) as error:
+            self._save_steps = None
             self.report(f"history: could not save {self.store.path}: {type(error).__name__}: {error}")
             return
-        self.report(f"history: saved {self.store.path} in {time.ticks_diff(time.ticks_ms(), started_ms)} ms")
+        step_ms = time.ticks_diff(time.ticks_ms(), began_ms)
+        self._save_ms += step_ms
+        self._longest_step_ms = max(self._longest_step_ms, step_ms)
+        if finished:
+            self._save_steps = None
+            self.report(
+                f"history: saved {self.store.path} in {self._save_ms} ms, "
+                f"with {self._longest_step_ms} ms for the longest step"
+            )
 
     def apply_verdict_limits(self, verdict_limits: "VerdictLimits | None"):
         """Judge with the boundaries that the config file's `verdicts` gives, and with the sourced limits for any
