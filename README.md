@@ -58,7 +58,7 @@ just run            # run src/main.py on the Presto without writing to its flash
 
 Run `just` with no arguments to list every recipe. The recipes run under bash, so they behave the same from fish, zsh, or bash.
 
-For Wi-Fi, MQTT and updates, copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. Each Presto has its own update key, and [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) says how to keep two.
+For Wi-Fi, MQTT and updates, copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. Each Presto has its own update key, and [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) says how to keep two. With two Prestos plugged in, a recipe stops and asks which one you mean. Answer with the last six digits of its unique ID, as in `PRESTO_PORT=0abb01 just run`.
 
 ## Everyday commands
 
@@ -91,7 +91,7 @@ The `src/miasma/` package falls into seven groups:
 - `conditions` picks which sensor to trust for each quantity, `history` keeps the last hour and day, `monitor` ties them to the clock, and `verdicts` and `twilight` judge the readings.
 - `ui`, `navigation`, and `touch_gestures` handle touches, `pages`, `views`, and `layout` decide what each page shows, and `components`, `theme`, and `draw` draw it in the design system from `frontend/`.
 - `storage`, `sd_card`, `card_keeper`, `console`, `card_log`, and `log_tail` write files, look after the microSD card, and keep the log.
-- `network_service` runs `wifi`, through `wifi_test`, `network_time`, `remote_config`, `trust_bundle`, and `mqtt_link`, each in small steps.
+- `network_service` runs `wifi`, through `wifi_test`, `network_time`, `remote_config`, `trust_bundle`, and `mqtt_link`, each in small steps, and `device_identity` says which Presto the messages come from.
 - `update_check` notices a new release, `updater`, `manifest`, and `installer` put it on the flash before the display starts, and `boot_link` talks to the boot stage.
 
 Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Unix port against a fake of every chip. `host/` holds the scripts that run on your computer, `frontend/` holds the design system, and `stubs/` holds the type information for the Presto's firmware. [Project layout](https://github.com/synmux/miasma/wiki/Project-layout) has the full tree.
@@ -105,6 +105,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 - Only one program can hold the serial port. Stop `just logger`, or disconnect MicroPico in Visual Studio Code, before you run a recipe.
 - Backups are encrypted and committed. A `just backup` that fails can leave an unencrypted copy, with `secrets.py` inside, in `backups/`. Delete it.
 - Screenshots stay out of git because the engineering screen's network and Wi-Fi test tabs show the Wi-Fi network's name.
+- Two Prestos share the MQTT topics and the config file. Every message says which one it is from, in `device`. Put `"device": "bench"` in a command that is for one of them, because a command without it reaches both. [Which Presto is which](https://github.com/synmux/miasma/wiki/Network#which-presto-is-which) explains the names.
 - Keep the lightning sensor away from electronics. Next to the Presto or a laptop, the AS3935 reports interference and false strikes.
 - Keep the Presto's location out of the repository, which is public.
 - Never run MicroPico's **Initialize MicroPico Project** command here. It overwrites the `.vscode` settings. Don't use its **Upload Project to Board** either, because that replaces the boot stage.

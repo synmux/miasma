@@ -152,7 +152,7 @@ Each Presto has its own key and its own manifest. The Presto refuses absolute pa
 
 ### Reporting back
 
-The telemetry has the running sequence, its state (factory, trial or confirmed), why updates don't come if they don't, and the last rejected release with the reason. The last line of a crash's traceback goes to the microSD card, because the flash is off limits while the display runs. It is reported after the restart, as long as it belongs to the running release or the one rejected last. The engineering screen shows the same. The first design put this in the web server's request log, before MQTT existed. Using MQTT means any plain file host will do.
+The telemetry has the Presto's name, from the config file's `devices`, the running sequence, its state (factory, trial or confirmed), why updates don't come if they don't, and the last rejected release with the reason. The last line of a crash's traceback goes to the microSD card, because the flash is off limits while the display runs. It is reported after the restart, as long as it belongs to the running release or the one rejected last. The engineering screen shows the same. The first design put this in the web server's request log, before MQTT existed. Using MQTT means any plain file host will do.
 
 ## What changed from the first design
 
@@ -219,14 +219,14 @@ A Raspberry Pi on the Presto's USB port would solve everything, firmware include
 
 ## The workflow
 
-| Recipe                            | Change                                                                                                            |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `just deploy`, `just cycle`       | Same command. They check the clock, write the boot stage and `/factory/`, and make that release the one that runs |
-| `just run`                        | None. No boot stage, no watchdog and no update checks                                                             |
-| `just release`                    | Runs the checks, refuses uncommitted changes, then builds, signs and uploads for the bench Presto                 |
-| `just promote`                    | Signs the _same_ pack for Mog's Presto, and refuses unless the bench one has reported it as confirmed             |
-| `just zero-restarts`, `just soak` | Same commands. The boot stage keeps the boot count now                                                            |
-| `just mip`                        | No longer needed to set up a device, because each release carries its drivers                                     |
+| Recipe                            | Change                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `just deploy`, `just cycle`       | Same command. They check the clock, write the boot stage and `/factory/`, and make that release the one that runs. They stop if the secrets file is for the other Presto |
+| `just run`                        | None. No boot stage, no watchdog and no update checks                                                                                                                    |
+| `just release`                    | Runs the checks, refuses uncommitted changes, then builds, signs and uploads for the bench Presto                                                                        |
+| `just promote`                    | Signs the _same_ pack for Mog's Presto, and refuses unless the bench one itself has reported it as confirmed                                                             |
+| `just zero-restarts`, `just soak` | Same commands. The boot stage keeps the boot count now                                                                                                                   |
+| `just mip`                        | No longer needed to set up a device, because each release carries its drivers                                                                                            |
 
 ## What is left
 
