@@ -84,10 +84,11 @@ def choose_port(requested: str, ports: "Sequence[Port]") -> str:
     if not prestos:
         raise PortNotFoundError("no Presto found. Is it plugged in?")
     if len(prestos) > 1:
-        found = ", ".join(f"{_identifier(port)} on {port.device}" for port in prestos)
+        # A board whose serial number gives no identifier can still be named by its port.
+        found = ", ".join(f"{_identifier(port) or 'an unknown one'} on {port.device}" for port in prestos)
         raise SeveralPrestosError(
             f"more than one Presto is plugged in: {found}. Say which one you mean, as in "
-            f"PRESTO_PORT={_identifier(prestos[0])}"
+            f"PRESTO_PORT={_identifier(prestos[0]) or prestos[0].device}"
         )
     return prestos[0].device
 

@@ -47,6 +47,15 @@ class ChoosePortTest(unittest.TestCase):
         for words in ("0abb01 on /dev/cu.usbmodem1101", "0abb02 on /dev/cu.usbmodem2201", "PRESTO_PORT=0abb01"):
             self.assertIn(words, message)
 
+    def test_a_presto_without_a_unique_id_is_named_by_its_port(self):
+        nameless = FakePort("/dev/cu.usbmodem0001", serial_number=None)
+        with self.assertRaises(SeveralPrestosError) as caught:
+            choose_port(AUTO_PORT, [nameless, BENCH])
+        message = str(caught.exception)
+        self.assertIn(f"PRESTO_PORT={nameless.device}", message)
+        self.assertIn("0abb01 on /dev/cu.usbmodem1101", message)
+        self.assertNotIn("None", message)
+
     def test_auto_passes_over_another_kind_of_board_beside_a_presto(self):
         self.assertEqual(choose_port(AUTO_PORT, [OTHER_BOARD, BENCH]), BENCH.device)
 
