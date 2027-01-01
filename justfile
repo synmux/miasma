@@ -54,6 +54,12 @@ stubs:
 # Run every check: lint, format, type check, MicroPython compile, and the logic tests for the device and the host
 check: lint typecheck compile test test-host
 
+# update our local clone
+up:
+  git fetch --all --prune --tags --prune-tags --recurse-submodules=yes
+  git pull --all --prune --rebase
+  git submodule update --remote
+
 # Lint and check formatting with ruff
 lint:
     uv run --frozen ruff check
