@@ -170,9 +170,9 @@ def unmount_sd_card() -> None:
     """Take the card's file system off SD_MOUNT_POINT, without a word to the card. Every write there then raises
     FlashWriteForbiddenError while the display runs, because the path belongs to the flash again."""
     global _mounted_card
-    _mounted_card = None
     if sd_card_mounted():
         os.umount(SD_MOUNT_POINT)
+    _mounted_card = None
 
 
 def replace_file_text(path: str, text: str) -> None:

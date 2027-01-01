@@ -96,7 +96,8 @@ class CardLog:
 
     def _next_batch(self, room: int) -> "tuple[int, str]":
         """How many of the waiting lines go to the card next, and the date of the file that they go to. That is at
-        least one line, and then as many as fit in `room` characters and are of the same day."""
+        least one line, and then as many as fit in `room` characters and are of the same day. Lines from before the
+        clock was set go with the next one that has a date, even if that has to wait for another flush."""
         batch_date = _UNKNOWN_DATE
         count = 0
         for line in self._lines:
@@ -109,6 +110,10 @@ class CardLog:
                     break
                 batch_date = date
             count += 1
+        if batch_date == _UNKNOWN_DATE:
+            for line in self._lines[count:]:
+                if line[:_DATE_CHARACTERS] != _UNKNOWN_DATE:
+                    return count, line[:_DATE_CHARACTERS]
         return count, batch_date
 
     def flush(self) -> bool:

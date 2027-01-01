@@ -1,5 +1,7 @@
 """Tests for miasma.card_log: the serial console's lines, copied to a file a day on the microSD card."""
 
+import os
+
 import fake_clock
 import scratch_files
 
@@ -213,6 +215,21 @@ def test_lines_that_waited_over_midnight_go_to_the_file_of_their_own_day():
     lines_before = read(folder + "/20261217.txt").split("\n")
     assert [line.split("Z ")[-1] for line in lines_before] == ["before the clock", "the day before", ""], lines_before
     assert read(folder + "/20261219.txt") == "2026-12-19T00:00:01Z the day after\n"
+
+
+def test_many_lines_from_before_the_clock_go_to_the_file_of_the_next_line_with_a_date():
+    log, folder, wall_clock, _ = card_log(clock_set=False)
+    filler = "x" * 80
+    for number in range(2 * MOST_CHARACTERS_PER_FLUSH // len(filler)):
+        log.add(f"{filler} {number}")
+    log.clock_set = True
+    log.add("the clock is set")
+    wall_clock.epoch_s += 86_400
+    log.flush_everything()
+    text = read(folder + "/20261217.txt")
+    assert text.count(filler) == 2 * MOST_CHARACTERS_PER_FLUSH // len(filler)
+    assert text.endswith("the clock is set\n")
+    assert os.listdir(folder) == ["20261217.txt"]
 
 
 def test_a_line_longer_than_one_flush_still_goes():

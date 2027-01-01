@@ -109,7 +109,7 @@ def test_an_outage_loses_no_line_of_the_log_and_no_reading():
             assert text.count(f"reading at {60 * minute} s\n") == 1, minute
         now_s = miasma.now_s()
         saved = saved_history(now_s)
-        for quarters_ago in range(1, 6):
+        for quarters_ago in range(1, 7):
             assert saved.quarter_mean("co2", quarters_ago, now_s) == 600, quarters_ago
         assert sum("microSD card lost" in line for line in miasma.console) == 1, miasma.console
         assert sum("could not" in line for line in miasma.console) <= 1, miasma.console
@@ -193,7 +193,8 @@ def test_a_restart_gives_up_on_a_card_that_sticks():
         card.write_busy_ms = 3_600_000
         began_ms = fake_clock.now_ms()
         miasma.card_log.flush_everything()
-        assert fake_clock.now_ms() - began_ms < WAIT_LIMIT_MS + 100
+        assert WAIT_LIMIT_MS <= fake_clock.now_ms() - began_ms < WAIT_LIMIT_MS + 100
+        assert miasma.card_log.waiting >= 400, miasma.card_log.waiting
 
     on_presto(card, operation)
 

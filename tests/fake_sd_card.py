@@ -49,9 +49,10 @@ class FakeSdCard:
 
     `write_busy_ms` is how long the card stays busy after each block, and `read_delay_ms` how long it takes to find one
     that it was asked for. `refuse_writes` makes it answer a block with a write error. `damage_reads` turns over one bit
-    of each block that it sends. `stay_busy(duration_ms)` makes it busy now, as a reset in the middle of a write leaves
-    it, and `pull_out()` empties the slot. With `lose_contact_at` set, the card hears nothing more once it has that many
-    bytes of a block, until `touch_again()`. It keeps its power, as through a reset of the Presto.
+    of each block that it sends. It gives no answer to the command `misses_command`, as one on a bad contact may not,
+    and calls `unknown_command` illegal. `stay_busy(duration_ms)` makes it busy now, as a reset in the middle of a write
+    leaves it, and `pull_out()` empties the slot. With `lose_contact_at` set, the card hears nothing more once it has
+    that many bytes of a block, until `touch_again()`. It keeps its power, as through a reset of the Presto.
     """
 
     def __init__(self, blocks, ready_after_polls: int = 0, write_busy_ms: int = 0):
@@ -63,6 +64,8 @@ class FakeSdCard:
         self.read_delay_ms = 0
         self.refuse_writes = False
         self.damage_reads = False
+        self.misses_command: "int | None" = None
+        self.unknown_command: "int | None" = None
         self.lose_contact_at: "int | None" = None
         self.in_slot = True
         # Every command that the card took, so that a test can tell whether the driver touched it.
@@ -87,6 +90,7 @@ class FakeSdCard:
         self._data = None
         self._busy_after_answer = False
         self._reading_from = None
+        self._describes_itself = False
         self._one_block = False
         self._block_due_ms = time.ticks_ms()
 
@@ -138,8 +142,18 @@ class FakeSdCard:
         return returned
 
     def _next_read_byte(self) -> int:
-        """What the card sends of its own accord: the next block of a read that goes on until CMD12, or ones."""
-        if self._reading_from is None or time.ticks_diff(self._block_due_ms, time.ticks_ms()) > 0:
+        """What the card sends of its own accord: its description, the next block of a read that goes on until CMD12, or
+        ones."""
+        if time.ticks_diff(self._block_due_ms, time.ticks_ms()) > 0:
+            return 0xFF
+        if self._describes_itself:
+            self._describes_itself = False
+            self._sends_block = True
+            # A checksum of zeros, which is wrong, as from the cards that the driver allows for.
+            self._answer = bytearray((READ_TOKEN,)) + self._description() + bytes(2)
+            self._answer_position = 0
+            return 0xFF
+        if self._reading_from is None:
             return 0xFF
         self._send_block(self._reading_from)
         self._reading_from = None if self._one_block else self._reading_from + 1
@@ -212,9 +226,13 @@ class FakeSdCard:
         if self._is_sending_block() and (number != 12 or self._one_block):
             return
         self.commands.append(number)
+        if number == self.misses_command:
+            return
         application_command, self._application_command = self._application_command, False
         state = 0 if self._started else IDLE
-        if number == 0:
+        if number == self.unknown_command:
+            self._reply(state | ILLEGAL_COMMAND)
+        elif number == 0:
             self._power_on()
             self._reply(IDLE)
         elif number == 8:
@@ -233,7 +251,10 @@ class FakeSdCard:
         elif not self._started:
             self._reply(state | ILLEGAL_COMMAND)
         elif number == 9:
-            self._reply(0, 0xFF, READ_TOKEN, *self._description(), 0, 0)
+            self._reply(0)
+            self._one_block = True
+            self._describes_itself = True
+            self._look_for_block()
         elif number == 16:
             self._reply(0)
         elif number == 17:

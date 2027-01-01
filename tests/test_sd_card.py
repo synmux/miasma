@@ -145,6 +145,60 @@ def test_a_card_left_in_the_middle_of_a_read_starts_at_the_first_try():
             start(driver_for(card))
 
 
+def test_a_start_that_misses_an_answer_fails_so_that_the_card_is_tried_again():
+    """An unheard answer to CMD58 once counted as one from a high-capacity card, whose commands count in blocks, so a
+    standard card would have been written at the wrong places. One to CMD59 left the checksums off."""
+    describe_voltages, look_at_checksums = 58, 59
+    for command in (describe_voltages, look_at_checksums):
+        card = small_card()
+        card.misses_command = command
+        error = expect_error(OSError, lambda card=card: started(card))
+        assert f"CMD{command}" in str(error), error
+        card.misses_command = None
+        driver = started(card)
+        driver.writeblocks(5, block_of(9))
+        found = bytearray(CARD_BLOCK_BYTES)
+        card.blocks.readblocks(5, found)
+        assert found == block_of(9)
+
+
+def test_a_card_that_knows_no_checksums_works_without_them():
+    card = small_card()
+    card.unknown_command = 59
+    driver = started(card)
+    card.damage_reads = True
+    found = bytearray(CARD_BLOCK_BYTES)
+    driver.readblocks(5, found)
+    assert found != bytearray(CARD_BLOCK_BYTES)
+
+
+def test_a_card_may_take_all_of_the_100_ms_that_it_has_to_find_a_block():
+    card = small_card()
+    driver = started(card)
+    card.read_delay_ms = 100
+    fake_clock.with_sleep_ms_returning_early(lambda: driver.readblocks(1, bytearray(CARD_BLOCK_BYTES)))
+    assert driver.failure is None
+
+
+def test_a_card_that_never_sends_a_block_is_given_up_after_little_more():
+    card = small_card()
+    driver = started(card)
+    card.read_delay_ms = 1_000_000
+    began_ms = fake_clock.now_ms()
+    error = expect_error(OSError, lambda: driver.readblocks(1, bytearray(CARD_BLOCK_BYTES)))
+    assert "did not send" in str(error), error
+    assert 100 <= fake_clock.now_ms() - began_ms < 100 + TRANSFERS_MS
+
+
+def test_the_start_leaves_the_first_job_all_of_its_patience():
+    """Mounting is that job. A card that took long to describe itself would otherwise have less time for it."""
+    card = small_card(write_busy_ms=WAIT_LIMIT_MS - 50)
+    card.read_delay_ms = 90
+    driver = started(card)
+    driver.writeblocks(0, block_of(7))
+    assert driver.failure is None
+
+
 def test_an_empty_slot_is_found_out_in_one_short_step():
     driver = driver_for(None)
     began_ms = fake_clock.now_ms()

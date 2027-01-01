@@ -71,8 +71,8 @@ _BLOCK_TOKEN = const(0xFE)
 # This much of each wait is part of the transfer, and no sign of a slow card. The second Presto's card took 3 or 4 ms to
 # find a block on 2027-01-01, and 7 ms at most.
 _ORDINARY_WAIT_MS = const(10)
-# A card has 100 ms to send a block that it was asked for.
-_BLOCK_POLLS = const(100)
+# A card has this long to send a block that it was asked for.
+_BLOCK_LIMIT_MS = const(100)
 
 
 def _checksum_steps() -> "array[int]":
@@ -164,18 +164,26 @@ class GuardedSDCard(SDCard):
         yield from self._wait_until_ready(_HIGH_CAPACITY_HOST if version_2 else 0)
         self.cdv = _BLOCK_BYTES
         if version_2:
-            # A negative count keeps the first byte of the answer, which holds the capacity bit.
-            self.cmd(58, 0, -4)
+            # A negative count keeps the first byte of the answer, which holds the capacity bit. Without an answer that
+            # byte would be all ones, and a standard card would pass for a high-capacity one.
+            answer = self.cmd(58, 0, -4)
+            if answer != 0:
+                raise OSError(f"the microSD card answered {answer} to CMD58")
             if self.tokenbuf[0] & _HIGH_CAPACITY_CARD:
                 # Its commands count in blocks, and not in bytes.
                 self.cdv = 1
         self.sectors = self._count_blocks()
         if self.cmd(16, _BLOCK_BYTES) != 0:
             raise OSError("the microSD card does not take blocks of 512 bytes")
-        # Only now, because some cards send no good checksum with the short block that describes them. A card that
-        # refuses this works as it did with the firmware's driver.
-        self._checks = self.cmd(59, 1) == 0
+        # Only now, because some cards send no good checksum with the short block that describes them. A card that does
+        # not know this command works as it did with the firmware's driver.
+        answer = self.cmd(59, 1)
+        if answer not in (0, _ILLEGAL_COMMAND):
+            raise OSError(f"the microSD card answered {answer} to CMD59")
+        self._checks = answer == 0
         self.init_spi(_FAST_BAUDRATE)
+        # The mount comes next, and shall not pay for the wait for the card's description.
+        self.start_job()
 
     def _wait_until_ready(self, argument: int) -> "Generator[int, None, None]":
         began_ms = time.ticks_ms()
@@ -225,16 +233,17 @@ class GuardedSDCard(SDCard):
         """Receive one block. The firmware driver's `readblocks()` calls this."""
         self.cs(0)
         began_ms = time.ticks_ms()
-        for _ in range(_BLOCK_POLLS):
+        while True:
             self.spi.readinto(self.tokenbuf, 0xFF)
+            waited_ms = time.ticks_diff(time.ticks_ms(), began_ms)
             if self.tokenbuf[0] == _BLOCK_TOKEN:
                 break
-            self._check_wait(time.ticks_diff(time.ticks_ms(), began_ms))
+            self._check_wait(waited_ms)
+            if waited_ms > _BLOCK_LIMIT_MS:
+                self._release()
+                raise OSError("the microSD card did not send a block")
             time.sleep_ms(1)
-        else:
-            self._release()
-            raise OSError("the microSD card did not send a block")
-        self._count_wait(time.ticks_diff(time.ticks_ms(), began_ms))
+        self._count_wait(waited_ms)
         self.spi.readinto(buf, 0xFF)
         self.spi.readinto(self._checksum, 0xFF)
         self._release()

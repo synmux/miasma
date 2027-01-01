@@ -5,13 +5,13 @@ job is to survive on a file system.
 """
 
 import os
+import sys
 import time
 
 from assertions import expect_error
 from fake_clock import advance
 from fake_flash import CARD_BLOCK_BYTES, CARD_BLOCKS, blank_card, call_on_presto_file_systems, formatted_card
 from fake_sd_card import FakeSdCard
-from missing_module import call_without_module
 from scratch_files import empty_scratch_folder, read_text, write_text
 
 from miasma.storage import (
@@ -141,10 +141,20 @@ def test_once_flash_writes_are_forbidden_a_write_off_the_card_raises_and_writes_
 
 
 def test_without_the_cards_driver_mounting_reports_and_returns_false():
+    """`call_without_module()` would hide `machine` and `miasma` too, and the report would be about one of those."""
     messages = []
-    assert call_without_module("sdcard", lambda: mount_sd_card(messages.append)) is False
+    hidden_names = ("sdcard", "miasma.sd_card")
+    saved_modules = {name: sys.modules.pop(name) for name in hidden_names if name in sys.modules}
+    # A module with nothing in it.
+    sys.modules["sdcard"] = type("Empty", (), {})  # pyright: ignore[reportArgumentType] - any object will do
+    try:
+        assert mount_sd_card(messages.append) is False
+    finally:
+        for name in hidden_names:
+            sys.modules.pop(name, None)
+        sys.modules.update(saved_modules)
     assert len(messages) == 1
-    assert "sdcard driver is missing" in messages[0]
+    assert "sdcard driver is missing" in messages[0] and "SDCard" in messages[0], messages
 
 
 def test_a_card_mounts_once_and_then_counts_as_mounted():
