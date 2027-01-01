@@ -5,6 +5,11 @@
 
 Note: this file is maintained by **humans only**. AI models should never write to it. They are welcome to read it, if they want an idea of what's coming next.
 
+## Update progress
+
+Maybe bring back the I2C OLED, upstream of the multiplexer, to display update progress, status, and information, as we
+can't use the main display during flash writes.
+
 ## AGC for the light sensor
 
 The AS7343 always reads at 256× gain, which suits neither end. When my lamp was across the room, its brightest band counted 12 out of a possible 18,000, so the Light page would call that too dark. In bright daylight it can clip, and a clipped reading has no colour at all. Miasma should choose the gain itself.
