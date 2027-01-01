@@ -120,7 +120,7 @@ push:
 # ─── Updates over the air ────────────────────────────────────────────────────
 
 # Both need .env, a copy of .env.example, and 1Password's `op`, which fills in the secrets that it names. Both put
-# remote/config.json beside that Presto's releases, where it looks for its config file.
+# config/config.json beside that Presto's releases, where it looks for its config file.
 # `bench` builds from a clean checkout. `mog` offers the same pack again, once the bench Presto has said over MQTT that the
 # release is confirmed, so there is nothing new to check.
 # Offer a Presto a release and the config file: a new release for `bench`, or the one that bench has confirmed for `mog`
@@ -133,7 +133,7 @@ release name="bench":
     op run --env-file=.env -- uv run --frozen python host/release.py release {{ quote(name) }}
 
 # With a name, only that Presto gets the file, and `mog` only once `bench` has the same one.
-# Give both Prestos remote/config.json without a release, or only the one that you name
+# Give both Prestos config/config.json without a release, or only the one that you name
 config name="all":
     op run --env-file=.env -- uv run --frozen python host/release.py config {{ quote(name) }}
 
@@ -225,7 +225,7 @@ cycle: (_deploy "backup")
 # Staging comes first, because it holds every check that can refuse the deploy, and it leaves the Presto alone. The
 # backup stops Miasma, and only the reset at the end starts it again.
 # Each step names the Presto that was plugged in at the start, so none can reach another one that took its place. That
-# one's secrets file is the one that `devices` in remote/config.json leads to, and the deploy stops if none does.
+# one's secrets file is the one that `devices` in config/config.json leads to, and the deploy stops if none does.
 # Deploy, running the recipes in `before_writing` between the checks and the first write
 _deploy *before_writing:
     #!/usr/bin/env bash

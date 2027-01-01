@@ -14,7 +14,7 @@ It does four jobs:
 - `just config` runs `publish_config`, which puts the config file there without a release: for both Prestos, or for the
   one that it names.
 
-Each Presto reads its config file beside its manifest, and both copies come from remote/config.json, which
+Each Presto reads its config file beside its manifest, and both copies come from config/config.json, which
 `host/config_file.py` checks. `publish` and `promote` take it along, and Mog's Presto gets only what the bench one has.
 
 `stage` and `publish` both stop unless this computer's clock agrees with the network's, because a release from the
@@ -67,7 +67,7 @@ MOG = "mog"
 EVERY_PRESTO = "all"
 # The live config file in the checkout, which git ignores, and its name in each Presto's folder, as `miasma.credentials`
 # has it.
-CONFIG_PATH = "remote/config.json"
+CONFIG_PATH = "config/config.json"
 CONFIG_FILE_NAME = "config.json"
 
 PACK_CACHE_RULE = "public, max-age=31536000, immutable"
@@ -301,7 +301,7 @@ def publish_config(
     report: Report = print,
     wait: "Callable[[float], object]" = time.sleep,
 ) -> None:
-    """Put remote/config.json where `device` reads it, without a release."""
+    """Put config/config.json where `device` reads it, without a release."""
     _put_config(updates, device, _read_config(repository, updates, device), report, wait)
 
 

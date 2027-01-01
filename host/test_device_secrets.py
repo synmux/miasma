@@ -28,7 +28,7 @@ class SecretsFileFor(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.repository = Path(temporary.name)
-        self.write("remote/config.json", CONFIG)
+        self.write("config/config.json", CONFIG)
         for name in ("bench", "mog"):
             self.write(f"secrets/secrets.{name}.py", filled_in(name))
 
@@ -50,15 +50,15 @@ class SecretsFileFor(unittest.TestCase):
                 self.assertEqual(found, self.repository / f"secrets/secrets.{name}.py")
 
     def test_a_third_presto_takes_one_line_and_one_file(self):
-        self.write("remote/config.json", '{"devices": {"0abb01": "bench", "0abb03": "attic"}}')
+        self.write("config/config.json", '{"devices": {"0abb01": "bench", "0abb03": "attic"}}')
         self.write("secrets/secrets.attic.py", filled_in("attic"))
         self.assertEqual(secrets_file_for("0abb03", self.repository).name, "secrets.attic.py")
 
     def test_a_presto_without_a_name_gets_nothing(self):
         for config in (CONFIG, '{"mqtt": {}}'):
-            self.write("remote/config.json", config)
+            self.write("config/config.json", config)
             with self.subTest(config):
-                self.assertRegex(self.refusal("ffee99"), r'remote/config\.json gives Presto ffee99 no name.*"ffee99"')
+                self.assertRegex(self.refusal("ffee99"), r'config/config\.json gives Presto ffee99 no name.*"ffee99"')
 
     def test_a_config_file_that_cannot_say_stops_it(self):
         for config, reason in (
@@ -66,13 +66,13 @@ class SecretsFileFor(unittest.TestCase):
             ('{"devices": ["bench"]}', "must give each Presto's identifier a name"),
             ('{"devices": {"0abb01": "bench", "0abb02": "bench"}}', "0abb01 and 0abb02 by one name"),
         ):
-            self.write("remote/config.json", config)
+            self.write("config/config.json", config)
             with self.subTest(config):
-                self.assertRegex(self.refusal(), rf"remote/config\.json: .*{reason}")
+                self.assertRegex(self.refusal(), rf"config/config\.json: .*{reason}")
 
     def test_a_missing_config_file_stops_it(self):
-        (self.repository / "remote/config.json").unlink()
-        self.assertRegex(self.refusal(), r"no remote/config\.json.*remote/config\.example\.json")
+        (self.repository / "config/config.json").unlink()
+        self.assertRegex(self.refusal(), r"no config/config\.json.*config/config\.example\.json")
 
     def test_a_missing_secrets_file_stops_it(self):
         (self.repository / "secrets/secrets.bench.py").unlink()

@@ -70,7 +70,7 @@ PUBLISHED_WITH_AUTH = """{
 """
 
 # A file that is not one syn published: the file of 2026-12-18 with the optional key `mqtt.logs`, which switches the log
-# relay off, as the tests for it need. `remote/config.example.json` shows the key at its default.
+# relay off, as the tests for it need. `config/config.example.json` shows the key at its default.
 WITH_LOGS_OFF = """{
   "mqtt": {
     "auth": {
@@ -108,7 +108,7 @@ WITH_LOGS_OFF = """{
 """
 
 # A file that is not one syn published: the file of 2026-12-18 with the optional key `mqtt.telemetry`, which sends the
-# telemetry every minute instead of every 30 seconds, as the tests for it need. `remote/config.example.json` shows the
+# telemetry every minute instead of every 30 seconds, as the tests for it need. `config/config.example.json` shows the
 # key at its default.
 WITH_TELEMETRY_EVERY_MINUTE = """{
   "mqtt": {
@@ -151,7 +151,7 @@ WITH_TELEMETRY_EVERY_MINUTE = """{
 # tests for it need. The CO2 and PM2.5 numbers differ from Miasma's own defaults, and the other four readings have none.
 # The gas resistance's, in kohm, fall from fresh to poor because a lower resistance means more VOCs, and the file says so
 # with `higher_is_better`. The pressure's, in hPa, rise, and `higher_is_better` is false. The other three that rise
-# leave the key out. The humidity's are the lowest and highest percentage of each level. `remote/config.example.json`
+# leave the key out. The humidity's are the lowest and highest percentage of each level. `config/config.example.json`
 # shows every one of the keys, with other numbers.
 WITH_VERDICT_LIMITS = """{
   "mqtt": {
@@ -244,7 +244,7 @@ WITH_HIGH_PRESSURE_BETTER = WITH_VERDICT_LIMITS.replace(
 
 # A file that is not one syn published: the file of 2026-12-17, for test.mosquitto.org, which takes anyone and so no
 # credentials, with the optional top-level key `allow_commands` set to true, which lets commands reach Miasma there, as
-# the tests for it need. `remote/config.example.json` shows the key at its default, false.
+# the tests for it need. `config/config.example.json` shows the key at its default, false.
 WITH_COMMANDS_ALLOWED = PUBLISHED.replace('{\n  "mqtt": {', '{\n  "allow_commands": true,\n  "mqtt": {', 1)
 assert WITH_COMMANDS_ALLOWED != PUBLISHED
 

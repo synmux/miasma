@@ -26,7 +26,7 @@ SEQUENCE = 1_798_761_600
 TOPIC = "syn.horse/miasma/out/telemetry"
 BENCH_IDENTIFIER = "0abb01"
 REPOSITORY = Path(__file__).parent.parent
-EXAMPLE_CONFIG = REPOSITORY / "remote/config.example.json"
+EXAMPLE_CONFIG = REPOSITORY / "config/config.example.json"
 # Runs on the Unix port, from the repository root: prints where a Presto with this config file reports, how often, and
 # the least and the most seconds that it takes there.
 PRESTO_SCRIPT = """

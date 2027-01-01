@@ -1,10 +1,10 @@
 """Template for a Presto's credentials: Wi-Fi, MQTT and updates. Each Presto has a file of its own.
 
-Copy this file to secrets/secrets.<name>.py and fill it in. <name> is the one that `devices` in remote/config.json gives
+Copy this file to secrets/secrets.<name>.py and fill it in. <name> is the one that `devices` in config/config.json gives
 the Presto, so the two are secrets.bench.py and secrets.mog.py. Git ignores everything in this folder but this template.
 
 `just deploy` and `just cycle` read the identifier of the Presto that is plugged in, look its name up in
-remote/config.json, and copy that Presto's file to it as /secrets.py. They refuse a Presto without a name or a file, a
+config/config.json, and copy that Presto's file to it as /secrets.py. They refuse a Presto without a name or a file, a
 file that leaves any of the first six settings below empty or holds more than lines like these, and an UPDATE_URL for
 another Presto, all before they write anything. `just run` copies nothing: Miasma then reads the /secrets.py that the
 last deploy put on the Presto.

@@ -156,7 +156,7 @@ class Checkout(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.repository = Path(temporary.name, "checkout")
         for path, content in {
-            ".gitignore": "/secrets/*\n/remote/config.json\n__pycache__/\n",
+            ".gitignore": "/secrets/*\n/config/config.json\n__pycache__/\n",
             "LICENSE": "MIT\n",
             "boot/main.py": "boot()\n",
             "boot/boot_stage/__init__.py": "",
@@ -170,7 +170,7 @@ class Checkout(unittest.TestCase):
         git(self.repository, "commit", "-q", "-m", "start")
         self.write("secrets/secrets.bench.py", "WIFI_PASSWORD = 'hunter2'\n")
         self.write("src/__pycache__/main.pyc", "")
-        self.write("remote/config.json", EXAMPLE_CONFIG.read_text())
+        self.write("config/config.json", EXAMPLE_CONFIG.read_text())
         self.server = FakeWebServer()
         self.addCleanup(self.server.close)
         # The bucket's address holds its name, and a Presto's does not.
@@ -194,8 +194,8 @@ class Checkout(unittest.TestCase):
         """Write the config file again with one setting changed, and return it."""
         document = json.loads(EXAMPLE_CONFIG.read_bytes())
         document["mqtt"]["telemetry"]["interval_s"] = interval_s
-        self.write("remote/config.json", json.dumps(document, indent=2))
-        return (self.repository / "remote/config.json").read_bytes()
+        self.write("config/config.json", json.dumps(document, indent=2))
+        return (self.repository / "config/config.json").read_bytes()
 
     def published(self, device: str, key: str) -> dict:
         return read_signed(self.server.files[f"/miasma/{device}/manifest.json"], key)
@@ -224,10 +224,10 @@ class Publish(Checkout):
         self.assertEqual(cache_rules, ["public, max-age=31536000, immutable", "no-cache", "no-cache"])
 
     def test_a_config_file_that_no_presto_could_use_stops_it_before_anything_goes_up(self):
-        self.write("remote/config.json", "{}")
+        self.write("config/config.json", "{}")
         with self.assertRaisesRegex(ConfigFileError, "mqtt"):
             self.publish()
-        (self.repository / "remote/config.json").unlink()
+        (self.repository / "config/config.json").unlink()
         with self.assertRaisesRegex(ConfigFileError, "is not there"):
             self.publish()
         self.assertEqual(self.puts(), [])
@@ -381,7 +381,7 @@ class PublishConfig(Checkout):
         for names in ({}, {"0abb01": "bench"}, {"0abb02": "mog"}):
             document = json.loads(EXAMPLE_CONFIG.read_bytes())
             document["devices"] = names
-            self.write("remote/config.json", json.dumps(document))
+            self.write("config/config.json", json.dumps(document))
             with self.subTest(names), self.assertRaisesRegex(ReportError, "names no Presto"):
                 self.publish_config("bench")
         self.assertEqual(self.puts(), [])

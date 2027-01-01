@@ -580,7 +580,7 @@ def test_a_boundary_too_large_for_a_float_judges_without_raising():
 
 def example_config_text() -> str:
     # The tests run from the repository root, as `just test` does.
-    with open("remote/config.example.json") as example_file:
+    with open("config/config.example.json") as example_file:
         return example_file.read()
 
 

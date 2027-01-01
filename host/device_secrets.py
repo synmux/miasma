@@ -1,6 +1,6 @@
 """Choose the credentials for a Presto. Runs on the computer under CPython, never on the Presto.
 
-Each Presto has its own secrets file, secrets/secrets.<name>.py, and `devices` in remote/config.json gives each one its
+Each Presto has its own secrets file, secrets/secrets.<name>.py, and `devices` in config/config.json gives each one its
 name. So the identifier of the Presto that is plugged in, which `presto_port.py` prints, leads to one file, and nobody
 has to remember to name it. Both files are syn's and git ignores them, because this repository is public.
 
@@ -21,8 +21,8 @@ from commit_and_push import SECRETS_TEMPLATE
 from presto_reports import ReportError, device_names
 
 REPOSITORY = Path(__file__).resolve().parent.parent
-CONFIG_FILE = "remote/config.json"
-CONFIG_TEMPLATE = "remote/config.example.json"
+CONFIG_FILE = "config/config.json"
+CONFIG_TEMPLATE = "config/config.example.json"
 # What Miasma reads from secrets.py. The template's UTC_OFFSET is for Pimoroni's examples.
 SETTINGS = ("WIFI_SSID", "WIFI_PASSWORD", "MQTT_USERNAME", "MQTT_PASSWORD", "UPDATE_URL", "UPDATE_KEY")
 
