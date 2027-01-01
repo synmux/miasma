@@ -9,10 +9,11 @@ __pycache__/
 # Regenerated from uv.lock, so never committed.
 /typings/
 
-# Wi-Fi and other credentials. Copy src/secrets.example.py to src/secrets.py, and for another Presto to a file such as
-# src/secrets.bench.py.
-/secrets/secrets*.py
+# Wi-Fi and other credentials, one file for each Presto. Copy the template to a file such as secrets/secrets.bench.py.
+/secrets/*
 !/secrets/secrets.devicename.example.py
+# Where those files used to be. This repository is public, so one that turns up there again stays out of it.
+/src/secrets*.py
 
 # Compiled MicroPython bytecode produced by mpy-cross
 *.mpy

@@ -116,13 +116,13 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 
 The sensors, the four pages, the engineering screen, touch on the glass, the history, the card log, Wi-Fi, network time, the config file, and MQTT telemetry, logs, and commands all work on the development Presto.
 
-Over-the-air updates are built, because the finished Presto goes to Mog and a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) describes them, and lists what has been tested on a Presto and what hasn't. [`OTA.md`](OTA.md) is the short version, with the reasons. Updates will come from Cloudflare R2, and a second Presto tests each one first.
+Over-the-air updates are built, because the finished Presto goes to Mog and a fix has to reach it over Wi-Fi. [Over-the-air updates](https://github.com/synmux/miasma/wiki/Over-the-air-updates) describes them, and lists what has been tested on a Presto and what hasn't. Updates will come from Cloudflare R2, and a second Presto tests each one first.
 
 These parts are designed or planned but not built:
 
 - A calibration of the light. The colour temperature works, but nobody has checked it against a lamp of known colour, and the two matrices that Miasma can use disagree by about a fifth. [The colour matrix](https://github.com/synmux/miasma/wiki/AS7343#the-colour-matrix) explains. syn plans a calibration on the Presto, which [`DEFERRED.md`](DEFERRED.md#designed-or-planned-not-built) lists.
 - A measurement of the power budget. Two sensors can draw more than the Presto's 3.3 V regulator is rated for. [Power](https://github.com/synmux/miasma/wiki/Hardware#power) says what to measure.
-- Options that wait on a choice. The options are a sleep pin for the PMSA003I, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
+- Options that wait on a choice. The options are a sleep pin for the PMSA003I, a [second board](https://github.com/synmux/miasma/wiki/Sensor-co-processor) that takes the sensors off the Presto's 3.3 V supply, a sound sensor, a co-processor that resets a stuck bus, and ways to quiet the lightning sensor in a noisy room. The hardware and sensor pages describe each one.
 
 [`DEFERRED.md`](DEFERRED.md) gathers all the open work into one list: the decisions that wait on syn, what nobody has tested, the plans, and the tech debt. Each item has enough detail to start on it. Whoever defers something adds it there, and deletes it once it is done. syn's roadmap is [`humans/TODO.md`](humans/TODO.md).
 
@@ -135,6 +135,7 @@ The detail lives in the [wiki](https://github.com/synmux/miasma/wiki), which thi
 | [Hardware](https://github.com/synmux/miasma/wiki/Hardware)                             | The bill of materials, block diagram, power, I2C addresses, microphone and speaker |
 | [The Presto](https://github.com/synmux/miasma/wiki/The-Presto)                         | The firmware, the sensor drivers, and how to update the firmware                   |
 | [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus)                       | The bus, a stuck bus and its guard, and the multiplexer                            |
+| [Sensor co-processor](https://github.com/synmux/miasma/wiki/Sensor-co-processor)       | A second board that could take the sensors off the Presto's supply, not built      |
 | [Sensor modules](https://github.com/synmux/miasma/wiki/Sensor-modules)                 | The sensor wrappers and their errors, with one page per sensor                     |
 | [The application](https://github.com/synmux/miasma/wiki/The-application)               | Start-up, the serial console, the sensor check, and the live readout               |
 | [Screens and navigation](https://github.com/synmux/miasma/wiki/Screens-and-navigation) | The four pages, gestures, the engineering screen, and screenshots                  |

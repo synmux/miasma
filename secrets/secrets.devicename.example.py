@@ -16,8 +16,6 @@ WIFI_PASSWORD = ""
 MQTT_USERNAME = ""
 MQTT_PASSWORD = ""
 
-UPDATE_KEY = ""
-
 # Where this Presto's updates are, such as "https://updates.example/bench/manifest.json", and the key that signs
 # them: a long random string that is different on each Presto. Updates are off while either is empty.
 UPDATE_URL = ""
