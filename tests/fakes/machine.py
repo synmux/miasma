@@ -10,6 +10,9 @@ tests/fake_bus_lines.py does. Then the pins behave as rp2's do, from `ports/rp2/
 - Building an `I2C` hands its two pins back to the I2C controller, which lets go of both wires.
 """
 
+# The microSD card's clock and data pins, which `miasma.storage.mount_sd_card()` makes outputs.
+SD_CARD_SPI_PINS = (34, 35, 36)
+
 _lines = None
 _open_drain_pins = set()
 # Every I2C built since the test started, as (bus_id, sda, scl, freq), so a test can count how often the bus reopened.
@@ -39,11 +42,11 @@ class Pin:
             self.init(mode, pull, value=value)
 
     def init(self, mode: "int | None" = None, pull: "int | None" = None, *, value: "int | None" = None):
-        if mode == Pin.OUT and (_lines is None or not _lines.carries(self.number)):
-            # The microSD card's pins. tests/fakes/sdcard.py stands in for everything behind them.
+        if mode == Pin.OUT and self.number in SD_CARD_SPI_PINS:
+            # tests/fakes/sdcard.py stands in for everything behind these pins.
             return
         if mode != Pin.OPEN_DRAIN:
-            raise AssertionError("the fake Pin models only an open-drain output on the I2C wires")
+            raise AssertionError("the fake Pin models only an open-drain output, and the microSD card's SPI pins")
         _open_drain_pins.add(self.number)
         if _lines is not None and _lines.carries(self.number):
             _lines.pins_on_i2c = False

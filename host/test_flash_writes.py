@@ -56,7 +56,8 @@ def guarded_module(imported_name: str) -> str:
 
 def only_reads(call: ast.Call) -> bool:
     """Whether this is `open()` in a mode that only reads, or `freq()` with no argument, which reads the clock speed.
-    An `open()` whose mode the source does not spell out counts as writing, because nothing here can tell."""
+    An `open()` with no mode reads. One whose mode is not a plain string counts as writing, because nothing here can
+    tell."""
     function_name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
     if function_name == "freq":
         return not call.args and not call.keywords
