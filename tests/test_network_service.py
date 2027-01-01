@@ -21,7 +21,7 @@ from miasma.network_time import NTP_SERVERS, NetworkTime, NtpError
 from miasma.network_time import RETRY_DELAYS_MS as TIME_RETRY_DELAYS_MS
 from miasma.remote_config import CHECK_INTERVAL_MS, CONFIG_URL, RETRY_DELAYS_MS, ConfigPoller
 from miasma.telemetry import TELEMETRY_INTERVAL_MS
-from miasma.trust import built_in_tls_context
+from miasma.trust import built_in_tls_context, use_web_context, web_tls_context
 from miasma.trust_bundle import TRUST_BUNDLE_URL, TrustBundle
 from miasma.update_check import UpdateCheck
 
@@ -695,7 +695,12 @@ def test_the_update_check_follows_the_config_and_uses_the_built_in_roots():
     service, server, messages, restarts = update_service(("GET", response(body=signed(manifest_fields()))))
     service.trust_bundle = TrustBundle(report=messages, make_context=RecordingContext, install=lambda context: None)
     server.answer(("GET", response(body=BUNDLE)))
-    tick_times(service, 20)
+    context_before = web_tls_context()
+    use_web_context(object())  # pyright: ignore[reportArgumentType] - only its identity matters
+    try:
+        tick_times(service, 20)
+    finally:
+        use_web_context(context_before)
     assert [request[1] for request in server.requests][:3] == [CONFIG_URL, UPDATE_URL, TRUST_BUNDLE_URL]
     assert server.tls_contexts[1] is built_in_tls_context(), server.tls_contexts
     assert restarts == []

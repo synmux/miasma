@@ -13,8 +13,9 @@ It reads a JSON object from its input, because the Unix port stops at an argumen
 - `power_cut_ms` and `power_cut_feeds` end the run after that long, or after that many feeds of the watchdog.
 
 The last line that it prints is a JSON object again: how the run ended, as `fake_chip.outcome()` says it or "power cut",
-and the registers. A power cut then kills the process with SIGKILL, because nothing on a real Presto gets to tidy up
-either: an exception would run every `finally` on its way out, and the updater's deletes its marker file.
+and the registers. A reset, the watchdog and a power cut then kill the process with SIGKILL, because nothing on a real
+Presto gets to tidy up either: an exception would run every `finally` on its way out, and the updater's deletes its
+marker file.
 """
 
 import binascii
@@ -34,6 +35,10 @@ import machine
 from boot_stage import start
 from boot_stage.note import note_registers
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Any
+
 # A time after all of the fire drills' releases were built.
 NOW_S = 1_800_000_000
 
@@ -48,19 +53,30 @@ def say_how_it_ended(end: str):
     print(json.dumps({"end": end, "registers": list(note_registers())}))
 
 
-def cut_the_power():
-    say_how_it_ended("power cut")
+def end_at_once(end: str):
+    say_how_it_ended(end)
     os.system("kill -9 $PPID")
 
 
-def let_the_watchdog_bite_in_sleep():
-    """Have `time.sleep_ms()` reset the chip when a release sleeps for too long without feeding the watchdog."""
+def end_every_run_at_once():
+    """Have the chip's two resets end the process where they strike. The watchdog also strikes in `time.sleep_ms()`, when
+    a release sleeps for too long without feeding it."""
+    chip: "Any" = machine
+    watchdog_is_late = chip.check_watchdog
     real_sleep_ms = time.sleep_ms
+
+    def check_watchdog():
+        try:
+            watchdog_is_late()
+        except chip.FakeWatchdogReset:
+            end_at_once("watchdog")
 
     def sleep_ms(duration_ms: int):
         real_sleep_ms(duration_ms)
-        machine.check_watchdog()  # pyright: ignore[reportAttributeAccessIssue] - the checker sees the real machine module
+        check_watchdog()
 
+    chip.check_watchdog = check_watchdog
+    chip.reset = lambda: end_at_once("reset")
     time.sleep_ms = sleep_ms
 
 
@@ -99,7 +115,7 @@ def launch(link):
         real_feed()
         feeds += 1
         if time.ticks_ms() >= settings["power_cut_ms"] or feeds == settings["power_cut_feeds"]:
-            cut_the_power()
+            end_at_once("power cut")
 
     link.feed = feed
     sys.modules["version"] = Firmware  # pyright: ignore[reportArgumentType] - MicroPython takes any object
@@ -136,5 +152,5 @@ else:
     fake_chip.reset_by_watchdog()
     for index, word in enumerate(registers):
         note_registers()[index] = word
-let_the_watchdog_bite_in_sleep()
+end_every_run_at_once()
 say_how_it_ended(fake_chip.outcome(lambda: start.boot(settings["root"] + "/", launch)))

@@ -40,6 +40,9 @@ CRASH_LATER = MONITOR.replace("        time.sleep_ms(10_000)\n", "        time.s
 )
 HANG = "import time\n\n\ndef run(boot_count=None):\n    while True:\n        time.sleep_ms(1_000)\n"
 BROKEN_INSTALLER = "def __getattr__(name):\n    raise OSError('the installer is broken')\n"
+HANGING_REHEARSAL = (REPOSITORY / "src/miasma/installer.py").read_text(encoding="utf-8") + (
+    "\n\ndef rehearse(*arguments):\n    import time\n\n    while True:\n        time.sleep_ms(1_000)\n"
+)
 NO_WIFI = "raise OSError('the radio code is broken')\n"
 
 
@@ -106,7 +109,7 @@ class Presto:
         if completed.returncode not in (0, -signal.SIGKILL):
             raise AssertionError(completed.stdout + completed.stderr)
         result = json.loads(completed.stdout.splitlines()[-1])
-        if (result["end"] == "power cut") != (completed.returncode != 0):
+        if (result["end"] in ("reset", "watchdog", "power cut")) != (completed.returncode != 0):
             raise AssertionError(f"ended with {completed.returncode} after {result['end']!r}")
         self.registers = None if result["end"] == "power cut" else result["registers"]
         starting = next(line for line in completed.stdout.splitlines() if line.startswith("boot: starting release "))
@@ -228,6 +231,18 @@ class FireDrills(unittest.TestCase):
         self.presto.offer(release_with(NEW, installer=BROKEN_INSTALLER))
         self.presto.run_until_settled(run_for_ms=3 * DAYS)
         self.expect_back_on_the_factory_release("unproven after 3 tries of a day each")
+        self.expect_an_update_still_arrives()
+
+    def test_a_hang_in_the_updater_leaves_the_monitor_a_start_of_its_own(self):
+        """The hang leaves the updater's marker file on the flash, as a real one does, and the next start then skips the
+        updater."""
+        presto = self.presto
+        presto.offer(release_with(NEW, installer=HANGING_REHEARSAL))
+        presto.run_until_settled(run_for_ms=3 * DAYS)
+        on_trial = [end for sequence, _, end in presto.starts if sequence == NEW]
+        self.assertEqual(on_trial[:2], ["watchdog", "reset"], presto.starts)
+        self.assertIn("skipped, because the last run ended in the middle of an update", presto.output)
+        self.expect_back_on_the_factory_release("hung")
         self.expect_an_update_still_arrives()
 
     def test_a_release_that_cannot_join_wifi_is_never_kept(self):
