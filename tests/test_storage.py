@@ -7,6 +7,8 @@ job is to survive on a file system.
 import os
 
 from assertions import expect_error
+from fake_flash import blank_card, call_on_presto_file_systems, formatted_card
+from missing_module import call_without_module
 from scratch_files import empty_scratch_folder, read_text, write_text
 
 from miasma.storage import (
@@ -27,6 +29,10 @@ from miasma.storage import (
 )
 
 SCRATCH_FOLDER_NAME = "miasma-storage-test"
+
+
+def ignore_report(message: str):
+    """Take a report that a test does not check."""
 
 
 def test_the_flash_root_is_the_top_of_the_presto_file_system():
@@ -108,13 +114,19 @@ def test_read_saved_text_raises_os_error_for_a_path_that_is_not_a_file():
     raise AssertionError(f"expected OSError, got {result!r}")
 
 
-def test_paths_under_the_sd_mount_point_are_on_the_card():
+def test_paths_under_the_sd_mount_point_are_on_the_card_while_it_is_mounted():
     assert SD_MOUNT_POINT == "/sd"
-    assert on_sd_card("/sd/miasma-history.json")
-    assert not on_sd_card("/sd")
-    assert not on_sd_card("/sdcard.json")
-    assert not on_sd_card("/history.json")
-    assert not on_sd_card("RESTARTS.txt")
+
+    def check_paths(flash):
+        assert not on_sd_card("/sd/miasma-history.json")
+        assert mount_sd_card(ignore_report)
+        assert on_sd_card("/sd/miasma-history.json")
+        assert not on_sd_card("/sd")
+        assert not on_sd_card("/sdcard.json")
+        assert not on_sd_card("/history.json")
+        assert not on_sd_card("RESTARTS.txt")
+
+    call_on_presto_file_systems(check_paths, card=formatted_card())
 
 
 def test_once_flash_writes_are_forbidden_a_write_off_the_card_raises_and_writes_nothing():
@@ -132,11 +144,63 @@ def test_once_flash_writes_are_forbidden_a_write_off_the_card_raises_and_writes_
     assert read_text(path) == "text"
 
 
-def test_without_a_card_or_its_driver_mounting_reports_and_returns_false():
+def test_without_the_cards_driver_mounting_reports_and_returns_false():
     messages = []
-    assert mount_sd_card(messages.append) is False
+    assert call_without_module("sdcard", lambda: mount_sd_card(messages.append)) is False
     assert len(messages) == 1
-    assert "microSD" in messages[0]
+    assert "sdcard driver is missing" in messages[0]
+
+
+def test_a_card_mounts_once_and_then_counts_as_mounted():
+    messages = []
+
+    def mount_twice(flash):
+        assert mount_sd_card(messages.append) is True
+        assert mount_sd_card(messages.append) is True
+
+    call_on_presto_file_systems(mount_twice, card=formatted_card())
+    assert messages == ["storage: microSD card mounted at /sd", "storage: microSD card already mounted at /sd"]
+
+
+def test_a_card_mounts_over_a_folder_called_sd_on_the_flash_and_takes_the_writes():
+    def write_to_card(flash):
+        assert mount_sd_card(ignore_report) is True
+        forbid_flash_writes()
+        changes_before = flash.changes
+        make_directory("/sd/logs")
+        append_file_text("/sd/logs/20270101.txt", "line\n")
+        replace_file_text("/sd/miasma-history.json", "{}")
+        assert read_text("/sd/logs/20270101.txt") == "line\n"
+        assert read_text("/sd/miasma-history.json") == "{}"
+        assert flash.changes == changes_before, f"{flash.changes - changes_before} changes to the flash"
+
+    for sd_folder_on_flash in (False, True):
+        try:
+            call_on_presto_file_systems(write_to_card, formatted_card(), sd_folder_on_flash)
+        finally:
+            allow_flash_writes()
+
+
+def test_without_a_mounted_card_nothing_under_sd_reaches_the_flash():
+    # syn asked on 2027-01-01 that Miasma never write to the flash with the display on, even with no microSD card.
+    def try_to_write(flash):
+        messages = []
+        assert mount_sd_card(messages.append) is False
+        assert len(messages) == 1
+        assert "no microSD card" in messages[0]
+        forbid_flash_writes()
+        changes_before = flash.changes
+        expect_error(FlashWriteForbiddenError, lambda: make_directory("/sd/logs"))
+        expect_error(FlashWriteForbiddenError, lambda: append_file_text("/sd/log.txt", "line\n"))
+        expect_error(FlashWriteForbiddenError, lambda: replace_file_text("/sd/miasma-history.json", "{}"))
+        assert flash.changes == changes_before, f"{flash.changes - changes_before} changes to the flash"
+
+    for sd_folder_on_flash in (False, True):
+        for card in (None, blank_card()):
+            try:
+                call_on_presto_file_systems(try_to_write, card, sd_folder_on_flash)
+            finally:
+                allow_flash_writes()
 
 
 def test_append_and_make_directory_refuse_the_flash_while_writes_are_forbidden():

@@ -71,7 +71,7 @@ Last updated: 2026-12-28
 | `src/miasma/` (storage and console)           | microSD card, flash guard and log sinks                      | `storage.py`, `console.py`, `card_log.py`, `log_tail.py`, `log_relay.py`                                                                                                                                                                                                         |
 | `src/miasma/` (network)                       | Wi-Fi, DNS, NTP, HTTPS, config, MQTT, telemetry and commands | `network_service.py`, `wifi.py`, `wifi_test.py`, `wifi_events.py`, `wifi_scan.py`, `dns.py`, `connection.py`, `network_time.py`, `http_client.py`, `trust.py`, `trust_bundle.py`, `remote_config.py`, `mqtt.py`, `mqtt_link.py`, `telemetry.py`, `commands.py`, `credentials.py` |
 | `tests/`                                      | Logic tests, chip models and test helpers                    | `run_tests.py`, `fake_boards.py`, `fake_i2c.py`, `fake_bus_lines.py`, `fake_canvas.py`, `fake_wlan.py`, `sample_config.py`, `typecheck_environment.py`                                                                                                                           |
-| `tests/fakes/`                                | Stand-ins for firmware modules, first on the tests' path     | `time.py`, `machine.py`, `breakout_bme69x.py`, `breakout_scd41.py`, `c_binding.py`                                                                                                                                                                                               |
+| `tests/fakes/`                                | Stand-ins for firmware modules, first on the tests' path     | `time.py`, `machine.py`, `breakout_bme69x.py`, `breakout_scd41.py`, `c_binding.py`, `sdcard.py`                                                                                                                                                                                  |
 | `host/`                                       | CPython scripts for the computer, with their own tests       | `commit_and_push.py`, `presto_port.py`, `serial_logger.py`, `screenshot.py`, `set_clock.py`, `pyrightconfig.json`                                                                                                                                                                |
 | `tools/`                                      | Scripts that run on the Presto for development               | `describe_modules.py`                                                                                                                                                                                                                                                            |
 | `frontend/design-system/`                     | Design system: tokens, fonts, icons and HTML components      | `README.md`, `tokens.json`, `tokens.css`, `contrast.md`, `components/`                                                                                                                                                                                                           |
@@ -110,7 +110,7 @@ Last updated: 2026-12-28
 | `run_on_route`          | `src/miasma/sensors/common.py:73-90`    | function |
 | `Conditions`            | `src/miasma/conditions.py:77-246`       | class    |
 | `SOURCES`               | `src/miasma/conditions.py:41-48`        | const    |
-| `History`               | `src/miasma/history.py:188-443`         | class    |
+| `History`               | `src/miasma/history.py:189-444`         | class    |
 | `Monitor`               | `src/miasma/monitor.py:48-162`          | class    |
 | `reading_verdicts`      | `src/miasma/verdicts.py:391-408`        | function |
 | `Ui`                    | `src/miasma/ui.py:53-212`               | class    |
@@ -118,7 +118,7 @@ Last updated: 2026-12-28
 | `page_regions`          | `src/miasma/pages.py:149-217`           | function |
 | `Pens`                  | `src/miasma/theme.py:184-249`           | class    |
 | `log`                   | `src/miasma/console.py:63-69`           | function |
-| `replace_file_text`     | `src/miasma/storage.py:117-132`         | function |
+| `replace_file_text`     | `src/miasma/storage.py:122-137`         | function |
 | `NetworkService`        | `src/miasma/network_service.py:120-532` | class    |
 | `open_connection`       | `src/miasma/connection.py:131-177`      | function |
 | `parse_config`          | `src/miasma/remote_config.py:200-269`   | function |
