@@ -246,6 +246,10 @@ class Publish(Checkout):
             self.publish()
         self.assertEqual(self.server.requests, [])
 
+    def test_a_config_file_saved_after_the_check_does_not_go_up(self):
+        self.publish(check_clock=lambda: self.change_config(interval_s=60))
+        self.assertEqual(self.server.files["/miasma/bench/config.json"], EXAMPLE_CONFIG.read_bytes())
+
     def test_a_bad_clock_stops_it(self):
         def bad_clock():
             raise ClockCheckError("an hour ahead")

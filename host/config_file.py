@@ -2,8 +2,9 @@
 computer under CPython, never on the Presto.
 
 The live file is config/config.json, and config/config.example.json beside it shows every key that it may hold. Both are
-in git, and this repository is public, so neither may hold a secret. A Presto that gets a file it cannot use keeps its old settings and says so in its log, where nobody may look, so
-`just release` and `just config` run the file through Miasma's own parser first.
+in git, and this repository is public, so neither may hold a secret. A Presto that gets a file it cannot use keeps its
+old settings and says so in its log, where nobody may look, so `just release` and `just config` run the file through
+Miasma's own parser first.
 """
 
 import difflib

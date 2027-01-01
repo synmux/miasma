@@ -318,11 +318,12 @@ def publish(
 ) -> None:
     """Build a release from a checkout without uncommitted changes, and offer it to the bench Presto, with the config
     file that is there now."""
+    # Read before the check, so that what goes up is what git has, whatever an editor saves in between.
+    config = _read_config(repository, updates, BENCH)
     changes = _without_wiki(changed_paths(repository))
     if changes:
         raise ReleaseError(f"the checkout has uncommitted changes, and a release comes from a commit: {changes}")
     check_clock()
-    config = _read_config(repository, updates, BENCH)
     sequence = now()
     before = _published(updates, BENCH)
     if before is not None and before[0]["sequence"] >= sequence:
