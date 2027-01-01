@@ -2,7 +2,7 @@
 
 Each Presto has its own secrets file, secrets/secrets.<name>.py, and `devices` in config/config.json gives each one its
 name. So the identifier of the Presto that is plugged in, which `presto_port.py` prints, leads to one file, and nobody
-has to remember to name it. Both files are syn's and git ignores them, because this repository is public.
+has to remember to name it. git ignores the secrets files, because this repository is public.
 
 A deploy replaces the Presto's secrets.py with that file. The wrong one would make it follow another Presto's releases,
 and an empty Wi-Fi password would take it off the network, so this refuses rather than guesses. It reads a secrets file

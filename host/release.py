@@ -65,8 +65,7 @@ BENCH = "bench"
 MOG = "mog"
 # What `just config` is for when it gets no name.
 EVERY_PRESTO = "all"
-# The live config file in the checkout, which git ignores, and its name in each Presto's folder, as `miasma.credentials`
-# has it.
+# The live config file in the checkout, and its name in each Presto's folder, as `miasma.credentials` has it.
 CONFIG_PATH = "config/config.json"
 CONFIG_FILE_NAME = "config.json"
 

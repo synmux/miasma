@@ -156,10 +156,11 @@ class Checkout(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.repository = Path(temporary.name, "checkout")
         for path, content in {
-            ".gitignore": "/secrets/*\n/config/config.json\n__pycache__/\n",
+            ".gitignore": "/secrets/*\n__pycache__/\n",
             "LICENSE": "MIT\n",
             "boot/main.py": "boot()\n",
             "boot/boot_stage/__init__.py": "",
+            "config/config.json": EXAMPLE_CONFIG.read_text(),
             "src/main.py": "start()\n",
             "src/miasma/__init__.py": 'VERSION = "0.2.0"\n',
             "stubs/drivers/ds3231_gen.py": "class DS3231: pass\n",
@@ -170,7 +171,6 @@ class Checkout(unittest.TestCase):
         git(self.repository, "commit", "-q", "-m", "start")
         self.write("secrets/secrets.bench.py", "WIFI_PASSWORD = 'hunter2'\n")
         self.write("src/__pycache__/main.pyc", "")
-        self.write("config/config.json", EXAMPLE_CONFIG.read_text())
         self.server = FakeWebServer()
         self.addCleanup(self.server.close)
         # The bucket's address holds its name, and a Presto's does not.
@@ -225,9 +225,11 @@ class Publish(Checkout):
 
     def test_a_config_file_that_no_presto_could_use_stops_it_before_anything_goes_up(self):
         self.write("config/config.json", "{}")
+        git(self.repository, "commit", "-q", "-a", "-m", "no broker")
         with self.assertRaisesRegex(ConfigFileError, "mqtt"):
             self.publish()
-        (self.repository / "config/config.json").unlink()
+        git(self.repository, "rm", "-q", "config/config.json")
+        git(self.repository, "commit", "-q", "-m", "no config file")
         with self.assertRaisesRegex(ConfigFileError, "is not there"):
             self.publish()
         self.assertEqual(self.puts(), [])
@@ -235,6 +237,12 @@ class Publish(Checkout):
     def test_uncommitted_changes_stop_it(self):
         self.write("src/miasma/__init__.py", 'VERSION = "0.3.0"\n')
         with self.assertRaisesRegex(ReleaseError, r"uncommitted changes.*src/miasma/__init__\.py"):
+            self.publish()
+        self.assertEqual(self.server.requests, [])
+
+    def test_an_uncommitted_config_file_stops_it(self):
+        self.change_config(interval_s=60)
+        with self.assertRaisesRegex(ReleaseError, r"uncommitted changes.*config/config\.json"):
             self.publish()
         self.assertEqual(self.server.requests, [])
 

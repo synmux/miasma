@@ -40,7 +40,3 @@ __pycache__/
 
 # Ravenry state
 /BRIEF.md
-
-# Remote configuration files
-/config/config.*
-!/config/config.example.json
