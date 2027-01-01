@@ -399,15 +399,13 @@ def release_lines(report: "ReleaseReport") -> "list[Line]":
 
 
 def system_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
-    """Miasma itself, the sensors and the bus, storage, and the network service's own state."""
+    """Miasma itself, the sensors and the bus, storage, the network service's own state, and the release."""
     lines: "list[Line]" = [("Miasma", "", HEADING), ("version", VERSION, NORMAL)]
     lines.append(("uptime", duration_text(running_ms()), NORMAL))
     if sources.reset_cause is not None:
         lines.append(("reset", f"cause {sources.reset_cause}", NORMAL))
     if sources.boot_count is not None:
         lines.append(("boots", str(sources.boot_count), NORMAL))
-    if sources.release is not None:
-        lines.extend(release_lines(sources.release))
     # The collection schedule's reading soon after its last collection: gc.mem_free() walks the whole heap, about 145 ms
     # on the Presto on 2026-12-19, too long to call once a second.
     free_bytes = None if sources.readout is None else sources.readout.free_bytes
@@ -453,6 +451,11 @@ def system_lines(sources: EngineeringSources, now_ms) -> "list[Line]":
             lines.append(("faults", str(network.faults), BAD))
         if network.paused:
             lines.append(("state", "resting after a fault", BAD))
+
+    # Last, because its long lines may leave no room on the screen for what follows them.
+    if sources.release is not None:
+        lines.append(("Release", "", HEADING))
+        lines.extend(release_lines(sources.release))
     return lines
 
 

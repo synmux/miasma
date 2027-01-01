@@ -10,6 +10,8 @@ The tests name a module of their own, so that they never read the real secrets.p
 """
 
 SECRETS_MODULE = "secrets"
+# What the log, the telemetry and the engineering screen say while there are no updates.
+UPDATES_OFF = "off, because secrets.py lacks the Wi-Fi network, UPDATE_KEY, or an UPDATE_URL with https"
 
 
 def read_pair(first_name: str, second_name: str, module_name: str = SECRETS_MODULE) -> "tuple[str, str] | None":

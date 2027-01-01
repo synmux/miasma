@@ -336,6 +336,15 @@ def test_the_system_tab_names_the_release_and_what_keeps_updates_away():
     assert "off" in shown["updates"][0] and shown["updates"][1] == BAD
 
 
+def test_the_release_comes_last_on_the_system_tab():
+    """A crash or a failed install takes several rows, and the screen cuts off whatever no longer fits."""
+    sources = sources_with()
+    sources.release = ReleaseReport(FakeBootLink(), "1798761000 " + "x" * 180, None)  # pyright: ignore[reportArgumentType] - a stand-in
+    labels = [line[0] for line in tab_lines(SYSTEM_TAB, sources, time.ticks_ms())]
+    assert labels.index("Network") < labels.index("Release") < labels.index("release"), labels
+    assert labels[-1] == "crash", labels
+
+
 def test_the_system_tab_says_when_there_is_no_boot_stage():
     sources = sources_with()
     sources.release = ReleaseReport(None, None, None)

@@ -64,7 +64,7 @@ def test_a_failed_check_and_a_refused_manifest_are_problems():
 
 def test_updates_that_are_off_are_a_problem_too():
     fields = report_for(FakeBootLink(), with_check=False).fields()
-    assert fields is not None and "off" in fields["update_problem"]
+    assert fields is not None and "off" in fields["update_problem"] and "Wi-Fi" in fields["update_problem"]
 
 
 def test_the_outcome_of_the_updater_is_reported():
@@ -91,6 +91,11 @@ def test_the_log_starts_with_the_release_and_whatever_went_wrong():
     assert lines[2] == f"release: the last crash on the card: {SEQUENCE + 1} ValueError: no such cat"
     assert len(lines) == 3, lines
     assert len(report_for(FakeBootLink()).log_lines()) == 1
+
+
+def test_the_log_says_why_updates_are_off():
+    lines = report_for(FakeBootLink(), with_check=False).log_lines()
+    assert len(lines) == 2 and lines[1].startswith("update: off, because secrets.py lacks the Wi-Fi network"), lines
 
 
 def test_the_crash_file_gives_one_short_line():

@@ -77,12 +77,12 @@ def _unique_id() -> str:
     return binascii.hexlify(machine.unique_id()).decode()
 
 
-def _update_check() -> "UpdateCheck | None":
+def _update_check(wifi: "tuple[str, str] | None") -> "UpdateCheck | None":
     """What looks for updates, or None while they are off: under `just run`, which has no boot stage, and when
-    secrets.py does not say where they are. `release_report` and `check_update` say so then."""
+    secrets.py does not say where they are or names no `wifi`. `release_report` and `check_update` say so then."""
     link = boot_link.current()
     updates = update_credentials()
-    if link is None or updates is None:
+    if link is None or wifi is None or updates is None:
         return None
     return UpdateCheck(link, updates[0], updates[1], running_firmware())
 
@@ -155,7 +155,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
     # The display's second core never pauses for a write to the flash, so one from here on would hang the Presto, as
     # `miasma.storage` explains. The guard turns such a write into an error.
     forbid_flash_writes()
-    release = ReleaseReport(boot_link.current(), read_last_crash(card_mounted), _update_check())
+    release = ReleaseReport(boot_link.current(), read_last_crash(card_mounted), _update_check(credentials))
     for line in release.log_lines():
         log(line)
     presto = Presto(full_res=True, ambient_light=True)

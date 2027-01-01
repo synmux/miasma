@@ -10,6 +10,7 @@ from micropython import const
 
 from miasma import boot_link
 from miasma.boot_link import PROOF_CHECKS, PROOF_INSTALLS, PROOF_RAN, TRIAL
+from miasma.credentials import UPDATES_OFF
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -51,10 +52,7 @@ class ReleaseReport:
         if link is None:
             return None
         check = self.update_check
-        if check is None:
-            problem = "updates are off, because secrets.py lacks UPDATE_KEY or an UPDATE_URL with https"
-        else:
-            problem = check.last_problem or check.refusal or None
+        problem = UPDATES_OFF if check is None else check.last_problem or check.refusal or None
         fields = {
             "sequence": link.sequence,
             "standing": link.standing,
@@ -81,4 +79,7 @@ class ReleaseReport:
             lines.append(f"release: {link.rejected['sequence']} was rejected: {link.rejected['reason']}")
         if self.last_crash is not None:
             lines.append(f"release: the last crash on the card: {self.last_crash}")
+        # A check that fails later logs that itself.
+        if self.update_check is None:
+            lines.append(f"update: {UPDATES_OFF}")
         return lines

@@ -26,7 +26,7 @@ from miasma import boot_link
 from miasma.boot_link import FAILED_ENDS, PROOF_INSTALLS, TRIAL, TRY_RELEASE, UPDATE, feed
 from miasma.connection import NetworkError, describe_error
 from miasma.console import log
-from miasma.credentials import update_credentials, wifi_credentials
+from miasma.credentials import UPDATES_OFF, update_credentials, wifi_credentials
 from miasma.http_client import RESPONSE_TIMEOUT_MS, HttpError, http_request
 from miasma.installer import clean_up, install, is_whole, rehearse, require_room
 from miasma.manifest import MAX_MANIFEST_BYTES, Manifest, manifest_steps, pack_url, running_firmware
@@ -78,7 +78,7 @@ def update_if_needed(
         report(f"update: {boot_link.update_outcome}")
         return
     if wifi is None or updates is None:
-        report("update: off, because secrets.py lacks the Wi-Fi network, UPDATE_KEY, or an UPDATE_URL with https")
+        report(f"update: {UPDATES_OFF}")
         return
     to_try = 0
     updater = None
