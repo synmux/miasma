@@ -81,13 +81,27 @@ def _checksum_steps() -> "array[int]":
 _CHECKSUM_STEPS = _checksum_steps()
 
 
+def checksum_in_bytecode(block: "bytes | bytearray | memoryview", length: int, steps: "array[int]") -> int:
+    """The checksum of the first `length` bytes. It takes the Presto 2.8 ms for a block, out of 10.5 ms to read one."""
+    checksum = 0
+    for index in range(length):
+        checksum = (checksum & 0xFF) << 8 ^ steps[checksum >> 8 ^ block[index]]
+    return checksum
+
+
+_checksum_of: "Callable[..., int]" = checksum_in_bytecode
+try:
+    from miasma.native_checksum import checksum_in_machine_code
+
+    _checksum_of = checksum_in_machine_code
+except SyntaxError:
+    # This MicroPython compiles nothing to machine code. The Presto's does.
+    pass
+
+
 def block_checksum(block: "bytes | bytearray | memoryview") -> int:
     """The checksum that follows a block on the wires."""
-    steps = _CHECKSUM_STEPS
-    checksum = 0
-    for byte in block:
-        checksum = (checksum & 0xFF) << 8 ^ steps[checksum >> 8 ^ byte]
-    return checksum
+    return _checksum_of(block, len(block), _CHECKSUM_STEPS)
 
 
 class GuardedSDCard(SDCard):

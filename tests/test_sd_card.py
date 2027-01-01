@@ -8,7 +8,15 @@ from fake_flash import CARD_BLOCK_BYTES, RamBlockDevice
 from fake_sd_card import HIGH_CAPACITY_UNIT_BLOCKS, FakeSdCard, checksum
 from machine import SPI, Pin
 
-from miasma.sd_card import READY_LIMIT_MS, READY_POLL_MS, WAIT_LIMIT_MS, GuardedSDCard, block_checksum
+from miasma.sd_card import (
+    _CHECKSUM_STEPS,
+    READY_LIMIT_MS,
+    READY_POLL_MS,
+    WAIT_LIMIT_MS,
+    GuardedSDCard,
+    block_checksum,
+    checksum_in_bytecode,
+)
 from miasma.storage import SD_CHIP_SELECT_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_SCK_PIN, SD_SPI_ID
 
 # What every other transfer of a test may take on top of the wait that it is about.
@@ -78,6 +86,17 @@ def test_the_checksum_is_the_specifications():
     # Section 4.5's example is a block of ones. The other value is the one that lists of CRCs give for XMODEM's.
     assert block_checksum(block_of(0xFF)) == 0x7FA1
     assert block_checksum(b"123456789") == 0x31C3
+    for block in (block_of(0xFF), block_of(0x5A), bytes(range(256)) * 2):
+        assert block_checksum(block).to_bytes(2, "big") == checksum(block)
+
+
+def test_bytecode_and_machine_code_work_out_the_same_checksum():
+    """`block_checksum()` uses whichever this MicroPython has, and the driver gives it slices of larger buffers."""
+    several_blocks = memoryview(bytes(range(256)) * 6)
+    for first_byte in (0, 3, CARD_BLOCK_BYTES):
+        block = several_blocks[first_byte : first_byte + CARD_BLOCK_BYTES]
+        in_bytecode = checksum_in_bytecode(block, CARD_BLOCK_BYTES, _CHECKSUM_STEPS)
+        assert block_checksum(block) == in_bytecode == int.from_bytes(checksum(block), "big"), in_bytecode
     for block in (block_of(0xFF), block_of(0x5A), bytes(range(256)) * 2):
         assert block_checksum(block).to_bytes(2, "big") == checksum(block)
 
