@@ -13,6 +13,7 @@ from sample_config import PUBLISHED_WITH_AUTH
 from miasma import VERSION
 from miasma.commands import RESTART, CommandHandler
 from miasma.connection import run_steps
+from miasma.device_identity import DeviceIdentity
 from miasma.engineering_views import (
     BAD,
     FAINT,
@@ -58,6 +59,10 @@ def quiet(line: str):
     pass
 
 
+def presto() -> DeviceIdentity:
+    return DeviceIdentity("4f1c2a7be90abb01", report=quiet)
+
+
 def joined_wifi(wlan: "FakeWlan | None" = None) -> WifiLink:
     wlan = FakeWlan(rssi=-71) if wlan is None else wlan
     wlan.script_join((26, STAT_CONNECTING), (500, STAT_GOT_IP))
@@ -77,6 +82,7 @@ def sources_with(
     network = NetworkService(
         wifi,
         lambda: True,
+        presto(),
         poller=ConfigPoller(report=quiet),
         request=FakeHttpServer(),
         report=quiet,
@@ -272,7 +278,7 @@ def test_the_mqtt_tab_follows_a_session_and_the_commands():
         assert operation is not None
         _, steps, finished, _ = operation
         finished(run_steps(steps, limit=1_000))
-    commands = CommandHandler({RESTART: lambda command: None}, report=quiet)
+    commands = CommandHandler({RESTART: lambda command: None}, presto(), report=quiet)
     commands.handle(
         InboundMessage("syn.horse/miasma/in/commands", json.dumps({"action": "restart"}).encode(), False, 0, None)
     )
@@ -290,6 +296,14 @@ def test_the_mqtt_tab_follows_a_session_and_the_commands():
     assert shown["sent"][0].startswith("1 message, "), shown["sent"]
     assert shown["commands"][0] == "1 run, 0 ignored, 3 refused"
     assert shown["last"][0] == "restart 2 min ago"
+
+
+def test_the_mqtt_tab_shows_what_this_presto_is_called():
+    sources = sources_with()
+    assert sources.network is not None
+    assert values(tab_lines(MQTT_TAB, sources, time.ticks_ms()))["device"] == ("0abb01", NORMAL)
+    sources.network.device.apply_names({"0abb01": "bench"})
+    assert values(tab_lines(MQTT_TAB, sources, time.ticks_ms()))["device"] == ("bench (0abb01)", NORMAL)
 
 
 def test_the_mqtt_tab_shows_off_instead_of_the_waiting_lines_while_the_log_relay_is_off():

@@ -1,5 +1,9 @@
 {
   "allow_commands": false,
+  "devices": {
+    "0abb01": "bench",
+    "0abb02": "mog"
+  },
   "mqtt": {
     "auth": {
       "enabled": true

@@ -6,12 +6,13 @@ from fake_boot_link import FakeBootLink
 from fake_clock import advance
 from fake_connection import FakeConnection, FakeConnector
 from fake_http_server import FakeHttpServer, response
-from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_COMMANDS_ALLOWED
+from sample_config import PUBLISHED, PUBLISHED_WITH_AUTH, WITH_COMMANDS_ALLOWED, WITH_DEVICE_NAMES
 from sample_release import FIRMWARE, KEY, SEQUENCE, manifest_fields, signed
 
 from miasma.boot_link import UPDATE
 from miasma.commands import CHECK_CONFIG, CHECK_UPDATE, CommandHandler
 from miasma.connection import NetworkError
+from miasma.device_identity import DeviceIdentity
 from miasma.local_time import epoch_from_civil
 from miasma.log_relay import LogRelay
 from miasma.mqtt import InboundMessage, disconnect_packet, publish_packet
@@ -63,12 +64,18 @@ class Clock:
         return self.ready
 
 
+def presto() -> DeviceIdentity:
+    """A Presto whose identifier is 0abb01, which `WITH_DEVICE_NAMES` calls bench."""
+    return DeviceIdentity("4f1c2a7be90abb01", report=lambda line: None)
+
+
 def service_with(server: FakeHttpServer, link: "StubLink | None" = None, clock: "Clock | None" = None):
     messages = Messages()
     configs = []
     service = NetworkService(
         StubLink() if link is None else link,
         Clock() if clock is None else clock,
+        presto(),
         poller=ConfigPoller(report=messages),
         request=server,
         on_config=configs.append,
@@ -226,6 +233,7 @@ def mqtt_service_with_server(
     service = NetworkService(
         StubLink() if link is None else link,
         Clock(),
+        presto(),
         poller=ConfigPoller(report=messages),
         request=server,
         mqtt=mqtt,
@@ -240,6 +248,81 @@ def mqtt_service_with_server(
 
 def sent_publishes(connection: FakeConnection, topic: str) -> int:
     return bytes(connection.sent).count(b"\x00" + bytes((len(topic),)) + topic.encode())
+
+
+def sent_payloads(connection: FakeConnection, topic: str) -> "list[bytes]":
+    """The payload of every message that went to `topic`, in order, read from the packets as a broker would."""
+    payloads = []
+    rest = bytes(connection.sent)
+    while rest:
+        length, place = 0, 1
+        while True:
+            digit = rest[place]
+            length |= (digit & 0x7F) << (7 * (place - 1))
+            place += 1
+            if not digit & 0x80:
+                break
+        content, first_byte = rest[place : place + length], rest[0]
+        rest = rest[place + length :]
+        name_end = 2 + int.from_bytes(content[:2], "big")
+        if first_byte & 0xF0 == 0x30 and content[2:name_end] == topic.encode():
+            payloads.append(content[name_end:])
+    return payloads
+
+
+def sent_log_lines(connection: FakeConnection) -> "list[tuple[str, str]]":
+    """The name and the line of every message that went to the logs topic, in order."""
+    messages = [json.loads(payload) for payload in sent_payloads(connection, LOGS_TOPIC)]
+    assert all(sorted(message) == ["device", "line"] for message in messages), messages
+    return [(message["device"], message["line"]) for message in messages]
+
+
+def test_every_log_line_says_which_presto_it_came_from():
+    service, connection, relay, _ = mqtt_service()
+    relay.add('a line with "quotes"')
+    tick_times(service, 30)
+    ((device, line),) = sent_log_lines(connection)
+    assert device == "0abb01", "the identifier stands in for the name until the config file gives one"
+    assert line.endswith(' a line with "quotes"'), line
+
+
+def test_the_name_in_the_config_file_is_in_place_before_the_first_line_goes_out():
+    service, connection, relay, _, _ = mqtt_service_with_server(
+        config=WITH_DEVICE_NAMES, credentials=("miasma", "a password")
+    )
+    relay.add("the first line")
+    tick_times(service, 30)
+    assert service.device.name == "bench"
+    assert [device for device, _ in sent_log_lines(connection)] == ["bench"]
+
+
+def test_a_new_name_applies_to_the_next_line_and_leaves_the_session_up():
+    service, connection, relay, _, server = mqtt_service_with_server()
+    tick_times(service, 30)
+    link = service.mqtt
+    assert link is not None and link.session is not None
+    session = link.session
+    relay.add("before")
+    tick_times(service, 2)
+    document = json.loads(PUBLISHED)
+    document["devices"] = {"0abb01": "bench"}
+    apply_config_text(service, server, json.dumps(document))
+    relay.add("after")
+    tick_times(service, 2)
+    lines = sent_log_lines(connection)
+    assert [(device, line.split(" ", 1)[1]) for device, line in lines] == [("0abb01", "before"), ("bench", "after")]
+    assert link.session is session
+
+
+def test_the_lines_that_leave_as_the_relay_goes_off_carry_the_name_from_the_same_file():
+    service, connection, _, _, server = mqtt_service_with_server(reports_reach_relay=True)
+    tick_times(service, 30)
+    document = json.loads(relay_off_text())
+    document["devices"] = {"0abb01": "bench"}
+    apply_config_text(service, server, json.dumps(document))
+    device, line = sent_log_lines(connection)[-1]
+    assert "MQTT log relay off" in line, line
+    assert device == "bench"
 
 
 def test_the_config_leads_to_the_ca_then_a_tls_session_then_telemetry():
@@ -480,6 +563,7 @@ def timed_service(answers: TimeAnswers, clock: Clock, server: "FakeHttpServer | 
     service = NetworkService(
         StubLink(),
         clock,
+        presto(),
         poller=ConfigPoller(report=messages),
         request=FakeHttpServer() if server is None else server,
         report=messages,
@@ -620,6 +704,7 @@ def bundle_service(*bundle_answers):
     service = NetworkService(
         StubLink(),
         Clock(),
+        presto(),
         poller=ConfigPoller(report=messages),
         request=server,
         mqtt=mqtt,
@@ -674,6 +759,7 @@ def update_service(*answers, link: "StubLink | None" = None, clock: "Clock | Non
     service = NetworkService(
         StubLink() if link is None else link,
         Clock() if clock is None else clock,
+        presto(),
         poller=ConfigPoller(report=messages),
         request=server,
         report=messages,
@@ -747,7 +833,7 @@ def test_the_check_update_command_checks_at_once_and_says_how_it_went():
         ("GET", response(body=signed(manifest_fields()))), ("HEAD", response(body=b""))
     )
     tick_times(service, 12)
-    handler = CommandHandler({CHECK_UPDATE: lambda command: service.request_update_check()}, messages)
+    handler = CommandHandler({CHECK_UPDATE: lambda command: service.request_update_check()}, service.device, messages)
     handler.handle(InboundMessage("miasma/commands", b'{"action": "check_update"}', False, 0, None))
     tick_times(service, 6)
     assert server.requests[-1][:2] == ("HEAD", UPDATE_URL)
@@ -1174,7 +1260,9 @@ def test_the_check_waits_for_the_clock_like_any_other_request_and_then_answers_t
 def test_a_check_config_message_on_the_commands_topic_reaches_the_check():
     service, connection, _, messages, server = mqtt_service_with_server(config=WITH_COMMANDS_ALLOWED)
     tick_times(service, 30)
-    handler = CommandHandler({CHECK_CONFIG: lambda command: service.request_config_check()}, report=messages)
+    handler = CommandHandler(
+        {CHECK_CONFIG: lambda command: service.request_config_check()}, service.device, report=messages
+    )
     service.on_message = handler.handle
     server.answer(("HEAD", response()))
     requests_before = len(server.requests)

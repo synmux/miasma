@@ -12,6 +12,10 @@ first of them. A join that has not finished after JOIN_TIMEOUT_MS counts as fail
 
 The log names the reason for each failure and the signal strength of each join, never the network's name or password,
 because the log also goes to MQTT.
+
+The firmware gives every Presto the same name on the network, "PPP2", for the router's list and for mDNS. So
+`name_station()` gives each its own. The driver reads the name when the station starts, which `presto.Presto()` does,
+so it must come before both that and `open_station()`.
 """
 
 import time
@@ -19,6 +23,7 @@ import time
 from micropython import const
 
 from miasma.console import log
+from miasma.device_identity import identifier_from, read_unique_id
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -51,10 +56,18 @@ JOINING = "joining"
 UP = "up"
 
 
-def open_station():
-    """Return the Presto's Wi-Fi station interface, `network.WLAN(network.STA_IF)`."""
+def name_station():
+    """Give this Presto a name of its own on the network, such as miasma-0abb01, before its station starts."""
     import network
 
+    network.hostname("miasma-" + identifier_from(read_unique_id()))
+
+
+def open_station():
+    """Name the Presto on the network, and return its Wi-Fi station interface, `network.WLAN(network.STA_IF)`."""
+    import network
+
+    name_station()
     return network.WLAN(network.STA_IF)
 
 

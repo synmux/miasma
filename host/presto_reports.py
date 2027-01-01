@@ -1,10 +1,11 @@
 """Listen for what the Prestos report over MQTT. Runs on the computer under CPython, never on the Presto.
 
-`just promote` gives a release to Mog's Presto only once another one has confirmed it. Every Presto says in its
-telemetry which release it runs and how far the boot stage trusts it, as `miasma.release_report` describes. Mog's
-cannot have the release yet, so whichever Presto reports it as confirmed is the one that tried it.
+`just promote` gives a release to Mog's Presto only once the bench one has confirmed it. Every Presto says in its
+telemetry which release it runs and how far the boot stage trusts it, as `miasma.release_report` describes. They all
+report to one topic, so this takes the word of a single Presto, by its identifier. The name beside it would not do,
+because a release from before the Prestos had names sends another one.
 
-The broker and the topic come from the config file that the Prestos read. Listening takes three kinds of MQTT 3.1.1
+The broker, the topic and each Presto's name come from the config file that the Prestos read. Listening takes three kinds of MQTT 3.1.1
 packet, so this sends and reads them itself: https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html
 """
 
@@ -15,6 +16,8 @@ import socket
 import ssl
 import time
 from dataclasses import dataclass
+
+from presto_port import is_identifier
 
 # How often the Prestos report when the config file does not say, as `miasma.network_service` has it.
 REPORT_INTERVAL_SECONDS = 30
@@ -37,6 +40,10 @@ _SUBSCRIPTION_FAILED = 0x80
 
 class ReportError(Exception):
     """The report that was waited for did not come, or nothing could be asked. Never holds the password."""
+
+
+class SharedNameError(ReportError):
+    """The config file gives two Prestos one name, so the name says nothing about which of them is meant."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +92,36 @@ def read_broker(config_text: "str | bytes") -> Broker:
     if not isinstance(authentication, dict) or authentication.get("enabled") is not True:
         raise ReportError(f"the broker at {broker.host} asks for no login, so anybody could report there")
     return broker
+
+
+def device_names(config_text: "str | bytes") -> "dict[str, str]":
+    """Return the name that the Prestos' config file gives each identifier. Raises ReportError for a file that cannot
+    say, and SharedNameError, which is one, for a file that gives two of them the same name, as the Prestos refuse it
+    too."""
+    try:
+        names = json.loads(config_text).get("devices", {})
+    except (AttributeError, ValueError) as error:
+        raise ReportError(f"the config file gives no devices: {type(error).__name__}: {error}") from None
+    if not isinstance(names, dict) or not all(
+        is_identifier(identifier) and isinstance(name, str) for identifier, name in names.items()
+    ):
+        raise ReportError("the config file's devices must give each Presto's identifier a name")
+    for name in names.values():
+        sharing = [identifier for identifier, other_name in names.items() if other_name == name]
+        if len(sharing) > 1:
+            raise SharedNameError(f"the config file's devices calls {' and '.join(sharing)} by one name, {name}")
+    return names
+
+
+def identifier_of(name: str, config_text: "str | bytes") -> str:
+    """Return the identifier of the Presto with this name in the config file. Raises ReportError if it has none."""
+    for identifier, found in device_names(config_text).items():
+        if found == name:
+            return identifier
+    raise ReportError(
+        f"the config file's devices names no Presto {name}, so nothing says whose report to wait for. Add its "
+        'identifier, the "id" in its telemetry'
+    )
 
 
 def connect(broker: Broker, ca_pem: "str | None") -> ssl.SSLSocket:
@@ -156,10 +193,11 @@ def wait_for_confirmation(
     username: str,
     password: str,
     sequence: int,
+    identifier: str,
     timeout_seconds: float = REPORT_TIMEOUT_SECONDS,
 ) -> None:
-    """Return once a Presto reports that it runs release `sequence` and that the release is confirmed. Raises
-    ReportError with every Presto's last report if none does in time."""
+    """Return once the Presto with this identifier reports that it runs release `sequence` and that the release is
+    confirmed. Raises ReportError with every Presto's last report if it does not in time."""
     deadline = time.monotonic() + timeout_seconds
     # Longer than this listens, so it never has to send a ping.
     keepalive_seconds = math.ceil(timeout_seconds) + SPARE_SECONDS
@@ -189,13 +227,14 @@ def wait_for_confirmation(
             if report is None:
                 continue
             release = report["release"]
-            if release.get("sequence") == sequence and release.get("standing") == "confirmed":
+            wanted = (identifier, sequence, "confirmed")
+            if (report.get("id"), release.get("sequence"), release.get("standing")) == wanted:
                 return
             last_reports[str(report.get("id"))] = f"{release.get('sequence')}, {release.get('standing')}"
     except TimeoutError:
         seen = "; ".join(f"{device}: {last}" for device, last in last_reports.items()) or "nothing reported"
         raise ReportError(
-            f"no Presto has reported {sequence} as confirmed within {timeout_seconds:.0f} s: {seen}"
+            f"Presto {identifier} has not reported {sequence} as confirmed within {timeout_seconds:.0f} s: {seen}"
         ) from None
     except OSError as error:
         raise ReportError(f"the connection to the broker failed: {error}") from None

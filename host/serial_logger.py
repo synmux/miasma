@@ -2,7 +2,8 @@
 CPython, never on the Presto.
 
 Run it with `just logger`, which writes to logs/<start time>.log, such as logs/20261215T002348.log, and echoes each
-line to the terminal. It runs until Ctrl-C, or for `--hours` when given, as in `just logger --hours 10`.
+line to the terminal. It runs until Ctrl-C, or for `--hours` when given, as in `just logger --hours 10`. Each run has a
+file of its own: when two start in one second, the second writes to logs/20261215T002348-2.log.
 
 It only reads, so Miasma keeps running. It never sends a byte, not even the Ctrl-C that mpremote sends when it
 connects. That makes it the way to watch a soak test. A crash in Miasma prints a traceback, which only the console shows
@@ -17,6 +18,10 @@ The logger locks the port, so a recipe that talks to the Presto fails to connect
 stopping Miasma in the middle of a soak test. Stop the logger before any such recipe. The lock lasts only while the port
 is open, so a recipe started while the Presto reboots, when its port is gone, can still get in.
 
+With `auto`, the logger stays with the Presto that it opened first, whichever port that one comes back on. Another one
+that is plugged in while the first restarts is left alone. A PRESTO line names it once, by its identifier. When two are
+plugged in at the start, the logger stops and asks for PRESTO_PORT, because waiting would not settle which one is meant.
+
 A Presto that hangs can stop in the middle of a line. MicroPython sends a line's text and its ending separately, and
 only while its scheduler runs, so a hang straight after a print can keep the ending back for good. When a read brings
 no bytes, the logger therefore writes the text it holds as a line of its own, marked as unfinished.
@@ -29,10 +34,18 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TextIO
 
 import serial
-from presto_port import AUTO_PORT, BAUD_RATE, PortNotFoundError, choose_port, list_ports
+from presto_port import (
+    AUTO_PORT,
+    BAUD_RATE,
+    PortNotFoundError,
+    SeveralPrestosError,
+    choose_port,
+    identifier_at,
+    list_ports,
+)
 
 DEFAULT_LOG_DIRECTORY = "logs"
 # How long one read waits for a first byte, which is also how often the logger checks whether its time is up.
@@ -97,6 +110,20 @@ def log_file_name(started: datetime) -> str:
     return started.strftime("%Y%m%dT%H%M%S") + ".log"
 
 
+def create_log(log_directory: str, started: datetime) -> TextIO:
+    """Create this run's log and open it for writing. A log that is there already belongs to another run, such as the
+    one for a second Presto, so this one's name then gets a number."""
+    stem, extension = os.path.splitext(log_file_name(started))
+    name = stem + extension
+    run = 1
+    while True:
+        try:
+            return open(os.path.join(log_directory, name), "x", encoding="utf-8")
+        except FileExistsError:
+            run += 1
+            name = f"{stem}-{run}{extension}"
+
+
 def stamp_line(now: datetime, line: str) -> str:
     """Put the local date and time, to the millisecond, in front of `line`."""
     return f"{now:%Y-%m-%d %H:%M:%S}.{now.microsecond // 1000:03d} {line}"
@@ -113,7 +140,7 @@ def port_is_held(error: BaseException) -> bool:
 
 
 def open_presto_port(requested: str) -> SerialPort:
-    """Open the Presto's port, `requested` or the one that `auto` picks, with an exclusive lock.
+    """Open the port that `requested` means, as `presto_port.choose_port()` describes, with an exclusive lock.
 
     mpremote locks the port in the same way, so while the logger holds it every recipe that talks to the Presto fails
     to connect, and none can stop Miasma in the middle of a soak test. A port that another program has locked raises
@@ -121,6 +148,27 @@ def open_presto_port(requested: str) -> SerialPort:
     opens the port without one, such as `screen`, still gets in. Windows locks every serial port anyway.
     """
     return serial.Serial(choose_port(requested, list_ports()), BAUD_RATE, timeout=READ_TIMEOUT_SECONDS, exclusive=True)
+
+
+class PrestoPortOpener:
+    """Opens the port that `requested` means, again and again. After `auto` has found a Presto, it opens that one alone,
+    and `write_line` gets its identifier once."""
+
+    def __init__(self, requested: str, write_line: "Callable[[str], None]"):
+        self.requested = requested
+        self.write_line = write_line
+        self._named = False
+
+    def __call__(self) -> SerialPort:
+        port = open_presto_port(self.requested)
+        identifier = identifier_at(port.port, list_ports())
+        if identifier is not None:
+            if self.requested == AUTO_PORT:
+                self.requested = identifier
+            if not self._named:
+                self._named = True
+                self.write_line(f"PRESTO {identifier}")
+        return port
 
 
 def run_logger(
@@ -136,7 +184,7 @@ def run_logger(
     WAITING line at the start and none after PORT LOST, because every reboot removes the port for a moment. A held port
     gives one PORT HELD line each time a try finds it newly held, after PORT LOST too. The logger tries once a second,
     so a program that takes the port and lets it go between two tries leaves no line. A KeyboardInterrupt closes the
-    port and goes to the caller, after the unfinished line.
+    port and goes to the caller, after the unfinished line. A SeveralPrestosError goes to the caller at once.
 
     A read that brings no bytes means the Presto sent nothing for the port's whole timeout. Text still waiting for its
     line ending then goes to `write_line` with UNFINISHED_LINE_MARK, so a Presto that hangs in the middle of a line
@@ -148,6 +196,8 @@ def run_logger(
     while keep_going():
         try:
             port = open_port()
+        except SeveralPrestosError:
+            raise
         except (OSError, PortNotFoundError) as error:
             if port_is_held(error):
                 if not held_reported:
@@ -195,7 +245,9 @@ def _write_unfinished_line(assembler: LineAssembler, write_line: "Callable[[str]
 
 def main(arguments: "Sequence[str]", echo: "Callable[[str], None]" = lambda line: print(line, flush=True)) -> int:
     parser = argparse.ArgumentParser(description="Copy the Presto's serial console to a timestamped log file.")
-    parser.add_argument("--port", default=AUTO_PORT, help="serial port of the Presto, or `auto` for the first USB one")
+    parser.add_argument(
+        "--port", default=AUTO_PORT, help="the Presto's port, its identifier, or `auto` for the only one"
+    )
     parser.add_argument("--log-directory", default=DEFAULT_LOG_DIRECTORY, help="folder for the log, created if missing")
     parser.add_argument(
         "--hours", type=float, default=None, help="stop after this many hours; omit to run until Ctrl-C"
@@ -203,16 +255,12 @@ def main(arguments: "Sequence[str]", echo: "Callable[[str], None]" = lambda line
     options = parser.parse_args(arguments)
 
     os.makedirs(options.log_directory, exist_ok=True)
-    log_path = os.path.join(options.log_directory, log_file_name(datetime.now()))
     deadline = None if options.hours is None else time.monotonic() + options.hours * 3600
 
     def keep_going() -> bool:
         return deadline is None or time.monotonic() < deadline
 
-    def open_port() -> SerialPort:
-        return open_presto_port(options.port)
-
-    with open(log_path, "a", encoding="utf-8") as log_file:
+    with create_log(options.log_directory, datetime.now()) as log_file:
 
         def write_line(line: str):
             stamped = stamp_line(datetime.now(), line)
@@ -221,9 +269,12 @@ def main(arguments: "Sequence[str]", echo: "Callable[[str], None]" = lambda line
             echo(stamped)
 
         duration = "until Ctrl-C" if options.hours is None else f"for {options.hours:g} h"
-        write_line(f"logger started on {options.port}, writing {log_path} {duration}")
+        write_line(f"logger started on {options.port}, writing {log_file.name} {duration}")
         try:
-            run_logger(open_port, write_line, keep_going, time.sleep)
+            run_logger(PrestoPortOpener(options.port, write_line), write_line, keep_going, time.sleep)
+        except SeveralPrestosError as error:
+            write_line(f"logger stopped: {error}")
+            return 1
         except KeyboardInterrupt:
             write_line("logger stopped by Ctrl-C")
             return 0

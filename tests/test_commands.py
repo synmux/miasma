@@ -11,6 +11,7 @@ from miasma.commands import (
     CommandHandler,
     parse_command,
 )
+from miasma.device_identity import DeviceIdentity
 from miasma.mqtt import InboundMessage
 
 TOPIC = "syn.horse/miasma/in/commands"
@@ -46,9 +47,18 @@ def test_a_payload_that_is_not_a_command_raises_and_says_why():
         (b'{"action": ""}', "action"),
         (b'{"action": 1}', "action"),
         (b'{"action": null}', "action"),
-        # MicroPython's json reads this as {}, so only the check for the key catches it.
-        (b'{"action": }', "action"),
+        # MicroPython's json reads this as {}.
+        (b'{"action": }', '"action" has no value'),
         (b"", "not JSON"),
+        (b'{"action": "restart", "device": ""}', "device"),
+        (b'{"action": "restart", "device": 1}', "device"),
+        (b'{"action": "restart", "device": null}', "device"),
+        (b'{"action": "restart", "device": ["bench"]}', "device"),
+        # MicroPython's json drops the key here, and a command meant for one Presto must never reach them all.
+        (b'{"action": "restart", "device": }', '"device" has no value'),
+        (b'{"action": "restart", "device"}', '"device" has no value'),
+        (b'{"action": "restart", "\\u0064evice": }', '"\\u0064evice" has no value'),
+        (b'{"action": "restart", "\\u0064evice": null}', "device"),
     )
     for payload, words in cases:
         error = expect_error(CommandError, lambda payload=payload: parse_command(payload))
@@ -69,9 +79,17 @@ class Recorder:
         self.commands.append(command)
 
 
-def handler_with(actions: dict) -> "tuple[CommandHandler, list[str]]":
+def bench_presto() -> DeviceIdentity:
+    """The Presto whose identifier is 0abb01, which the config file calls bench."""
+    device = DeviceIdentity("4f1c2a7be90abb01", report=lambda line: None)
+    device.apply_names({"0abb01": "bench", "0abb02": "mog"})
+    return device
+
+
+def handler_with(actions: dict, device: "DeviceIdentity | None" = None) -> "tuple[CommandHandler, list[str]]":
     messages = []
-    return CommandHandler(actions, report=messages.append), messages
+    device = bench_presto() if device is None else device
+    return CommandHandler(actions, device, report=messages.append), messages
 
 
 def test_a_known_action_runs_with_its_command_and_is_logged():
@@ -80,6 +98,54 @@ def test_a_known_action_runs_with_its_command_and_is_logged():
     handler.handle(message(b'{"action": "restart", "reason": "testing"}'))
     assert restart.commands == [{"action": "restart", "reason": "testing"}]
     assert messages == ["commands: restart"], messages
+
+
+def test_a_command_runs_on_the_presto_that_it_names_by_name_or_by_identifier():
+    for named in (b"bench", b"0abb01"):
+        restart = Recorder()
+        handler, messages = handler_with({RESTART: restart})
+        handler.handle(message(b'{"action": "restart", "device": "%s"}' % named))
+        assert restart.commands == [{"action": "restart", "device": named.decode()}]
+        assert messages == [f"commands: restart, for {named.decode()!r}"], messages
+        assert (handler.handled, handler.ignored) == (1, 0)
+
+
+def test_a_command_for_another_presto_is_logged_and_never_runs():
+    for named in (b"mog", b"0abb02", b"Bench", b"nobody"):
+        restart = Recorder()
+        handler, messages = handler_with({RESTART: restart})
+        handler.handle(message(b'{"action": "restart", "device": "%s"}' % named))
+        assert restart.commands == [], named
+        assert messages == [f"commands: ignored 'restart', which is for {named.decode()!r}, not bench (0abb01)"], (
+            messages
+        )
+        assert (handler.handled, handler.ignored) == (0, 1)
+
+
+def test_a_presto_that_the_config_file_has_not_named_yet_takes_commands_by_its_identifier_alone():
+    restart = Recorder()
+    handler, messages = handler_with({RESTART: restart}, DeviceIdentity("4f1c2a7be90abb01", report=lambda line: None))
+    handler.handle(message(b'{"action": "restart", "device": "bench"}'))
+    assert restart.commands == []
+    assert messages == ["commands: ignored 'restart', which is for 'bench', not 0abb01"], messages
+    handler.handle(message(b'{"action": "restart", "device": "0abb01"}'))
+    assert len(restart.commands) == 1
+
+
+def test_a_command_whose_device_has_no_value_reaches_no_presto():
+    restart = Recorder()
+    handler, messages = handler_with({RESTART: restart})
+    handler.handle(message(b'{"action": "restart", "device": }'))
+    assert restart.commands == []
+    assert len(messages) == 1 and '"device" has no value' in messages[0], messages
+
+
+def test_a_command_that_names_no_presto_is_for_every_one():
+    for device in (bench_presto(), DeviceIdentity("4f1c2a7be9ffee99", report=lambda line: None)):
+        restart = Recorder()
+        handler, _ = handler_with({RESTART: restart}, device)
+        handler.handle(message(b'{"action": "restart"}'))
+        assert len(restart.commands) == 1
 
 
 def test_a_retained_command_is_ignored_so_a_reconnect_never_replays_it():
@@ -110,7 +176,7 @@ def test_the_handler_counts_what_it_ran_and_what_it_ignored_for_the_engineering_
     import time
 
     ran = []
-    handler = CommandHandler({RESTART: ran.append}, report=lambda line: None)
+    handler, _ = handler_with({RESTART: ran.append})
     assert (handler.handled, handler.ignored, handler.last_action, handler.last_action_ms) == (0, 0, None, None)
     handler.handle(message(b'{"action": "restart"}', retained=True))
     handler.handle(message(b"restart please"))

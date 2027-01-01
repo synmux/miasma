@@ -1,5 +1,6 @@
 """Tests for miasma.wifi: joining the network in secrets.py, and keeping the link up, without ever waiting for it."""
 
+import sys
 import time
 
 from fake_clock import advance
@@ -20,6 +21,7 @@ from miasma.wifi import (
     STATUS_POLL_INTERVAL_MS,
     UP,
     WifiLink,
+    open_station,
 )
 
 SSID = "Mog's network"
@@ -245,3 +247,31 @@ def test_a_detail_the_interface_cannot_give_reads_as_none_rather_than_raising():
     assert link.mac_address() is None
     link.state = DOWN
     assert link.up_for_ms() is None
+
+
+class FakeNetworkModule:
+    """The firmware's `network`, as far as `miasma.wifi` opens it, with the order of the calls. The driver gives the
+    hostname to DHCP and mDNS when the station starts, so a later one comes too late."""
+
+    STA_IF = 0
+
+    def __init__(self):
+        self.calls = []
+
+    def hostname(self, name: str):
+        self.calls.append(("hostname", name))
+
+    def WLAN(self, interface: int) -> str:  # noqa: N802 - the firmware's own name
+        self.calls.append(("WLAN", interface))
+        return "the station"
+
+
+def test_each_presto_gives_the_network_a_name_of_its_own_before_it_opens_the_station():
+    network = FakeNetworkModule()
+    sys.modules["network"] = network  # pyright: ignore[reportArgumentType] - MicroPython takes any object
+    try:
+        assert open_station() == "the station"
+    finally:
+        del sys.modules["network"]
+    # The fake machine's unique ID ends in 0abb01.
+    assert network.calls == [("hostname", "miasma-0abb01"), ("WLAN", 0)], network.calls
