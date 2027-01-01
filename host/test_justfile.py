@@ -32,6 +32,7 @@ SLEEP = "#!/usr/bin/env bash\n"
 # Called as `op run --env-file=.env -- uv ...`.
 OP = '#!/usr/bin/env bash\necho "$1 $2" >> calls.txt\nshift 3\nexec "$@"\n'
 MICROPYTHON = "#!/usr/bin/env bash\necho micropython >> calls.txt\n"
+TRUNK = '#!/usr/bin/env bash\necho "trunk $*" >> calls.txt\n'
 
 
 class DeviceRecipes(unittest.TestCase):
@@ -48,6 +49,7 @@ class DeviceRecipes(unittest.TestCase):
             ("sleep", SLEEP),
             ("op", OP),
             ("micropython", MICROPYTHON),
+            ("trunk", TRUNK),
         ):
             (programs / name).write_text(text, encoding="utf-8")
             (programs / name).chmod(0o755)
@@ -86,13 +88,16 @@ class DeviceRecipes(unittest.TestCase):
             with self.subTest(arguments):
                 status, calls = self.run_recipe(*arguments)
                 self.assertEqual(status, 0)
-                self.assertIn("micropython", calls)
+                # One step each from the lint, the logic tests and the tests for host/.
+                for step in ("trunk check -a", "micropython", "-m unittest discover --start-directory host"):
+                    self.assertTrue([call for call in calls if call.startswith(step)], step)
                 self.assertEqual(calls[-2:], ["run --env-file=.env", "host/release.py release bench"])
 
     def test_what_builds_nothing_checks_nothing(self):
         for arguments, job in (
             (("release", "mog"), "release mog"),
-            (("config",), "config bench"),
+            (("config",), "config all"),
+            (("config", "bench"), "config bench"),
             (("config", "mog"), "config mog"),
         ):
             (self.folder / "calls.txt").unlink(missing_ok=True)
