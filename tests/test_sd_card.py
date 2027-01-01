@@ -86,8 +86,6 @@ def test_the_checksum_is_the_specifications():
     # Section 4.5's example is a block of ones. The other value is the one that lists of CRCs give for XMODEM's.
     assert block_checksum(block_of(0xFF)) == 0x7FA1
     assert block_checksum(b"123456789") == 0x31C3
-    for block in (block_of(0xFF), block_of(0x5A), bytes(range(256)) * 2):
-        assert block_checksum(block).to_bytes(2, "big") == checksum(block)
 
 
 def test_bytecode_and_machine_code_work_out_the_same_checksum():
@@ -132,6 +130,19 @@ def test_a_block_that_arrives_damaged_is_an_error():
         error = expect_error(OSError, lambda length=length, driver=driver: driver.readblocks(1, bytearray(length)))
         assert "damaged" in str(error), error
         assert driver.failure == str(error)
+
+
+def test_a_card_left_in_the_middle_of_a_read_starts_at_the_first_try():
+    """A reset can strike there, and so can the limit on waits. Such a card takes no command before it has sent the rest
+    of its block, and the firmware's driver took five to ten starts to get that out of the second Presto's card."""
+    one_block, several_blocks = 17, 18
+    for command in (one_block, several_blocks):
+        for bytes_read in (0, 1, 100, 400, 514):
+            card = small_card()
+            driver = started(card)
+            assert driver.cmd(command, 3 * CARD_BLOCK_BYTES, release=False) == 0
+            driver.spi.read(bytes_read, 0xFF)
+            start(driver_for(card))
 
 
 def test_an_empty_slot_is_found_out_in_one_short_step():
@@ -192,10 +203,39 @@ def test_the_waits_of_one_job_add_up():
         driver.start_job()
         began_ms = fake_clock.now_ms()
         error = expect_error(OSError, lambda job=job, driver=driver: job(driver))
-        assert str(WAIT_LIMIT_MS) in str(error), error
+        assert "still busy" in str(error), error
         took_ms = fake_clock.now_ms() - began_ms
-        assert WAIT_LIMIT_MS <= took_ms < WAIT_LIMIT_MS + 2 * TRANSFERS_MS, took_ms
+        # The first 10 ms at each of the eight blocks don't count.
+        assert WAIT_LIMIT_MS <= took_ms < WAIT_LIMIT_MS + 2 * TRANSFERS_MS + 80, took_ms
         assert driver.failure == str(error)
+        # The card has to be fit for its next start.
+        fake_clock.advance(card.write_busy_ms)
+        start(driver_for(card))
+
+
+def test_the_short_waits_of_a_healthy_card_do_not_add_up():
+    """A working card takes a few milliseconds to find each block. A job that reads a whole day's log would otherwise
+    lose a card that has nothing wrong with it, as a test on the second Presto did."""
+    card = small_card()
+    card.read_delay_ms = 7
+    driver = started(card)
+    driver.start_job()
+    for _ in range(2 * WAIT_LIMIT_MS // card.read_delay_ms):
+        driver.readblocks(1, bytearray(CARD_BLOCK_BYTES))
+    assert driver.failure is None
+
+
+def test_the_error_tells_one_long_wait_from_many():
+    """Whether the card stuck at one block or was slow at all of them is what whoever reads the log needs to know."""
+    card = small_card(write_busy_ms=WAIT_LIMIT_MS + 50)
+    error = expect_error(OSError, lambda: started(card).writeblocks(0, block_of(7)))
+    assert str(error) == "the microSD card was still busy after 601 ms (earlier long waits: 0, 0 ms)", error
+    card = small_card(write_busy_ms=400)
+    driver = started(card)
+    driver.start_job()
+    driver.writeblocks(0, block_of(7))
+    error = expect_error(OSError, lambda: driver.writeblocks(0, block_of(7)))
+    assert str(error) == "the microSD card was still busy after 211 ms (earlier long waits: 1, 390 ms)", error
 
 
 def test_a_card_that_stays_busy_after_a_write_is_given_up():

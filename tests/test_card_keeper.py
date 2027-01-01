@@ -116,8 +116,9 @@ def test_an_empty_slot_is_tried_less_and_less_often_and_without_a_word():
         tries = []
         for _ in range(12):
             began_ms = fake_clock.now_ms()
-            slow_ticks = loop.slow_ticks
-            loop.run(2 * LONGEST_PAUSE_MS, until=lambda slow_ticks=slow_ticks: loop.slow_ticks > slow_ticks)
+            # Each try at an empty slot takes two ticks.
+            slow_ticks = loop.slow_ticks + 2
+            loop.run(2 * LONGEST_PAUSE_MS, until=lambda slow_ticks=slow_ticks: loop.slow_ticks == slow_ticks)
             tries.append((fake_clock.now_ms() - began_ms) // 1000)
         assert tries[:4] == [5, 10, 20, 40], tries
         assert tries[-1] == LONGEST_PAUSE_MS // 1000, tries

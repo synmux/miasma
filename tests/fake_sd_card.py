@@ -8,7 +8,8 @@ the fake clock by the time that each byte takes. The blocks live in any block de
 The card can also misbehave as real ones do. It stays busy for a while after a write, or for good, and a busy card
 ignores every command. It refuses a block, takes long to start, or leaves the slot. An empty slot reads as ones, because
 the data line has a pull-up. A card that loses contact inside a block waits for the rest of it, and takes whatever comes
-next for that.
+next for that. One that is left inside a block that it sends goes on with that block when it is next selected, and hears
+no command until then, as the card in the second Presto did on 2027-01-01. Only CMD12 stops a read of several blocks.
 
 Every block carries a checksum, which a card in SPI mode looks at only after command 59 has asked for that.
 """
@@ -77,6 +78,8 @@ class FakeSdCard:
         self._application_command = False
         self._answer = bytearray()
         self._answer_position = 0
+        # Whether the answer is a block that the card was asked for.
+        self._sends_block = False
         self._command = bytearray()
         # The block that the next data goes to while a write is open, or None.
         self._write_block = None
@@ -106,9 +109,13 @@ class FakeSdCard:
         """The chip select changed. A card lets go of the data line when it is not selected."""
         self._selected = selected
         if not selected:
-            self._answer = bytearray()
-            self._answer_position = 0
+            if not self._is_sending_block():
+                self._answer = bytearray()
+                self._answer_position = 0
             self._command = bytearray()
+
+    def _is_sending_block(self) -> bool:
+        return self._sends_block and self._answer_position < len(self._answer)
 
     def _is_busy(self) -> bool:
         return time.ticks_diff(self._busy_until_ms, time.ticks_ms()) > 0
@@ -144,6 +151,7 @@ class FakeSdCard:
 
     def _reply(self, *sent: int):
         """Send these bytes after one byte's pause, which the specification calls NCR."""
+        self._sends_block = False
         self._answer = bytearray((0xFF,) + sent)
         self._answer_position = 0
 
@@ -153,6 +161,7 @@ class FakeSdCard:
         sums = checksum(block)
         if self.damage_reads:
             block[100] ^= 0x10
+        self._sends_block = True
         self._answer = bytearray((READ_TOKEN,)) + block + sums
         self._answer_position = 0
 
@@ -183,6 +192,7 @@ class FakeSdCard:
 
     def _finish_block(self):
         assert self._data is not None and self._write_block is not None
+        self._sends_block = False
         if self.refuse_writes:
             self._answer = bytearray((WRITE_ERROR,))
         elif self._checks and self._data[BLOCK_BYTES:] != checksum(self._data[:BLOCK_BYTES]):
@@ -199,6 +209,8 @@ class FakeSdCard:
         return argument if self.high_capacity else argument // BLOCK_BYTES
 
     def _obey(self, number: int, argument: int):
+        if self._is_sending_block() and (number != 12 or self._one_block):
+            return
         self.commands.append(number)
         application_command, self._application_command = self._application_command, False
         state = 0 if self._started else IDLE
