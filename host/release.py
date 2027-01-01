@@ -396,11 +396,15 @@ def stage(
     if published >= sequence:
         raise ReleaseError(f"release {published} is already published for this Presto, and {sequence} is not newer")
     config_url = f"{address.rpartition('/')[0]}/{CONFIG_FILE_NAME}"
-    if fetch_public(config_url) is None:
-        report(
-            f"warning: there is nothing at {config_url}, so this Presto will have no config file, and will send its "
-            "telemetry and its log to the default broker, which is public. Put the file there with `just config`"
-        )
+    try:
+        if fetch_public(config_url) is None:
+            report(
+                f"warning: there is nothing at {config_url}, so this Presto will have no config file, and will send "
+                "its telemetry and its log to the default broker, which is public. Put the file there with "
+                "`just config`"
+            )
+    except ReleaseError as error:
+        report(f"warning: this computer could not read this Presto's config file, so look at it yourself. {error}")
     release = build_release(repository, sequence)
     files = {path.removeprefix("boot/"): (repository / path).read_bytes() for path in tracked_files(repository, "boot")}
     files.update({f"factory/{each.path}": each.content for each in release.files})

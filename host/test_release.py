@@ -602,6 +602,12 @@ class Stage(Checkout):
         self.stage()
         self.assertNotIn("warning", "\n".join(self.messages))
 
+    def test_an_address_that_fails_for_the_config_file_alone_gets_a_warning(self):
+        """A deploy over USB may be what mends such a Presto, and the file there isn't part of it."""
+        self.server.redirects["/miasma/bench/config.json"] = f"{self.server.url}/sorry"
+        self.assertIn("factory/release.json", self.stage())
+        self.assertRegex("\n".join(self.messages), "warning: .*/bench/config.json: HTTP 30")
+
     def test_the_config_file_goes_where_the_prestos_look(self):
         """`miasma.credentials` works the address out of UPDATE_URL, and no test on the Presto's side sees this one."""
         source = (REPOSITORY / "src/miasma/credentials.py").read_text(encoding="utf-8")
