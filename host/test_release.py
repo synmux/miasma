@@ -16,6 +16,7 @@ from unittest import mock
 
 from bucket import Bucket
 from config_file import ConfigFileError
+from device_secrets import SecretsError
 from fake_web_server import FakeWebServer
 from network_clock import ClockCheckError
 from presto_reports import ReportError
@@ -39,7 +40,7 @@ from release import (
     stage,
 )
 from test_commit_and_push import ISOLATED_GIT_ENVIRONMENT, git
-from test_presto_port import BENCH
+from test_device_secrets import filled_in
 from test_presto_reports import ACCEPTED, EXAMPLE_CONFIG, SUBSCRIBED, TOPIC, FakeBroker, telemetry
 
 REPOSITORY = Path(__file__).parent.parent
@@ -155,20 +156,19 @@ class Checkout(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.repository = Path(temporary.name, "checkout")
         for path, content in {
-            ".gitignore": "/src/secrets.py\n/remote/config.json\n__pycache__/\n",
+            ".gitignore": "/secrets/*\n/remote/config.json\n__pycache__/\n",
             "LICENSE": "MIT\n",
             "boot/main.py": "boot()\n",
             "boot/boot_stage/__init__.py": "",
             "src/main.py": "start()\n",
             "src/miasma/__init__.py": 'VERSION = "0.2.0"\n',
-            "src/secrets.example.py": 'WIFI_SSID = ""\n',
             "stubs/drivers/ds3231_gen.py": "class DS3231: pass\n",
         }.items():
             self.write(path, content)
         git(self.repository.parent, "init", "-q", "checkout")
         git(self.repository, "add", ".")
         git(self.repository, "commit", "-q", "-m", "start")
-        self.write("src/secrets.py", "WIFI_PASSWORD = 'hunter2'\n")
+        self.write("secrets/secrets.bench.py", "WIFI_PASSWORD = 'hunter2'\n")
         self.write("src/__pycache__/main.pyc", "")
         self.write("remote/config.json", EXAMPLE_CONFIG.read_text())
         self.server = FakeWebServer()
@@ -460,6 +460,8 @@ class ConfirmationFrom(unittest.TestCase):
 class Stage(Checkout):
     def stage(self, **settings) -> "dict[str, str]":
         settings.setdefault("check_clock", self.good_clock)
+        if "secrets" not in settings:
+            settings["secrets"] = self.secrets()
         with tempfile.TemporaryDirectory() as directory:
             stage(self.repository, Path(directory), now=lambda: SEQUENCE, report=self.messages.append, **settings)
             return {
@@ -468,10 +470,11 @@ class Stage(Checkout):
                 if path.is_file()
             }
 
-    def secrets(self, text: str) -> Path:
-        path = self.repository / "src/secrets.py"
-        path.write_text(text)
-        return path
+    def secrets(self, **changes: str) -> Path:
+        """Write the bench Presto's secrets file, with an address on this computer."""
+        values = {"UPDATE_URL": f"{self.server.url}/miasma/bench/manifest.json", "UPDATE_KEY": BENCH_KEY, **changes}
+        self.write("secrets/secrets.bench.py", filled_in("bench", **values))
+        return self.repository / "secrets/secrets.bench.py"
 
     def test_it_lays_out_the_boot_stage_and_the_factory_release(self):
         found = self.stage()
@@ -505,6 +508,7 @@ class Stage(Checkout):
 
     def test_a_secrets_file_by_any_name_stays_out(self):
         for path in (
+            "src/secrets.py",
             "src/secrets.mog.py",
             "src/secrets/__init__.py",
             "src/Secrets.py",
@@ -525,90 +529,40 @@ class Stage(Checkout):
             self.stage(check_clock=bad_clock)
 
     def test_it_must_be_newer_than_what_that_presto_is_offered(self):
-        address = f"{self.server.url}/miasma/bench/manifest.json"
-        secrets = self.secrets(f'UPDATE_URL = "{address}"\nUPDATE_KEY = "{BENCH_KEY}"\n')
-        self.stage(secrets=secrets)
+        self.stage()
         for published, refused in ((SEQUENCE - 1, False), (SEQUENCE, True), (SEQUENCE + 9, True)):
             body = manifest_body(small_release(published), b"pack")
             self.server.files["/miasma/bench/manifest.json"] = sign(body, BENCH_KEY)
             with self.subTest(published):
                 if refused:
                     with self.assertRaisesRegex(ReleaseError, f"{published} is already published"):
-                        self.stage(secrets=secrets)
+                        self.stage()
                 else:
-                    self.stage(secrets=secrets)
+                    self.stage()
 
     def test_a_key_that_does_not_fit_the_address_stops_it_and_stays_unsaid(self):
-        address = f"{self.server.url}/miasma/bench/manifest.json"
         self.server.files["/miasma/bench/manifest.json"] = sign(manifest_body(small_release(), b"pack"), BENCH_KEY)
-        secrets = self.secrets(f'UPDATE_URL = "{address}"\nUPDATE_KEY = "{MOG_KEY}"\n')
+        secrets = self.secrets(UPDATE_KEY=MOG_KEY)
         with self.assertRaisesRegex(ReleaseError, "not signed with the key") as caught:
             self.stage(secrets=secrets)
         self.assertNotIn(MOG_KEY, str(caught.exception))
 
-    def test_secrets_without_updates_stop_it(self):
-        """The config file is beside the updates, so that Presto would go to the default broker, which is public."""
-        for text in ('WIFI_SSID = "a network"\n', 'WIFI_SSID = "a network"\nUPDATE_URL = ""\nUPDATE_KEY = ""\n'):
-            with (
-                self.subTest(text),
-                self.assertRaisesRegex(ReleaseError, "secrets.py has no UPDATE_URL.*config file") as caught,
-            ):
-                self.stage(secrets=self.secrets(text))
-            self.assertNotIn("a network", str(caught.exception))
-
-    def test_an_address_without_a_key_stops_it(self):
-        for text in ('UPDATE_URL = "https://a.example/m"\n', 'UPDATE_KEY = "a key"\nUPDATE_URL = ""\n'):
-            with self.subTest(text), self.assertRaisesRegex(ReleaseError, "one of UPDATE_URL and UPDATE_KEY"):
-                self.stage(secrets=self.secrets(text))
-
-    def stage_for(self, presto: str, config: "bytes | None") -> None:
-        """Stage the bench Presto's secrets for the Presto that is plugged in, with this config file published."""
-        address = f"{self.server.url}/miasma/bench/manifest.json"
-        secrets = self.secrets(f'UPDATE_URL = "{address}"\nUPDATE_KEY = "{BENCH_KEY}"\n')
-        if config is not None:
-            self.server.files["/miasma/bench/config.json"] = config
-        self.stage(secrets=secrets, presto=presto)
-
-    def test_the_secrets_of_another_presto_stop_it(self):
-        with self.assertRaisesRegex(ReleaseError, "secrets.py is for bench, and Presto 0abb02 is mog.*PRESTO_SECRETS"):
-            self.stage_for("0abb02", EXAMPLE_CONFIG.read_bytes())
-
-    def test_a_prestos_own_secrets_go_to_it(self):
-        self.stage_for("0abb01", EXAMPLE_CONFIG.read_bytes())
-        self.assertIn("secrets.py is for bench, and so is Presto 0abb01", self.messages)
-
-    def test_a_presto_that_nothing_names_gets_a_warning_and_its_release(self):
-        """A deploy is also the way to mend a Presto, so it goes on when the config file cannot say whose it is."""
-        for config in (EXAMPLE_CONFIG.read_bytes(), b"half a file", None):
-            self.messages.clear()
-            self.server.files.pop("/miasma/bench/config.json", None)
-            with self.subTest(config):
-                self.stage_for("ffee99", config)
-                self.assertRegex("\n".join(self.messages), "warning: .*Presto ffee99")
-                self.assertIn("factory release", "\n".join(self.messages))
+    def test_a_secrets_file_with_a_gap_stops_it(self):
+        with self.assertRaisesRegex(SecretsError, "has no UPDATE_KEY"):
+            self.stage(secrets=self.secrets(UPDATE_KEY=""))
 
     def test_a_presto_without_a_config_file_gets_a_warning_that_says_how_to_put_one_there(self):
-        self.stage_for("0abb01", None)
-        self.assertRegex("\n".join(self.messages), "warning: .*there is nothing at .*/bench/config.json.*just config")
-
-    def test_two_prestos_with_one_name_stop_it(self):
-        """A warning would do if the file said nothing, but this one says two things, and either could be the wrong one."""
-        for plugged_in in ("0abb01", "0abb02", "ffee99"):
-            with self.subTest(plugged_in), self.assertRaisesRegex(ReleaseError, "0abb01 and 0abb02"):
-                self.stage_for(plugged_in, b'{"devices": {"0abb01": "bench", "0abb02": "bench"}}')
+        self.stage()
+        self.assertRegex("\n".join(self.messages), "warning: .*nothing at .*/bench/config.json.*just config")
+        self.messages.clear()
+        self.server.files["/miasma/bench/config.json"] = EXAMPLE_CONFIG.read_bytes()
+        self.stage()
+        self.assertNotIn("warning", "\n".join(self.messages))
 
     def test_the_config_file_goes_where_the_prestos_look(self):
         """`miasma.credentials` works the address out of UPDATE_URL, and no test on the Presto's side sees this one."""
         source = (REPOSITORY / "src/miasma/credentials.py").read_text(encoding="utf-8")
         self.assertIn(f'CONFIG_FILE_NAME = "{CONFIG_FILE_NAME}"', source)
-
-    def test_a_port_that_does_not_say_which_presto_it_has_stops_it(self):
-        """Nothing could then check whose secrets file this is."""
-        with mock.patch("release.list_ports", return_value=[BENCH]), mock.patch("release.stage") as staged:
-            self.assertEqual(main(["stage", "a folder", "--port", "/dev/cu.usbmodem9999"]), 1)
-            staged.assert_not_called()
-            self.assertEqual(main(["stage", "a folder", "--port", BENCH.device]), 0)
-            self.assertEqual(staged.call_args.args[-1], "0abb01")
 
 
 if __name__ == "__main__":

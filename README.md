@@ -58,7 +58,7 @@ just run            # run src/main.py on the Presto without writing to its flash
 
 Run `just` with no arguments to list every recipe. The recipes run under bash, so they behave the same from fish, zsh, or bash.
 
-For Wi-Fi, MQTT and updates, copy `src/secrets.example.py` to `src/secrets.py` and fill it in. Git ignores the copy. Each Presto has its own update key, and [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) says how to keep two. With two Prestos plugged in, a recipe stops and asks which one you mean. Answer with the last six digits of its unique ID, as in `PRESTO_PORT=0abb01 just run`.
+For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Give the Presto a name under `devices` in `remote/config.json`, copy `secrets/secrets.devicename.example.py` to `secrets/secrets.<name>.py`, and fill it in. Git ignores the copy. `just deploy` puts the right file on the Presto that is plugged in, and `just run` uses the one that is already there. [Setting up a Presto](https://github.com/synmux/miasma/wiki/Over-the-air-updates#setting-up-a-presto) has the details. With two Prestos plugged in, a recipe stops and asks which one you mean. Answer with the last six digits of its unique ID, as in `PRESTO_PORT=0abb01 just run`.
 
 ## Everyday commands
 
@@ -102,7 +102,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 
 - Nothing can repair the boot stage from a distance. Test a change in `boot/` on the second Presto before it goes near Mog's.
 - Never write to the flash while the display runs. The display driver then hangs the Presto. Miasma keeps everything that it writes while it runs on the microSD card for that reason. [Storage](https://github.com/synmux/miasma/wiki/Storage) has the story.
-- Deploy with `just cycle`, which backs the Presto up first. A deploy copies `src/secrets.py` over the Presto's copy, so a placeholder there replaces its Wi-Fi password.
+- Deploy with `just cycle`, which backs the Presto up first. A deploy replaces the Presto's `secrets.py` with its file in `secrets/`. It refuses a file with an empty setting, but it can't tell a wrong Wi-Fi password from a right one.
 - The reset button does not free a stuck I2C bus. When every sensor row turns red, keep the log, then unplug the Presto's USB-C power and plug it back in. [The I2C bus](https://github.com/synmux/miasma/wiki/The-I2C-bus) explains why.
 - Only one program can hold the serial port. Stop `just logger`, or disconnect MicroPico in Visual Studio Code, before you run a recipe.
 - Backups are encrypted and committed. A `just backup` that fails can leave an unencrypted copy, with `secrets.py` inside, in `backups/`. Delete it.

@@ -26,9 +26,8 @@ syn's own roadmap is [`humans/TODO.md`](humans/TODO.md), which only syn writes. 
 Since 2027-01-01 Miasma reads `config.json` beside the manifest that `UPDATE_URL` names, and no longer the file on syn.horse. [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file) describes it. In this order:
 
 1. Run `just config bench`, then `just config mog`, with the live file in `remote/config.json`.
-2. Give each Presto's secrets file its `UPDATE_URL` and `UPDATE_KEY`. Without the address a Presto has no config file, so it reports to the public default broker, and `just deploy` refuses to go ahead.
-3. Put the build on each Presto, with `just release bench` or `just cycle`. Look for `config: loaded` in the log.
-4. Once both have said that, syn removes the file from syn.horse. Releases from before this change still read it there.
+2. Put the build on each Presto, with `just release bench` or `just cycle`. A Presto whose own `secrets.py` has no `UPDATE_URL` needs `just cycle`: without the address it has no config file, so it reports to the public default broker. Both files in `secrets/` have had the address and the key since 2027-01-01. Look for `config: loaded` in the log.
+3. Once both have said that, syn removes the file from syn.horse. Releases from before this change still read it there.
 
 ### Try two Prestos side by side
 
@@ -39,7 +38,8 @@ One Presto at a time works: on 2027-01-01 the second one installed `04f5e00` wit
 - a name from the live file, in the log and in the MQTT messages
 - the hostname that the router shows for each one
 - `just cycle`, `just logger` and `just screenshot` with both plugged in: each must stop and list the two until `PRESTO_PORT` names one
-- `just deploy` with the other Presto's secrets file, which must stop before it writes anything
+- `just cycle` on each one, which must say `Presto <identifier> gets secrets/secrets.<name>.py` with its own name. Nothing has run `host/device_secrets.py` against a real Presto yet. Then the same with that Presto's line taken out of `devices`, which must stop before the backup.
+- `just run` after that, which must join Wi-Fi with the `/secrets.py` on the Presto
 - `just release bench`, then `just release mog`, which must wait until `bench` reports the release as confirmed
 - how long `miasma.strict_json.parse_json()` takes on a config file of about 900 bytes. It walks the text byte by byte in the loop's background hook, so it must fit `RUN_BUDGET_MS`. Time it with `time.ticks_us()` under `just run`.
 
