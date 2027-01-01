@@ -15,7 +15,8 @@ On 2026-12-17 the first history save to `/history.json`, 10 minutes after start-
 mpremote and a 1200-baud touch could not reach it, and only a power cycle brought it back. `count_boot()` writes before
 `Presto()` and is safe, and so are mpremote's writes, because mpremote resets MicroPython first, which stops the second
 core. `miasma.app.run()` calls `forbid_flash_writes()` before it builds the `Presto`, and from then on the helpers here
-refuse any path that is not on the microSD card, so a mistake raises an error instead of hanging the device.
+refuse any path that is not on the microSD card, so a mistake raises an error instead of hanging the device. They guard
+only the writes that go through them, so `host/test_flash_writes.py` fails when any other module writes files itself.
 
 The microSD card sits on its own SPI bus, SPI0 on GPIO 34 to 36 with its chip select on GPIO 39, which never touches the
 flash. `mount_sd_card()` mounts it at SD_MOUNT_POINT, as Pimoroni's examples do, through the firmware's frozen `sdcard`
