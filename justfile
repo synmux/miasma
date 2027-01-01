@@ -105,7 +105,8 @@ test:
         exit 1
     fi
     micropython -c "import sys; found = sys.implementation.version[:2]; assert found == (1, 29), 'MicroPython 1.29 expected, found %d.%d' % found"
-    micropython tests/run_tests.py
+    # The default heap, 2 MB, left some tests without a free block as large as the card that they fill.
+    micropython -X heapsize=4M tests/run_tests.py
 
 # Run the tests for host/, the scripts that run on this computer, under the CPython in .venv
 test-host:
