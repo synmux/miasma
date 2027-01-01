@@ -4,6 +4,7 @@ The checks run Miasma's own parser on MicroPython's Unix port, against the examp
 """
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -56,6 +57,11 @@ class ReadConfigFile(unittest.TestCase):
         self.assertIn("mqtt.auth.password, verdict", message)
         self.assertNotIn("hunter2", message)
 
+    def test_a_key_with_dots_in_it_is_not_the_key_inside_a_section(self):
+        document = json.loads(EXAMPLE)
+        document["mqtt.auth.enabled"] = "hunter2"
+        self.assertIn("lacks: mqtt.auth.enabled.", self.refused(document))
+
     def test_a_key_may_be_left_out_and_any_presto_may_be_named(self):
         document = json.loads(EXAMPLE)
         del document["verdicts"], document["allow_commands"]
@@ -67,6 +73,14 @@ class ReadConfigFile(unittest.TestCase):
         with (
             mock.patch("config_file.subprocess.run", side_effect=FileNotFoundError),
             self.assertRaisesRegex(ConfigFileError, "brew install micropython"),
+        ):
+            read_config_file(self.path)
+
+    def test_a_parser_that_never_ends_is_an_error_that_says_so(self):
+        self.path.write_bytes(EXAMPLE)
+        with (
+            mock.patch("config_file.subprocess.run", side_effect=subprocess.TimeoutExpired("micropython", 30)),
+            self.assertRaisesRegex(ConfigFileError, "did not finish with config.json within 30 s"),
         ):
             read_config_file(self.path)
 

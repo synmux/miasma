@@ -15,7 +15,7 @@ from pathlib import Path
 CHECKOUT = Path(__file__).resolve().parent.parent
 EXAMPLE_PATH = CHECKOUT / "remote/config.example.json"
 # The identifiers in `devices` are the one set of keys that the example cannot list.
-FREE_KEYS = ("devices",)
+FREE_KEYS = (("devices",),)
 TIMEOUT_SECONDS = 30
 
 # Runs on the Unix port, from the top of the checkout: reads the file as a Presto does.
@@ -40,13 +40,14 @@ class ConfigFileError(Exception):
     Miasma's own parser would not name."""
 
 
-def _key_paths(section: dict, above: str = "") -> "Iterator[str]":
-    """Yield the path of every key, such as `mqtt.auth.enabled`."""
+def _key_paths(section: dict, above: "tuple[str, ...]" = ()) -> "Iterator[tuple[str, ...]]":
+    """Yield the path of every key, such as ("mqtt", "auth", "enabled"). A key may hold a dot itself, so a path stays in
+    its parts."""
     for key, value in section.items():
-        path = above + key
+        path = (*above, key)
         yield path
         if isinstance(value, dict) and path not in FREE_KEYS:
-            yield from _key_paths(value, path + ".")
+            yield from _key_paths(value, path)
 
 
 def _check_as_a_presto(name: str, content: bytes) -> None:
@@ -64,6 +65,8 @@ def _check_as_a_presto(name: str, content: bytes) -> None:
             f"{name} needs Miasma's own parser to check it, on the MicroPython 1.29 Unix port. Install that with: brew "
             "install micropython"
         ) from None
+    except subprocess.TimeoutExpired:
+        raise ConfigFileError(f"Miasma's parser did not finish with {name} within {TIMEOUT_SECONDS} s") from None
     if finished.returncode == REFUSED:
         raise ConfigFileError(f"no Presto would take {name}: {finished.stdout.decode().strip()}")
     if finished.returncode:
@@ -86,7 +89,7 @@ def read_config_file(path: Path) -> bytes:
     unknown = sorted(set(_key_paths(json.loads(content))) - known)
     if unknown:
         raise ConfigFileError(
-            f"{path.name} has keys that {EXAMPLE_PATH.name} lacks: {', '.join(unknown)}. Anyone can read this file, and a "
+            f"{path.name} has keys that {EXAMPLE_PATH.name} lacks: {', '.join(map('.'.join, unknown))}. Anyone can read this file, and a "
             "Presto ignores keys that it does not know"
         )
     return content
