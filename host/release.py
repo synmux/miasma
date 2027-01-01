@@ -286,6 +286,8 @@ def _put_config(
     path = f"{device}/{CONFIG_FILE_NAME}"
     live = updates.bucket.get(path)
     if live == content:
+        # An earlier try may have put it there and then found that no Presto sees it.
+        _require_public(updates, path, content, wait)
         report(f"{path} is already the same as {CONFIG_PATH}")
         return
     report(difference(path, live, content))
@@ -352,7 +354,7 @@ def promote(
 ) -> None:
     """Offer Mog's Presto the release that the bench one is offered, once that one has reported it as confirmed, with
     the config file that the bench one has. The pack and the manifest's fields stay the same, and only the key differs."""
-    config = _read_config(repository, updates, MOG)
+    _read_config(repository, updates, MOG)
     bench = _published(updates, BENCH)
     if bench is None:
         raise ReleaseError(f"nothing is published for {BENCH}, so there is nothing to promote")
@@ -367,7 +369,8 @@ def promote(
             raise ReleaseError(f"{pack['path']} is not the pack that the manifest names")
     report(f"release {sequence}: {fields['version']} from {fields['commit']}. Waiting for {BENCH} to confirm it")
     wait_for_confirmation(sequence)
-    _put_config(updates, MOG, config, report, wait)
+    # Read again, because `just config` may have put a newer file up during the wait.
+    _put_config(updates, MOG, _read_config(repository, updates, MOG), report, wait)
     _put_manifest(updates, MOG, content.partition(b"\n")[2], wait)
     report(f"{MOG} is offered release {sequence}. It checks every six hours, or when it gets `check_update`.")
 
