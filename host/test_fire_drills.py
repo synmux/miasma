@@ -40,12 +40,12 @@ NO_WIFI = "raise OSError('the radio code is broken')\n"
 
 
 def release_with(sequence: int, app: str = MONITOR, **modules: str) -> Release:
-    """A release of this checkout's own code, without the parts that need the display or a sensor, and with the text
-    of some modules changed."""
+    """A release of this checkout's own code, without the drivers, the data and the images, and with the text of some
+    modules changed."""
     changed = {"miasma/app.py": app, **{f"miasma/{name}.py": text for name, text in modules.items()}}
     files = []
     for each in build_release(REPOSITORY, sequence).files:
-        if each.path == "release.json" or (each.path.startswith("miasma/") and each.path.count("/") == 1):
+        if each.path == "release.json" or (each.path.startswith("miasma/") and each.path.endswith(".py")):
             files.append(ReleaseFile(each.path, changed.get(each.path, each.content.decode()).encode()))
     return Release(sequence, "0.2.0", "drill", FIRMWARE, files)
 

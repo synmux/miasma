@@ -12,6 +12,16 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from boot_stage.start import BootLink
 
+# The Presto compiles the application from its source, which takes about ten seconds, and nothing can feed the watchdog
+# inside one import. So the application loads in these parts, with a feed after each. host/test_start_up.py weighs them.
+APPLICATION_PARTS = (
+    "miasma.sensor_check",
+    "miasma.monitor",
+    "miasma.network_service",
+    "miasma.engineering_views",
+    "miasma.ui",
+)
+
 
 def start(link: "BootLink | None" = None) -> None:
     """Run Miasma, until the power goes or something fails."""
@@ -24,6 +34,9 @@ def start(link: "BootLink | None" = None) -> None:
             update_from_secrets(link)
         except Exception as error:  # noqa: BLE001 - the application must start, whatever is wrong with the updater
             log(f"update: the updater failed: {type(error).__name__}: {error}")
+        feed()
+    for name in APPLICATION_PARTS:
+        __import__(name)
         feed()
     from miasma.app import run
 

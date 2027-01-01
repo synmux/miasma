@@ -10,7 +10,7 @@ from fake_boot_link import FakeBootLink, while_linked
 from fake_chip import outcome, switch_on
 
 from miasma import boot_link
-from miasma.start import start
+from miasma.start import APPLICATION_PARTS, start
 
 
 def real_link() -> BootLink:
@@ -120,6 +120,26 @@ def test_an_updater_that_fails_does_not_stop_the_application():
     application, updater = started_with(FakeBootLink(), ImportError("no module named 'miasma.installer'"))
     assert len(updater.links) == 1
     assert application.boot_counts == [7]
+
+
+def test_the_watchdog_is_fed_after_each_part_of_the_application_loads():
+    """Compiling the whole application takes the Presto about ten seconds. host/test_start_up.py weighs the parts."""
+
+    class LoadingLink(FakeBootLink):
+        def __init__(self):
+            super().__init__()
+            self.loaded_at_feed = []
+
+        def feed(self):
+            super().feed()
+            self.loaded_at_feed.append([name for name in APPLICATION_PARTS if name in sys.modules])
+
+    for name in APPLICATION_PARTS:
+        sys.modules.pop(name, None)
+    link = LoadingLink()
+    started_with(link)
+    for count in range(1, len(APPLICATION_PARTS) + 1):
+        assert list(APPLICATION_PARTS[:count]) in link.loaded_at_feed, count
 
 
 def test_the_longest_time_between_two_feeds_is_kept_until_somebody_asks():
