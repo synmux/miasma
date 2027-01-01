@@ -442,6 +442,145 @@ def test_a_trial_that_has_run_for_a_day_unproven_restarts_by_itself_and_is_set_a
     assert presto.links[-1].rejected is None
 
 
+def monitors_for(link, seconds: int):
+    """Run the monitor for so long, and end it where the watchdog would. `BootLink.feed()` may leave the watchdog alone."""
+    link.monitor_started()
+    for _ in range(seconds // 10):
+        fake_clock.advance(10_000)
+        boot_start.machine.check_watchdog()  # pyright: ignore[reportAttributeAccessIssue] - the fake chip's own
+        link.feed()
+
+
+def test_a_monitor_whose_trial_has_run_out_is_told_and_restarts_when_its_log_is_safe():
+    """The boot stage cannot know what a release still has to save. A restart from inside `feed()` lost the last lines
+    of the log, which are the ones that say why the release never proved itself."""
+    presto = presto_on_trial()
+    told_after_s = []
+
+    def saves_its_log_first(link):
+        started_ms = fake_clock.now_ms()
+        link.monitor_started()
+        while not link.out_of_time:
+            fake_clock.advance(1_000)
+            link.feed()
+        told_after_s.append((fake_clock.now_ms() - started_ms) // 1000)
+        fake_clock.advance(3_000)
+        link.restart()
+
+    assert presto.start(saves_its_log_first) == "reset"
+    assert TRIAL_LIMIT_S <= told_after_s[0] <= TRIAL_LIMIT_S + 60, told_after_s
+    assert presto.standing() == (FACTORY_SEQUENCE, FACTORY)
+    assert presto.links[-1].last_end == "restarted"
+    assert presto.links[-1].waiting == FIRST
+
+
+def test_a_monitor_that_never_notices_the_end_of_its_trial_is_reset_by_the_watchdog():
+    """Feeding no longer helps it, so it has 16 s, whatever it does. That is no crash of the release."""
+    presto = presto_on_trial()
+    started_ms = fake_clock.now_ms()
+    assert presto.start(lambda link: monitors_for(link, TRIAL_LIMIT_S * 2)) == "watchdog"
+    lasted_ms = fake_clock.now_ms() - started_ms
+    assert lasted_ms <= TRIAL_LIMIT_S * 1000 + 60_000 + WATCHDOG_TIMEOUT_MS + 10_000, lasted_ms
+    assert presto.standing() == (FACTORY_SEQUENCE, FACTORY)
+    assert presto.links[-1].last_end == "restarted"
+    assert presto.links[-1].waiting == FIRST
+    assert presto.links[-1].rejected is None
+
+
+def until_out_of_time(link):
+    link.monitor_started()
+    while not link.out_of_time:
+        fake_clock.advance(10_000)
+        link.feed()
+
+
+def test_nothing_that_a_release_does_after_its_time_brings_it_back():
+    """A crash, Ctrl-C, or a restart for some other reason can all come between the end of the trial and the reset."""
+
+    def crashes_then(link):
+        until_out_of_time(link)
+        crashes(link)
+
+    def is_interrupted_then(link):
+        until_out_of_time(link)
+        raise KeyboardInterrupt
+
+    def restarts_for_an_update_then(link):
+        until_out_of_time(link)
+        link.restart(UPDATE)
+
+    def brings_one_proof_then_hangs(link):
+        until_out_of_time(link)
+        link.prove(PROOF_CHECKS)
+        fake_clock.advance(WATCHDOG_TIMEOUT_MS + 1)
+        boot_start.machine.check_watchdog()  # pyright: ignore[reportAttributeAccessIssue] - the fake chip's own
+
+    for release, end in (
+        (crashes_then, "reset"),
+        (is_interrupted_then, "interrupted"),
+        (restarts_for_an_update_then, "reset"),
+        (brings_one_proof_then_hangs, "watchdog"),
+    ):
+        presto = presto_on_trial()
+        assert presto.start(release) == end
+        if end == "interrupted":
+            reset_by_watchdog()
+        assert presto.standing() == (FACTORY_SEQUENCE, FACTORY), end
+        assert presto.links[-1].waiting == FIRST, end
+
+
+def test_the_last_proof_still_counts_between_the_end_of_the_trial_and_the_reset():
+    presto = presto_on_trial()
+
+    def proves_itself_late(link):
+        link.prove(PROOF_INSTALLS)
+        until_out_of_time(link)
+        link.prove(PROOF_CHECKS)
+        link.restart()
+
+    assert presto.start(proves_itself_late) == "reset"
+    assert presto.standing() == (FIRST, CONFIRMED)
+
+
+def test_a_trial_that_runs_out_before_the_monitor_starts_restarts_at_once():
+    """The updater may be writing to the flash then, and the watchdog would strike in the middle of that. No log waits
+    for the card yet."""
+    presto = presto_on_trial()
+
+    def uses_up_all_but_a_minute(link):
+        runs_for(link, TRIAL_LIMIT_S - 60)
+        link.restart()
+
+    assert presto.start(uses_up_all_but_a_minute) == "reset"
+    started_ms = fake_clock.now_ms()
+    told = []
+
+    def updates_for_ever(link):
+        runs_for(link, 600)
+        told.append(link.out_of_time)
+
+    assert presto.start(updates_for_ever) == "reset"
+    assert told == []
+    assert fake_clock.now_ms() - started_ms <= 60_000 + RESTART_PAUSE_MS
+    assert presto.standing() == (FACTORY_SEQUENCE, FACTORY)
+
+
+def test_only_a_release_on_trial_and_unproven_ever_runs_out_of_time():
+    def monitors_for_two_days(link):
+        monitors_for(link, TRIAL_LIMIT_S * 2)
+        assert not link.out_of_time
+        raise KeyboardInterrupt
+
+    def proves_everything_then_monitors(link):
+        link.prove(PROOF_INSTALLS)
+        link.prove(PROOF_CHECKS)
+        monitors_for_two_days(link)
+
+    assert Presto().start(monitors_for_two_days) == "interrupted"
+    assert presto_with_confirmed_release().start(monitors_for_two_days) == "interrupted"
+    assert presto_on_trial().start(proves_everything_then_monitors) == "interrupted"
+
+
 def test_a_runs_last_minute_counts_too():
     """The note goes out once a minute while the run lasts, and the last one brings the rest."""
     presto = presto_on_trial()

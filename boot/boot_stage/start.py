@@ -46,7 +46,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
 
-INTERFACE = const(1)
+INTERFACE = const(2)
 
 # The RP2350 takes 16,777 ms at most.
 WATCHDOG_TIMEOUT_MS = const(16_000)
@@ -75,6 +75,9 @@ class BootLink:
     - `last_end` says how the last run ended, as one of `boot_stage.state.RUN_ENDS`, and `last_reason` why it asked for
       a restart, if it did, with the `last_argument` that it gave.
     - `proofs` are the proofs that the release has brought so far, as bits.
+    - `out_of_time` says that the release's time on trial is over, and that it did not prove itself. It is there since
+      INTERFACE 2. From then on `feed()` does nothing, so the release has until the watchdog strikes to save what it
+      wants to keep and to call `restart()`.
     - `update_tries` counts the restarts for an update that have brought no release.
     - `keep` names the installed releases that the boot stage may still start, `waiting` the one set aside or 0, and
       `rejected` the last one rejected, as {"sequence", "reason"}, or None.
@@ -104,6 +107,7 @@ class BootLink:
         self.rejected = state.rejected
         trial = state.trial
         self.proofs = 0 if trial is None else trial["proofs"]
+        self.out_of_time = False
         on_trial = 0 if trial is None else trial["sequence"]
         self.keep = tuple(each for each in (state.confirmed, state.previous, self.waiting, on_trial) if each)
         self._accepts = state.accepts
@@ -125,7 +129,9 @@ class BootLink:
     def feed(self) -> None:
         """Restart the watchdog's count. Call it at least every few seconds, from the code that proves the release
         alive. It also times the run, brings PROOF_RAN once the monitor has run for STEADY_RUN_S, and ends a trial that
-        has lasted TRIAL_LIMIT_S without proving itself."""
+        has lasted TRIAL_LIMIT_S without proving itself, as `_end_trial()` says."""
+        if self.out_of_time:
+            return
         self._watchdog.feed()
         now_ms = time.ticks_ms()
         elapsed_ms = time.ticks_diff(now_ms, self._fed_at_ms)
@@ -140,9 +146,23 @@ class BootLink:
             self.proofs |= PROOF_RAN
         proven = self.proofs & ALL_PROOFS == ALL_PROOFS
         if self.standing == TRIAL and run_ms >= self._seconds_left * 1000 and not proven:
-            print(f"boot: release {self.sequence} has not proved itself within its time on trial")
-            self.restart()
+            self._end_trial()
+            return
         self.note(RUNNING)
+
+    def _end_trial(self) -> None:
+        """End a trial that has run out of time. The monitor may have lines of its log left to save, and only it knows
+        how, and when the card is free for them. So it is told through `out_of_time`, and the watchdog, which nothing
+        feeds any more, sees to the restart if it takes no notice. The note is written first, so the trial is over
+        whatever happens now.
+
+        Before the monitor starts there is no log to save, and the updater may be writing to the flash, where the
+        watchdog should not strike. The restart comes at once then."""
+        print(f"boot: release {self.sequence} has not proved itself within its time on trial")
+        if self._monitor_from_ms is None:
+            self.restart()
+        self.note(RESTARTED)
+        self.out_of_time = True
 
     def monitor_started(self) -> None:
         """Count the time that brings PROOF_RAN from here. Call it when the release starts the work that it is for, after
@@ -160,7 +180,7 @@ class BootLink:
         stage reads the note at the next start, whatever ends this run but a power cut."""
         if self.proofs & proof != proof:
             self.proofs |= proof
-            self.note(RUNNING)
+            self.note(RESTARTED if self.out_of_time else RUNNING)
 
     def restart(self, reason: int = PLAIN, argument: int = 0) -> None:
         """Reset the chip, and tell the next start why: PLAIN, UPDATE, or TRY_RELEASE with the sequence to try as

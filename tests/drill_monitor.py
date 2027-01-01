@@ -1,12 +1,14 @@
 """What the releases of host/test_fire_drills.py hold in place of `miasma.app`: a monitor without sensors or a display.
 
-It checks for updates and restarts for one through the same calls as the real one, `miasma.network_service` and
-`miasma.app`, but in a loop that goes round every ten seconds.
+It checks for updates, restarts for one and ends a trial that has run out of time through the same calls as the real
+one, `miasma.network_service` and `miasma.app`, but in a loop that goes round every ten seconds.
 """
 
 import time
 
 from miasma import boot_link
+from miasma.before_restart import restart_out_of_time
+from miasma.card_log import CardLog
 from miasma.console import log
 from miasma.credentials import update_credentials
 from miasma.manifest import running_firmware
@@ -23,6 +25,8 @@ def run(boot_count: "int | None" = None):
     boot_link.monitor_started()
     while True:
         boot_link.feed()
+        if boot_link.out_of_time():
+            restart_out_of_time(CardLog(), None)
         if check.due():
             try:
                 for _ in check.check_steps():

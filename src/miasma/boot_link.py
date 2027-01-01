@@ -29,6 +29,9 @@ PROOF_RAN = const(2)
 PROOF_CHECKS = const(4)
 ALL_PROOFS = const(7)
 
+# The first `BootLink.interface` that has `out_of_time`. The boot stage before it restarted the Presto by itself.
+_OUT_OF_TIME_INTERFACE = const(2)
+
 TRIAL = "trial"
 # The `last_end` of a run that crashed or hung.
 FAILED_ENDS = ("crashed", "hung")
@@ -69,6 +72,12 @@ def monitor_started() -> None:
     has to run for."""
     if _link is not None:
         _link.monitor_started()
+
+
+def out_of_time() -> bool:
+    """True once this release's time on trial is over and it has not proved itself. `feed()` does nothing from then on,
+    so the watchdog resets the Presto within 16 s. Until then the release can save its log and restart."""
+    return _link is not None and _link.interface >= _OUT_OF_TIME_INTERFACE and _link.out_of_time
 
 
 def longest_gap_ms() -> int:

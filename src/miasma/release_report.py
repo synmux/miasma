@@ -28,6 +28,11 @@ MAX_CRASH_CHARACTERS = const(200)
 _PROOFS = ((PROOF_INSTALLS, "installs"), (PROOF_RAN, "ran"), (PROOF_CHECKS, "checks"))
 
 
+def proof_names(proofs: int) -> "list[str]":
+    """Return the names of the proofs in `proofs`, a sum of `miasma.boot_link`'s PROOF_ constants."""
+    return [name for proof, name in _PROOFS if proofs & proof]
+
+
 def read_last_crash(card_mounted: bool, path: str = CRASH_PATH) -> "str | None":
     """Return the first line of the crash file, or None when there is no card or no file that can be read."""
     if not card_mounted:
@@ -77,7 +82,7 @@ class ReleaseReport:
             "rejected": link.rejected,
         }
         if link.standing == TRIAL:
-            fields["proved"] = [name for proof, name in _PROOFS if link.proofs & proof]
+            fields["proved"] = proof_names(link.proofs)
         return fields
 
     def log_lines(self) -> "list[str]":
