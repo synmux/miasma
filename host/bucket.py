@@ -60,7 +60,8 @@ def authorization(
 
 
 class Bucket:
-    """One bucket at `endpoint`, https://<account>.r2.cloudflarestorage.com."""
+    """One bucket at `endpoint`, https://<account>.r2.cloudflarestorage.com. The address that Cloudflare's dashboard shows
+    for a bucket ends with the bucket's name, and that works too."""
 
     def __init__(
         self,
@@ -70,7 +71,10 @@ class Bucket:
         secret: str,
         now: "Callable[[], datetime]" = lambda: datetime.now(timezone.utc),
     ):
-        self._endpoint = endpoint.rstrip("/")
+        self._endpoint = endpoint.rstrip("/").removesuffix(f"/{name}")
+        if urlsplit(self._endpoint).path:
+            # The address holds the account's ID, so the message leaves it out.
+            raise BucketError("the endpoint ends with something other than the bucket's name")
         self._name = name
         self._key_id = key_id
         self._secret = secret

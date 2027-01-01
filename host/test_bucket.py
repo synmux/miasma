@@ -59,6 +59,18 @@ class Requests(unittest.TestCase):
         self.assertIn("SignedHeaders=cache-control;content-type;host;", headers["Authorization"])
         self.assertEqual(self.bucket.get("bench/manifest.json"), b"signed")
 
+    def test_an_endpoint_that_ends_with_the_buckets_name_works_as_cloudflares_dashboard_gives_it(self):
+        for ending in ("/miasma", "/miasma/", "/"):
+            with self.subTest(ending):
+                self.server.files.clear()
+                Bucket(self.server.url + ending, "miasma", EXAMPLE_KEY_ID, EXAMPLE_SECRET).put("a", b"a", "b", "c")
+                self.assertEqual(list(self.server.files), ["/miasma/a"])
+
+    def test_an_endpoint_with_another_path_is_refused_without_repeating_it(self):
+        with self.assertRaisesRegex(BucketError, "the endpoint ends with something other") as caught:
+            Bucket(self.server.url + "/other", "miasma", EXAMPLE_KEY_ID, EXAMPLE_SECRET)
+        self.assertNotIn(self.server.url, str(caught.exception))
+
     def test_a_file_that_is_not_there_is_none(self):
         self.assertIsNone(self.bucket.get("mog/manifest.json"))
 
