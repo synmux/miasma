@@ -146,14 +146,14 @@ def test_a_card_left_in_the_middle_of_a_read_starts_at_the_first_try():
 
 
 def test_a_start_that_misses_an_answer_fails_so_that_the_card_is_tried_again():
-    """An unheard answer to CMD58 once counted as one from a high-capacity card, whose commands count in blocks, so a
-    standard card would have been written at the wrong places. One to CMD59 left the checksums off."""
+    """An unheard answer to command 58 once counted as one from a high-capacity card, whose commands count in blocks, so
+    a standard card would have been written at the wrong places. One to command 59 left the checksums off."""
     describe_voltages, look_at_checksums = 58, 59
     for command in (describe_voltages, look_at_checksums):
         card = small_card()
         card.misses_command = command
         error = expect_error(OSError, lambda card=card: started(card))
-        assert f"CMD{command}" in str(error), error
+        assert f"to command {command}" in str(error), error
         card.misses_command = None
         driver = started(card)
         driver.writeblocks(5, block_of(9))

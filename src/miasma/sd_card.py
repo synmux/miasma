@@ -158,7 +158,7 @@ class GuardedSDCard(SDCard):
         yield 0
         answer = self.cmd(8, _VOLTAGE_CHECK, 4)
         if answer not in (_IDLE, _IDLE | _ILLEGAL_COMMAND):
-            raise OSError(f"the microSD card answered {answer} to CMD8")
+            raise OSError(f"the microSD card answered {answer} to command 8")
         # Only a card of version 2 or later knows CMD8, and only such a card can be a high-capacity one.
         version_2 = answer == _IDLE
         yield from self._wait_until_ready(_HIGH_CAPACITY_HOST if version_2 else 0)
@@ -168,7 +168,7 @@ class GuardedSDCard(SDCard):
             # byte would be all ones, and a standard card would pass for a high-capacity one.
             answer = self.cmd(58, 0, -4)
             if answer != 0:
-                raise OSError(f"the microSD card answered {answer} to CMD58")
+                raise OSError(f"the microSD card answered {answer} to command 58")
             if self.tokenbuf[0] & _HIGH_CAPACITY_CARD:
                 # Its commands count in blocks, and not in bytes.
                 self.cdv = 1
@@ -179,7 +179,7 @@ class GuardedSDCard(SDCard):
         # not know this command works as it did with the firmware's driver.
         answer = self.cmd(59, 1)
         if answer not in (0, _ILLEGAL_COMMAND):
-            raise OSError(f"the microSD card answered {answer} to CMD59")
+            raise OSError(f"the microSD card answered {answer} to command 59")
         self._checks = answer == 0
         self.init_spi(_FAST_BAUDRATE)
         # The mount comes next, and shall not pay for the wait for the card's description.
