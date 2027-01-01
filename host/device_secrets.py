@@ -14,7 +14,7 @@ without running it, and no message says what one holds.
 import ast
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from commit_and_push import SECRETS_TEMPLATE
@@ -31,12 +31,26 @@ class SecretsError(Exception):
     """No secrets file is certain to be this Presto's, for a reason that you can act on. Never holds a credential."""
 
 
+def _plain_values(statement: ast.stmt) -> "Mapping[str, object] | None":
+    """Return what a line like NAME = "..." sets, nothing for a note, and None for a line that has to run to tell."""
+    if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant):
+        return {}
+    if not isinstance(statement, ast.Assign):
+        return None
+    try:
+        value = ast.literal_eval(statement.value)
+    except (TypeError, ValueError):
+        return None
+    names = [target.id for target in statement.targets if isinstance(target, ast.Name)]
+    return dict.fromkeys(names, value) if len(names) == len(statement.targets) else None
+
+
 def read_settings(secrets: Path) -> "dict[str, str]":
     """Return every one of the SETTINGS in a secrets file, as the Presto would find them. Raises SecretsError for a file
-    that can't be read, that is no Python, that gives any of them no text, or that changes one in a way that only running
-    it could tell."""
+    that can't be read, that is no Python, that holds anything but notes and lines like NAME = "...", or that gives any
+    of the SETTINGS no text."""
     try:
-        module = ast.parse(secrets.read_text(encoding="utf-8"))
+        statements = ast.parse(secrets.read_text(encoding="utf-8")).body
     except SyntaxError as error:
         raise SecretsError(f"{secrets.name} is no Python: line {error.lineno}") from None
     except UnicodeDecodeError:
@@ -45,24 +59,14 @@ def read_settings(secrets: Path) -> "dict[str, str]":
     except OSError as error:
         raise SecretsError(f"{secrets.name}: {error.strerror}") from None
     values = {}
-    plain = set()
-    for statement in module.body:
-        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Constant):
-            for target in statement.targets:
-                if isinstance(target, ast.Name) and target.id in SETTINGS:
-                    values[target.id] = statement.value.value
-                    plain.add(target)
-    for node in ast.walk(module):
-        if (
-            isinstance(node, ast.Name)
-            and node.id in SETTINGS
-            and not isinstance(node.ctx, ast.Load)
-            and node not in plain
-        ):
+    for statement in statements:
+        found = _plain_values(statement)
+        if found is None:
             raise SecretsError(
-                f"{secrets.name}, line {node.lineno}: only the Presto would know what this makes of {node.id}. Write it "
-                f'as {node.id} = "..." on a line of its own'
+                f"{secrets.name}, line {statement.lineno}: only the Presto would know what this does to the settings. "
+                'Keep to lines like NAME = "..."'
             )
+        values.update({name: value for name, value in found.items() if name in SETTINGS})
     missing = [setting for setting in SETTINGS if not isinstance(values.get(setting), str) or not values[setting]]
     if missing:
         raise SecretsError(f"{secrets.name} has no {', '.join(missing)}")
@@ -98,7 +102,9 @@ def secrets_file_for(identifier: str, repository: Path = REPOSITORY) -> Path:
     # Each Presto has a folder in the bucket under its name, with its manifest and its config file.
     # `miasma.credentials` takes an address only when it starts with https:// in small letters.
     ending = f"/{name}/manifest.json"
-    if not re.fullmatch(rf"https://[^/?#\s]+(/[^?#\s]+)?{re.escape(ending)}", read_settings(secrets)["UPDATE_URL"]):
+    if not re.fullmatch(
+        rf"https://[\w.-]+(:\d+)?(/[^?#\s]+)?{re.escape(ending)}", read_settings(secrets)["UPDATE_URL"]
+    ):
         raise SecretsError(
             f"Presto {identifier} is {name}, so in {path}: UPDATE_URL must be an https address that ends in {ending}"
         )

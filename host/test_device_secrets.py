@@ -90,7 +90,7 @@ class SecretsFileFor(unittest.TestCase):
             # Miasma looks for https:// as it stands here, and needs a host to ask.
             "HTTPS://updates.example/bench/manifest.json",
             "https:///bench/manifest.json",
-            "https://[updates.example/bench/manifest.json?",
+            "https://[updates.example/bench/manifest.json",
         ):
             self.write("secrets/secrets.bench.py", filled_in("bench", UPDATE_URL=address))
             with self.subTest(address):
@@ -146,14 +146,18 @@ class ReadSettings(unittest.TestCase):
             self.read(filled_in("bench") + 'UPDATE_KEY = ""\n')
 
     def test_it_never_runs_the_file(self):
-        settings = self.read("raise SystemExit\n" + filled_in("bench") + "UTC_OFFSET = 0\n")
+        with self.assertRaisesRegex(SecretsError, "line 1: "):
+            self.read("raise SystemExit\n" + filled_in("bench"))
+
+    def test_notes_and_settings_of_other_programs_are_fine(self):
+        settings = self.read('"""A note."""\n# Another.\n' + filled_in("bench") + "UTC_OFFSET = -1\n")
         self.assertEqual(tuple(settings), SETTINGS)
 
     def test_only_text_counts(self):
         with self.assertRaisesRegex(SecretsError, "has no WIFI_SSID, WIFI_PASSWORD, UPDATE_KEY$"):
             self.read(filled_in("bench") + "WIFI_SSID = 5\nWIFI_PASSWORD = None\nUPDATE_KEY = b'a key'\n")
 
-    def test_a_setting_that_only_running_the_file_could_tell_stops_it(self):
+    def test_what_only_running_the_file_could_tell_stops_it(self):
         """The Presto runs the file, so what it finds would not be what was checked here."""
         for line in (
             'UPDATE_URL = UPDATE_URL.replace("bench", "mog")',
@@ -162,10 +166,14 @@ class ReadSettings(unittest.TestCase):
             "UPDATE_URL *= 0",
             "del UPDATE_URL",
             "UTC_OFFSET, UPDATE_URL = 0, ''",
+            "from shared import UPDATE_URL",
+            "from shared import *",
+            "def UPDATE_URL(): pass",
+            "globals().update(UPDATE_URL='')",
         ):
             with (
                 self.subTest(line),
-                self.assertRaisesRegex(SecretsError, r'secrets\.bench\.py, line 7: .*UPDATE_URL = "'),
+                self.assertRaisesRegex(SecretsError, r'^secrets\.bench\.py, line 7: .*NAME = "'),
             ):
                 self.read(f"{filled_in('bench')}{line}\n")
 
