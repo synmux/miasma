@@ -90,7 +90,7 @@ The `src/miasma/` package falls into seven groups:
 - `live_readout` runs the sensor rows, `readout_probes` says what each row reads and how often, and `heap` schedules garbage collection between reads.
 - `conditions` picks which sensor to trust for each quantity, `history` keeps the last hour and day, `monitor` ties them to the clock, and `verdicts` and `twilight` judge the readings.
 - `ui`, `navigation`, and `touch_gestures` handle touches, `pages`, `views`, and `layout` decide what each page shows, and `components`, `theme`, and `draw` draw it in the design system from `frontend/`.
-- `storage`, `console`, `card_log`, and `log_tail` write files and keep the log.
+- `storage`, `sd_card`, `card_keeper`, `console`, `card_log`, and `log_tail` write files, look after the microSD card, and keep the log.
 - `network_service` runs `wifi`, through `wifi_test`, `network_time`, `remote_config`, `trust_bundle`, and `mqtt_link`, each in small steps.
 - `update_check` notices a new release, `updater`, `manifest`, and `installer` put it on the flash before the display starts, and `boot_link` talks to the boot stage.
 
