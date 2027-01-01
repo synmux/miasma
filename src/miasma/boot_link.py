@@ -29,6 +29,9 @@ PROOF_RAN = const(2)
 PROOF_CHECKS = const(4)
 ALL_PROOFS = const(7)
 
+# The first `BootLink.interface` that has `out_of_time`. The boot stage before it restarted the Presto by itself.
+_OUT_OF_TIME_INTERFACE = const(2)
+
 TRIAL = "trial"
 # The `last_end` of a run that crashed or hung.
 FAILED_ENDS = ("crashed", "hung")
@@ -37,14 +40,16 @@ FAILED_ENDS = ("crashed", "hung")
 update_outcome = ""
 
 _link: "BootLink | None" = None
+_feeding = True
 _fed_at_ms = 0
 _longest_gap_ms = 0
 
 
 def connect(link: "BootLink | None") -> None:
     """Keep the boot stage's link, or None when there is no boot stage."""
-    global _link, _fed_at_ms, _longest_gap_ms
+    global _link, _feeding, _fed_at_ms, _longest_gap_ms
     _link = link
+    _feeding = True
     _fed_at_ms = time.ticks_ms()
     _longest_gap_ms = 0
 
@@ -56,7 +61,7 @@ def current() -> "BootLink | None":
 def feed() -> None:
     """Restart the watchdog's count. Every loop that can last for more than a few seconds calls this."""
     global _fed_at_ms, _longest_gap_ms
-    if _link is None:
+    if _link is None or not _feeding:
         return
     _link.feed()
     now_ms = time.ticks_ms()
@@ -64,11 +69,25 @@ def feed() -> None:
     _fed_at_ms = now_ms
 
 
+def stop_feeding() -> None:
+    """Have `feed()` do nothing from now on, for what the release still does after a crash. The boot stage takes a feed
+    for the monitor's running, so one after the crash could bring the proof of ten minutes. The watchdog's 16 s must do
+    until the boot stage takes over."""
+    global _feeding
+    _feeding = False
+
+
 def monitor_started() -> None:
     """Tell the boot stage that the monitor's loop has started, which begins the ten minutes that a release on trial
     has to run for."""
     if _link is not None:
         _link.monitor_started()
+
+
+def out_of_time() -> bool:
+    """True once this release's time on trial is over and it has not proved itself. `feed()` does nothing from then on,
+    so the watchdog resets the Presto within 16 s. Until then the release can save its log and restart."""
+    return _link is not None and _link.interface >= _OUT_OF_TIME_INTERFACE and _link.out_of_time
 
 
 def longest_gap_ms() -> int:

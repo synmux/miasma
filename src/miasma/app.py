@@ -26,11 +26,12 @@ from pngdec import PNG
 from presto import Presto
 
 from miasma import VERSION, boot_link
+from miasma.before_restart import finish_before_restart, restart_out_of_time, save_log_after_crash
 from miasma.bus import open_guarded_qwst_bus
 from miasma.card_keeper import CardKeeper
 from miasma.card_log import CardLog
 from miasma.commands import CHECK_CONFIG, CHECK_UPDATE, RESTART, CommandHandler
-from miasma.console import add_line_sink, drain, log, running_ms
+from miasma.console import add_line_sink, log, running_ms
 from miasma.credentials import config_url, mqtt_credentials, update_credentials, wifi_credentials
 from miasma.device_identity import DeviceIdentity, read_unique_id
 from miasma.dns import name_server
@@ -221,17 +222,11 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
         sources.wifi = wifi_test.link
         sources.wifi_test = wifi_test
 
-        def finish_before_restart():
-            """Send what the log holds, say goodbye to the broker, and save the card log."""
-            started_network.prepare_for_restart()
-            card_log.flush_everything()
-            drain()
-
         def restart(command: dict):
             """The `restart` command: reset the RP2350, whose boot stage starts a release again and counts the boot in
             /RESTARTS.txt."""
             log("commands: restarting the Presto, as the commands topic asked")
-            finish_before_restart()
+            finish_before_restart(card_log, started_network.prepare_for_restart)
             boot_link.restart()
 
         def restart_for_update(reason: int, words: str):
@@ -241,7 +236,7 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
             log(f"update: restarting {words}")
             if reason == boot_link.UPDATE:
                 show_update_page(presto)
-            finish_before_restart()
+            finish_before_restart(card_log, started_network.prepare_for_restart)
             boot_link.restart(reason, monitor.now_s() if monitor.clock_set else 0)
 
         def check_config(command: dict):
@@ -268,6 +263,10 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
         if network is not None:
             log(f"network: {network.status_text()}")
 
+    def trial_ran_out():
+        """The boot stage has ended this release's trial: restart, with the reason in the card log."""
+        restart_out_of_time(card_log, None if network is None else network.prepare_for_restart)
+
     ui.start()
     try:
         run_live_readout(
@@ -278,7 +277,13 @@ def run(duration_ms: "int | None" = None, boot_count: "int | None" = None):
             _log_values,
             idle=ui.idle,
             background=None if network is None else network.tick,
+            time_up=trial_ran_out,
         )
+    except Exception as error:
+        # The boot stage resets the Presto next. Before the loop there was nothing to save: the card log waits for the
+        # clock, which the loop sets.
+        save_log_after_crash(card_log, error)
+        raise
     finally:
         # A Wi-Fi test that is running holds a second console, which would feed the radio's lines to the REPL that
         # `just screenshot` and mpremote talk to.

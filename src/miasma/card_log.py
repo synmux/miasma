@@ -41,6 +41,9 @@ BUFFER_LINES = const(1000)
 MOST_CHARACTERS_PER_FLUSH = const(4096)
 CATCH_UP_INTERVAL_MS = const(1000)
 LONGEST_PAUSE_MS = const(600_000)
+# Half of the watchdog's 16 s, because nothing feeds it after a crash or at the end of a trial. At the 126 ms that a
+# flush took at most on 2026-12-20, 1000 lines of 100 characters need about 3 s.
+FLUSH_EVERYTHING_LIMIT_MS = const(8000)
 
 # A stamp starts with its date, as in "2026-12-17".
 _DATE_CHARACTERS = const(10)
@@ -149,10 +152,12 @@ class CardLog:
         return True
 
     def flush_everything(self) -> None:
-        """Flush until nothing waits or a write fails, for the moment before a restart, when nothing else has to run.
-        Each flush is a job of its own for the card, as `miasma.sd_card` counts them."""
+        """Flush until nothing waits, a write fails, or FLUSH_EVERYTHING_LIMIT_MS has passed, for the moment before a
+        restart, when nothing else has to run. Each flush is a job of its own for the card, as `miasma.sd_card` counts
+        them."""
+        started_ms = time.ticks_ms()
         wrote = True
-        while wrote:
+        while wrote and time.ticks_diff(time.ticks_ms(), started_ms) < FLUSH_EVERYTHING_LIMIT_MS:
             start_sd_card_job()
             wrote = self.flush()
 

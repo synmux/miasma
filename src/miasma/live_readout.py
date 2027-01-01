@@ -51,7 +51,7 @@ import time
 
 from micropython import const
 
-from miasma.boot_link import feed, monitor_started
+from miasma.boot_link import feed, monitor_started, out_of_time
 from miasma.heap import COLLECTION_NAME
 from miasma.sensor_check import DRIVER_MISSING, NOT_RESPONDING, outcome_for_error
 from miasma.sensors.common import SensorError
@@ -387,6 +387,7 @@ def run_live_readout(
     values: "Callable[[str], object] | None" = None,
     idle: "Callable[[], object] | None" = None,
     background: "Callable[[], object] | None" = None,
+    time_up: "Callable[[], object] | None" = None,
 ):
     """Run each row as it falls due, and call `after_run(row)` after every run, so that the screen can draw a row
     whose text changed. Sleep while no row is due. Runs forever when `duration_ms` is None, and otherwise returns once
@@ -405,7 +406,8 @@ def run_live_readout(
     one step of a TLS handshake, up to about 0.9 s. syn accepted a stall of about 2 s every 10 minutes on 2026-12-17.
 
     Every turn of the loop feeds the boot stage's watchdog, so a turn that never ends resets the Presto. The ten minutes
-    that a release on trial has to run for begin here.
+    that a release on trial has to run for begin here. Once its time on trial has run out, the loop calls `time_up()`,
+    between two runs, when no transfer to a sensor or the card is under way. That has to restart the Presto.
     """
     monitor_started()
     started_ms = time.ticks_ms()
@@ -427,6 +429,8 @@ def run_live_readout(
         reports.append(_PeriodicReport(VALUES_INTERVAL_MS, started_ms, take_and_send_values))
     while True:
         feed()
+        if time_up is not None and out_of_time():
+            time_up()
         now_ms = time.ticks_ms()
         for report in reports:
             report.send_if_due(now_ms)

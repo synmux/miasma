@@ -11,6 +11,7 @@ from fake_as3935 import FakeAs3935
 from fake_boards import DRIVER_MODULES, SENSOR_NAMES, make_boards, without
 from fake_boot_link import FakeBootLink, while_linked
 from fake_bus_lines import BoardHoldingClock, BoardHoldingData, BoardStuckSending, BusLines
+from fake_chip import outcome
 from fake_ds3231 import FakeDs3231
 from fake_i2c import FakeDevice, FakeI2C
 from fake_lis3mdl import FakeLis3mdl
@@ -455,6 +456,35 @@ def test_the_loop_tells_the_boot_stage_that_the_monitor_has_started():
     link = FakeBootLink()
     while_linked(link, lambda: readout.run_for(1_000))
     assert link.monitor_starts == 1
+
+
+def test_the_loop_calls_time_up_once_the_trial_has_run_out_and_before_anything_else_runs():
+    calls = []
+
+    class RecordedRow(ScriptedRow):
+        def run(self):
+            calls.append("row")
+            super().run()
+
+    row = RecordedRow("a row", 30_000)
+    readout = LiveReadout([row])
+    link = FakeBootLink(standing="trial")
+
+    def background():
+        calls.append("background")
+        if len(calls) == 3:
+            link.out_of_time = True
+            row.due_ms = time.ticks_ms()
+
+    def time_up():
+        calls.append("time up")
+        link.restart()
+
+    def loop():
+        run_live_readout(readout, lambda row: None, duration_ms=60_000, background=background, time_up=time_up)
+
+    assert while_linked(link, lambda: outcome(loop)) == "reset"
+    assert calls == ["background", "background", "background", "time up"], calls
 
 
 class ScriptedRow(ReadoutRow):

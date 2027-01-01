@@ -38,6 +38,7 @@ CRASH_AT_IMPORT = "raise MemoryError('no room')\n"
 CRASH_LATER = MONITOR.replace("        time.sleep_ms(10_000)\n", "        time.sleep_ms(10_000)\n        late()\n") + (
     "\n\ndef late():\n    if time.ticks_ms() > 60_000:\n        raise OSError('the sensor fell off')\n"
 )
+TAKES_NO_NOTICE = MONITOR.replace("if boot_link.out_of_time():", "if False:")
 HANG = "import time\n\n\ndef run(boot_count=None):\n    while True:\n        time.sleep_ms(1_000)\n"
 BROKEN_INSTALLER = "def __getattr__(name):\n    raise OSError('the installer is broken')\n"
 HANGING_REHEARSAL = (REPOSITORY / "src/miasma/installer.py").read_text(encoding="utf-8") + (
@@ -282,11 +283,27 @@ class FireDrills(unittest.TestCase):
         presto.run_until(lambda: presto.releases == [str(NEW)])
         presto.online = False
         presto.run_until(lambda: [start[0] for start in presto.starts[-2:]] == [NEW, FACTORY], run_for_ms=10 * DAYS)
+        self.assertEqual(presto.starts[-2], (NEW, "trial", "reset"))
+        self.assertIn(f"update: release {NEW} has used up its time on trial, so it goes; unproven: ", presto.output)
         self.assertEqual(presto.state()["waiting"], {"sequence": NEW, "tries": 1})
         self.assertIsNone(presto.state()["rejected"])
         presto.online = True
         presto.run_until_settled()
         self.assertEqual(presto.starts[-1][:2], (NEW, "confirmed"))
+
+    def test_a_release_that_ignores_the_end_of_its_trial_goes_all_the_same(self):
+        """The watchdog ends it then. That counts as the end of a trial, and not as a hang, which would count towards a
+        rejection."""
+        presto = self.presto
+        self.assertNotEqual(TAKES_NO_NOTICE, MONITOR)
+        presto.offer(release_with(NEW, app=TAKES_NO_NOTICE))
+        presto.run_until(lambda: presto.releases == [str(NEW)])
+        presto.online = False
+        presto.run_until(lambda: [start[0] for start in presto.starts[-2:]] == [NEW, FACTORY], run_for_ms=10 * DAYS)
+        self.assertEqual(presto.starts[-2], (NEW, "trial", "watchdog"))
+        self.assertIn(f"boot: starting release {FACTORY} (factory); the last run: restarted", presto.output)
+        self.assertEqual(presto.state()["waiting"], {"sequence": NEW, "tries": 1})
+        self.assertIsNone(presto.state()["rejected"])
 
     def test_a_power_cut_anywhere_in_an_install_loses_nothing(self):
         presto = self.presto
