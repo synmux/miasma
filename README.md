@@ -64,7 +64,7 @@ For Wi-Fi, MQTT and updates, each Presto has a secrets file of its own. Copy `re
 
 | Recipe                    | What it does                                                                                 | Writes to flash? |
 | ------------------------- | -------------------------------------------------------------------------------------------- | ---------------- |
-| `just up`                 | Brings your checkout up to date with GitHub, the wiki in `docs/` included                    | no               |
+| `just up`                 | Brings your checkout up to date with GitHub, with the wiki pages that go with it in `docs/`  | no               |
 | `just check`              | Runs every check. It must pass before each commit.                                           | no               |
 | `just run`                | Runs the code in your editor on the Presto, over USB                                         | no               |
 | `just cycle`              | Backs the Presto up, then deploys the boot stage and `src/` to it, and resets it             | **yes**          |
