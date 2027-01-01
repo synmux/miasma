@@ -44,6 +44,8 @@ MINUTES_PER_QUARTER = const(15)
 # Where the history lives: on the microSD card, never on the flash, because a write there hangs the Presto while the
 # display runs, as `miasma.storage` explains.
 HISTORY_PATH = "/sd/miasma-history.json"
+# More than twice what a full history takes.
+MOST_SAVED_CHARACTERS = const(16_384)
 SAVE_FORMAT = const(1)
 # How many decimals each quantity keeps in the saved file, which is also the precision that a reload restores.
 SAVE_DECIMALS = {
@@ -504,17 +506,26 @@ class HistoryStore:
         """Load the file into `history`, rolled forward to `now_s`. Returns True when it did.
 
         Returns False, and leaves `history` alone, when the store is disabled or there is no file. Reads the temporary
-        file when the file itself is missing, which a power cut between a save's delete and its rename leaves behind. Raises ValueError,
-        with `history` left empty, for a file that is not a saved history, and OSError if the file system fails.
+        file when the file itself is missing, which a power cut between a save's delete and its rename leaves behind.
+        Raises ValueError, with `history` left empty, for a file that is not a saved history, and OSError if the file
+        system fails.
         """
         if not self.enabled:
             return False
-        saved_text = read_saved_text(self.path)
-        if saved_text is None:
-            # On the card's FAT file system, MicroPython's rename deletes the old file before it renames the new one,
-            # so a power cut between the two leaves only the new file, complete, under its temporary name.
-            saved_text = read_saved_text(self.path + TEMPORARY_SUFFIX)
+        try:
+            saved_text = self._read_text()
+        except ValueError:
+            history.clear()
+            raise
         if saved_text is None:
             return False
         history.load_text(saved_text, now_s)
         return True
+
+    def _read_text(self) -> "str | None":
+        saved_text = read_saved_text(self.path, MOST_SAVED_CHARACTERS)
+        if saved_text is None:
+            # On the card's FAT file system, MicroPython's rename deletes the old file before it renames the new one,
+            # so a power cut between the two leaves only the new file, complete, under its temporary name.
+            saved_text = read_saved_text(self.path + TEMPORARY_SUFFIX, MOST_SAVED_CHARACTERS)
+        return saved_text

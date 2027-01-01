@@ -17,6 +17,7 @@ from miasma.history import (
     HISTORY_PATH,
     MINUTE_S,
     MINUTE_SLOTS,
+    MOST_SAVED_CHARACTERS,
     QUANTITIES,
     QUARTER_S,
     QUARTER_SLOTS,
@@ -1023,6 +1024,25 @@ def test_a_file_that_is_not_a_history_raises_value_error_and_leaves_the_history_
         write_text(path, bad_text)
         history = history_with_data()
         expect_error(ValueError, lambda target=history: HistoryStore(path, enabled=True).load(target, SAVED_NOW_S))
+        assert_empty(history, SAVED_NOW_S)
+
+
+def test_a_file_far_larger_than_any_history_is_refused_unread():
+    """A damaged card can claim any size for a file, and reading it all would leave Miasma without memory."""
+    path = empty_test_folder() + "/history.json"
+    store = HistoryStore(path, enabled=True)
+    full = History()
+    for minutes_ago in range(24 * 60, -1, -1):
+        for quantity in QUANTITIES:
+            full.add(quantity, 1234.56, SAVED_NOW_S - minutes_ago * MINUTE_S)
+    store.save(full)
+    assert os.stat(path)[6] < MOST_SAVED_CHARACTERS // 2, os.stat(path)[6]
+    os.remove(path)
+    for read_path in (path + TEMPORARY_SUFFIX, path):
+        write_text(read_path, " " * MOST_SAVED_CHARACTERS + full.to_text())
+        history = history_with_data()
+        error = expect_error(ValueError, lambda target=history: store.load(target, SAVED_NOW_S))
+        assert str(MOST_SAVED_CHARACTERS) in str(error), error
         assert_empty(history, SAVED_NOW_S)
 
 

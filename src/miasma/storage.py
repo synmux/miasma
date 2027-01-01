@@ -232,15 +232,19 @@ def remove_directory(path: str) -> None:
     os.rmdir(path)
 
 
-def read_saved_text(path: str) -> "str | None":
+def read_saved_text(path: str, most_characters: int) -> "str | None":
     """Return what `path` holds, without surrounding spaces or line endings, or None if the file does not exist.
 
-    Raises OSError if the file system fails.
+    Raises OSError if the file system fails, and ValueError if the file holds more than `most_characters`. On a damaged
+    card a file can claim any size, and reading it all would leave Miasma without memory.
     """
     try:
         with open(path) as saved_file:
-            return saved_file.read().strip()
+            text = saved_file.read(most_characters + 1)
     except OSError as error:
         if error.errno == errno.ENOENT:
             return None
         raise
+    if len(text) > most_characters:
+        raise ValueError(f"{path} holds more than {most_characters} characters")
+    return text.strip()

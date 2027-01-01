@@ -88,22 +88,22 @@ def test_replace_file_text_leaves_the_old_file_when_the_new_text_cannot_be_writt
 
 def test_read_saved_text_strips_the_text_and_gives_none_for_a_missing_file():
     path = empty_scratch_folder(SCRATCH_FOLDER_NAME) + "/saved.txt"
-    assert read_saved_text(path) is None
+    assert read_saved_text(path, 100) is None
     write_text(path, "  12\n")
-    assert read_saved_text(path) == "12"
+    assert read_saved_text(path, 100) == "12"
 
 
 def test_read_saved_text_gives_an_empty_string_for_an_empty_file():
     path = empty_scratch_folder(SCRATCH_FOLDER_NAME) + "/saved.txt"
     write_text(path, "")
-    assert read_saved_text(path) == ""
+    assert read_saved_text(path, 100) == ""
 
 
 def test_read_saved_text_raises_os_error_for_a_path_that_is_not_a_file():
     # A folder in place of the file is a file system fault, not a missing file, so it must not read as None.
     folder = empty_scratch_folder(SCRATCH_FOLDER_NAME)
     try:
-        result = read_saved_text(folder)
+        result = read_saved_text(folder, 100)
     except OSError:
         return
     raise AssertionError(f"expected OSError, got {result!r}")
@@ -131,7 +131,7 @@ def test_once_flash_writes_are_forbidden_a_write_off_the_card_raises_and_writes_
         assert flash_writes_forbidden()
         error = expect_error(FlashWriteForbiddenError, lambda: replace_file_text(path, "text"))
         assert path in str(error)
-        assert read_saved_text(path) is None
+        assert read_saved_text(path, 100) is None
     finally:
         allow_flash_writes()
     assert not flash_writes_forbidden()
@@ -246,7 +246,7 @@ def test_a_missing_file_and_a_full_card_are_not_the_cards_failure():
 
     def use_the_card(flash):
         assert mount_sd_card(ignore_report)
-        assert read_saved_text("/sd/none.txt") is None
+        assert read_saved_text("/sd/none.txt", 100) is None
         expect_error(OSError, lambda: append_file_text("/sd/log.txt", "x" * CARD_BYTES))
         assert sd_card_failure() is None
 
