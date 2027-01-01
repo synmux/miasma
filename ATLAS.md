@@ -213,7 +213,6 @@ Last updated: 2027-01-01
 - `connection.py` imports `dns` inside `shared_addresses()`, because `dns` imports `connection`.
 - `trust.py` is mostly PEM text; its functions start near line 360.
 - Defined but not used on the device: the `LATTE` theme and `UTC_OFFSET` in `secrets/secrets.devicename.example.py`.
-- The credentials template moved from `src/` to `secrets/` on 2027-01-01. The `justfile`, `host/release.py`, `host/commit_and_push.py` and three host test files still use the old paths, and git no longer ignores `src/secrets.py`.
 - `docs/` is empty until `git submodule update --init`, and `.gitmodules` uses an SSH URL.
 - `CLAUDE.md` is a symlink to `AGENTS.md`, which holds the rules for agents; this file holds only the map.
 - The hash on the last line covers the visible top-level names, git-ignored folders included. So `typings/`, `logs/` or `screenshots/` make this map look stale when it is not, and a changed line range above goes unnoticed.
