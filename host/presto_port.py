@@ -13,6 +13,7 @@ recipe is for:
 `mpremote connect auto` would take the first port that it can open. That is the wrong Presto as soon as the right one is
 held by the serial logger, or is restarting.
 
+    python host/presto_port.py list                             prints every Presto's identifier and port
     python host/presto_port.py PRESTO_PORT identify             prints the Presto's identifier
     python host/presto_port.py PRESTO_PORT mpremote reset       runs `mpremote connect <its port> reset`
 """
@@ -59,6 +60,20 @@ def _identifier(port: Port) -> "str | None":
     return ending if is_identifier(ending) else None
 
 
+def describe(port: Port) -> str:
+    """Return the port's identifier and name, as in `0abb01 on /dev/cu.usbmodem1101`. A board whose serial number gives
+    no identifier can still be named by its port."""
+    return f"{_identifier(port) or 'an unknown one'} on {port.device}"
+
+
+def find_prestos(ports: "Sequence[Port]") -> "list[Port]":
+    """Return the ports in `ports` that have a Presto, by MicroPython's USB ID. Raises PortNotFoundError for none."""
+    prestos = [port for port in ports if (port.vid, port.pid) == MICROPYTHON_USB_ID]
+    if not prestos:
+        raise PortNotFoundError("no Presto found. Is it plugged in?")
+    return prestos
+
+
 def identifier_at(device: str, ports: "Sequence[Port]") -> "str | None":
     """Return the identifier of the Presto on the port named `device`, or None if its serial number is unknown."""
     # Linux has links to its ports, and lists each port by one name alone.
@@ -80,12 +95,9 @@ def choose_port(requested: str, ports: "Sequence[Port]") -> str:
         raise PortNotFoundError(f"no Presto {requested.lower()} found. Is it plugged in?")
     if requested != AUTO_PORT:
         return requested
-    prestos = [port for port in ports if (port.vid, port.pid) == MICROPYTHON_USB_ID]
-    if not prestos:
-        raise PortNotFoundError("no Presto found. Is it plugged in?")
+    prestos = find_prestos(ports)
     if len(prestos) > 1:
-        # A board whose serial number gives no identifier can still be named by its port.
-        found = ", ".join(f"{_identifier(port) or 'an unknown one'} on {port.device}" for port in prestos)
+        found = ", ".join(describe(port) for port in prestos)
         raise SeveralPrestosError(
             f"more than one Presto is plugged in: {found}. Say which one you mean, as in "
             f"PRESTO_PORT={_identifier(prestos[0]) or prestos[0].device}"
@@ -109,12 +121,16 @@ def list_ports() -> "list[Any]":
 
 
 def main(arguments: "Sequence[str]") -> int:
-    if len(arguments) < 2 or arguments[1] not in ("identify", "mpremote"):
+    wants_list = list(arguments) == ["list"]
+    if not wants_list and (len(arguments) < 2 or arguments[1] not in ("identify", "mpremote")):
         print(__doc__, file=sys.stderr)
         return 2
-    requested, job, *mpremote_arguments = arguments
     ports = list_ports()
     try:
+        if wants_list:
+            print("\n".join(describe(port) for port in find_prestos(ports)))
+            return 0
+        requested, job, *mpremote_arguments = arguments
         if job == "identify":
             print(require_identifier(requested, ports))
             return 0
