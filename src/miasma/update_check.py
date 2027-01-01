@@ -132,8 +132,16 @@ class UpdateCheck:
             self._etag = None
             return
         self._etag = response.header("etag")
-        if self.link.accepts(manifest.sequence):
-            self.found = manifest
+        if not self.link.accepts(manifest.sequence):
+            return
+        self.found = manifest
+        wait_ms = self._install_from_ms - running_ms()
+        if wait_ms > 0 and not self._asked:
+            # The ETag keeps the next check from getting here again, so this says it once.
+            self.report(
+                f"update: release {manifest.sequence} waits {(wait_ms + 59_999) // 60_000} min; "
+                f"installs that failed so far: {self.link.update_tries}"
+            )
 
     def check_succeeded(self, result: object = None) -> None:
         """Take in a check that reached its end."""

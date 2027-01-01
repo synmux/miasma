@@ -136,6 +136,19 @@ def test_after_installs_that_failed_a_found_release_waits_longer_each_time():
         assert presto.check.restart_wanted() is not None, tries
 
 
+def test_the_log_says_how_long_a_found_release_waits_and_why():
+    presto = Presto(manifest_answer(), update_tries=2)
+    presto.run_check()
+    assert presto.messages == [f"update: release {SEQUENCE} waits 60 min; installs that failed so far: 2"]
+    presto = Presto(manifest_answer())
+    presto.run_check()
+    assert presto.messages == []
+    presto = Presto(manifest_answer(), update_tries=2)
+    presto.check.request_check()
+    presto.run_check()
+    assert presto.messages == []
+
+
 def test_a_command_checks_at_once_says_how_it_went_and_skips_the_wait():
     presto = Presto(manifest_answer(), same_answer(), update_tries=3)
     presto.run_check()
