@@ -37,6 +37,11 @@ with no file loaded, on the built-in broker, takes none. A broker that took the 
 command whatever the key says, so that the private broker never depends on the file, as `miasma.network_service`
 describes.
 
+`devices`, beside `mqtt`, gives each Presto a name by its identifier, the last six digits of its unique ID, as syn asked
+on 2027-01-01. Every Presto reads the same file, and `miasma.device_identity` picks its own name out of it. No two may
+share a name, and no name may have the form of an identifier, because a command names the Presto that it is for. An
+identifier that no Presto can have, such as one in capitals, fails the file, because it would leave a Presto unnamed.
+
 `verdicts`, beside `mqtt`, sets the boundaries between the five levels of the readings that the Verdicts page judges.
 Each reading in it, `co2_ppm`, `pm2_5_ug_per_m3`, `gas_kohm`, `light_kelvin`, `humidity_percent` and `pressure_hpa`, is
 optional, and holds all four of `fresh`, `fair`, `stale` and `poor`. Its `higher_is_better`, true or false, says which
@@ -59,6 +64,7 @@ import time
 from micropython import const
 
 from miasma.console import log
+from miasma.device_identity import IDENTIFIER_DIGITS, is_identifier
 from miasma.http_client import get_if_changed, http_request, parse_url
 
 TYPE_CHECKING = False
@@ -77,6 +83,9 @@ MAX_CONFIG_BYTES = const(16_384)
 # Presto, so the floor keeps twice that. The ceiling is an hour, which rejects a value typed in milliseconds.
 MIN_TELEMETRY_INTERVAL_S = const(10)
 MAX_TELEMETRY_INTERVAL_S = const(3_600)
+# A Presto's name goes into every line of the log and onto the engineering screen, so a slip in the file must not make
+# each message long.
+MAX_DEVICE_NAME_CHARACTERS = const(32)
 
 # The levels whose boundaries `verdicts` gives, in order. A reading above its last boundary is foul. Keep them the same
 # as the first four of `miasma.verdicts.LEVELS`, which this module must not import, and which a test checks.
@@ -195,8 +204,9 @@ class RemoteConfig:
     `telemetry_interval_s` is None, which leaves the telemetry on its own default, until `mqtt.telemetry.interval_s`
     names the seconds between messages. `verdict_limits` is a `VerdictLimits` whose every reading is None, which leaves
     the verdicts on their limits in code, until `verdicts` gives some. `allow_commands` is False, which refuses
-    commands from a broker that took no credentials, until the top-level `allow_commands` is true. They sit here and not in `MqttSettings` because
-    a change to one must not end the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every
+    commands from a broker that took no credentials, until the top-level `allow_commands` is true. `device_names` is
+    empty, which leaves every Presto on its identifier, until `devices` names some. They sit here and not in
+    `MqttSettings` because a change to one must not end the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every
     setting, because `ConfigPoller.check_steps()` drops a config that equals the one in use, so a setting left out
     would never apply when it alone changed."""
 
@@ -207,15 +217,24 @@ class RemoteConfig:
         telemetry_interval_s: "int | None" = None,
         verdict_limits: "VerdictLimits | None" = None,
         allow_commands: bool = False,
+        device_names: "dict[str, str] | None" = None,
     ):
         self.mqtt = mqtt
         self.relay_logs = relay_logs
         self.telemetry_interval_s = telemetry_interval_s
         self.verdict_limits = VerdictLimits() if verdict_limits is None else verdict_limits
         self.allow_commands = allow_commands
+        self.device_names = {} if device_names is None else device_names
 
     def _fields(self) -> tuple:
-        return (self.mqtt, self.relay_logs, self.telemetry_interval_s, self.verdict_limits, self.allow_commands)
+        return (
+            self.mqtt,
+            self.relay_logs,
+            self.telemetry_interval_s,
+            self.verdict_limits,
+            self.allow_commands,
+            self.device_names,
+        )
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, RemoteConfig) and self._fields() == other._fields()
@@ -262,6 +281,9 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
         allow_commands = document["allow_commands"]
         if not isinstance(allow_commands, bool):
             raise ConfigError("allow_commands must be true or false")
+    device_names = {}
+    if "devices" in document:
+        device_names = _device_names(_child_object(document, "devices", "devices"))
     topic = _child_object(mqtt, "topic", "mqtt.topic")
     subtopics = _child_object(topic, "subtopics", "mqtt.topic.subtopics")
     outbound = _child_object(subtopics, "out", "mqtt.topic.subtopics.out")
@@ -293,6 +315,7 @@ def parse_config(text: "str | bytes") -> RemoteConfig:
         telemetry_interval_s=telemetry_interval_s,
         verdict_limits=verdict_limits,
         allow_commands=allow_commands,
+        device_names=device_names,
     )
 
 
@@ -318,6 +341,26 @@ def _enabled(section: dict, path: str) -> bool:
     if not isinstance(enabled, bool):
         raise ConfigError(f"{path}.enabled must be true or false")
     return enabled
+
+
+def _device_names(devices: dict) -> "dict[str, str]":
+    """The `devices` object: a name for each Presto's identifier, each name its own."""
+    names = {}
+    for identifier in devices:
+        path = f"devices.{identifier}"
+        if not is_identifier(identifier):
+            raise ConfigError(
+                f"{path} must have the last {IDENTIFIER_DIGITS} digits of a Presto's unique ID as its key, in lower case"
+            )
+        name = _string(devices, identifier, path)
+        if is_identifier(name):
+            raise ConfigError(f"{path} must not have the form of an identifier")
+        if len(name) > MAX_DEVICE_NAME_CHARACTERS:
+            raise ConfigError(f"{path} must have at most {MAX_DEVICE_NAME_CHARACTERS} characters")
+        if name in names.values():
+            raise ConfigError(f"devices gives two Prestos the name {name!r}")
+        names[identifier] = name
+    return names
 
 
 def _telemetry_interval(telemetry: dict, path: str) -> int:
