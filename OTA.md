@@ -148,7 +148,7 @@ An update is code that runs on Mog's home network, so there are two independent 
 - **Verified HTTPS**, which Miasma already has. It proves that the file came from the right host.
 - **The signature**, made with a long random key that exists only in that Presto's `secrets.py`, 1Password and the encrypted backups. It proves that the release came from syn, even if somebody gets into the host.
 
-Each Presto has its own key and its own manifest. The Presto refuses absolute paths, anything with `..` in it, and anything named `secrets.py`.
+Each Presto has its own key and its own manifest. The Presto refuses absolute paths, anything with `..` in it, and any module or package called `secrets`, which would hide the Presto's own `secrets.py`.
 
 ### Reporting back
 
@@ -203,13 +203,13 @@ A second network read from a file on the microSD card would be a good later addi
 
 Most useful first.
 
-| What                                                                                                    | What it buys                                                                                                                                                                                                                   | State            |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
-| **A Cloudflare R2 bucket on a hostname that syn owns**, with a token that can write only to that bucket | `just release` can publish without anyone copying files about. The hostname goes in `secrets.py`, so it has to outlast any one host. Staying behind Cloudflare keeps to the certificate authorities that Miasma already trusts | syn is making it |
-| **One 1Password item per Presto** for its update key                                                    | The key never appears in the repository in the clear                                                                                                                                                                           | To be created    |
-| **A second Presto that stays with syn.** A bare one is enough, because Miasma runs without sensors      | Every release proves itself on the desk before Mog's Presto sees it                                                                                                                                                            | syn has one      |
-| **An alert when Mog's Presto goes quiet**, fed from the MQTT broker                                     | syn finds out before Mog does                                                                                                                                                                                                  | Recommended      |
-| **A smart plug at Mog's that syn can control**                                                          | Clears a stuck bus from a distance, which no software can do                                                                                                                                                                   | Nice to have     |
+| What                                                                                                    | What it buys                                                                                                                                                                                                                   | State                     |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| **A Cloudflare R2 bucket on a hostname that syn owns**, with a token that can write only to that bucket | `just release` can publish without anyone copying files about. The hostname goes in `secrets.py`, so it has to outlast any one host. Staying behind Cloudflare keeps to the certificate authorities that Miasma already trusts | syn made it on 2027-01-01 |
+| **One 1Password item per Presto** for its update key                                                    | The key never appears in the repository in the clear                                                                                                                                                                           | syn made both             |
+| **A second Presto that stays with syn.** A bare one is enough, because Miasma runs without sensors      | Every release proves itself on the desk before Mog's Presto sees it                                                                                                                                                            | syn has one               |
+| **An alert when Mog's Presto goes quiet**, fed from the MQTT broker                                     | syn finds out before Mog does                                                                                                                                                                                                  | Recommended               |
+| **A smart plug at Mog's that syn can control**                                                          | Clears a stuck bus from a distance, which no software can do                                                                                                                                                                   | Nice to have              |
 
 The existing MQTT broker is enough for the nudge and the reports. Cloudflare doesn't cache JSON by default, which is right for the manifest and the config file, because a cached copy would hide a new release.
 
@@ -254,7 +254,7 @@ The code is built and passes its tests, and a simulated Presto comes through eve
 syn settled these on 2026-12-31 and 2027-01-01:
 
 - **Build it**, and try it on the second Presto.
-- **Releases live on Cloudflare R2**, and the config file moves there from syn.horse too. syn makes the bucket.
+- **Releases live on Cloudflare R2**, and the config file moves there from syn.horse too. syn made the bucket.
 - **The second Presto tests every release first.** It has no sensors to speak of yet, which doesn't matter for testing updates.
 - **The update key may sit in the encrypted backups**, although this public repository tracks them.
 
