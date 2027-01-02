@@ -112,7 +112,7 @@ Outside `src/`, `tests/` holds the logic tests, which run on the MicroPython Uni
 - Keep the Presto's location out of the repository, which is public.
 - Never run MicroPico's **Initialize MicroPico Project** command here. It overwrites the `.vscode` settings. Don't use its **Upload Project to Board** either, because that replaces the boot stage.
 - The live config file is `config/config.json`, and Git tracks it. `just release` and `just config` upload it beside one Presto's updates, and Mog's Presto gets only a file that the bench one has had. Anyone can read it there and in this repository, so it holds no secrets, and nothing that says where a Presto is. [The config file](https://github.com/synmux/miasma/wiki/Network#the-config-file) explains every key.
-- Every verdict number needs a source. [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts) gives them, and the config file can override only the boundaries between levels.
+- Every verdict number needs a source. [Verdicts](https://github.com/synmux/miasma/wiki/Verdicts) gives them, and the config file can override only the boundaries between levels, which way a reading goes, and whether it counts towards the overall verdict.
 
 ## Where it stands
 

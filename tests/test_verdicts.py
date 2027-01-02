@@ -30,6 +30,7 @@ from miasma.verdicts import (
     PARTICLES_LIMITS_UG_PER_M3,
     PRESSURE_AVERAGE_MINUTES,
     PRESSURE_MARGIN_HPA,
+    TILE_ONLY_QUANTITIES,
     Bands,
     ReadingVerdict,
     VerdictMemory,
@@ -1050,6 +1051,73 @@ def test_humidity_can_decide_the_card_and_pressure_never_does():
     assert room.verdicts(bands=bands)["pressure"].level == "foul"
     card = card_view(verdicts)
     assert (card.level, card.reason, card.advice) == ("stale", "Humidity 70 %RH over 5 min", "Open a window")
+
+
+# For each reading, its key in the config file and boundaries that put the room of `room_with_every_reading()` at `stale`.
+STALE_LIMITS = {
+    "co2": ("co2_ppm", (400, 800, 1500, 2000)),
+    "particles": ("pm2_5_ug_per_m3", (5, 10, 40, 60)),
+    "gas": ("gas_kohm", (50, 30, 15, 8)),
+    "light": ("light_kelvin", (2700, 3500, 20_000, 30_000)),
+    "humidity": ("humidity_percent", HUMIDITY_PERCENT),
+    "pressure": ("pressure_hpa", PRESSURE_HPA),
+}
+
+
+def room_with_every_reading() -> Room:
+    room = Room()
+    room.conditions.light_matrix = ONE_BAND_EACH
+    # The gas comes first, because its plate settles for half an hour, after which the other readings would be stale.
+    room.gas(20, minutes=GAS_AVERAGE_MINUTES)
+    room.co2(1200, minutes=5)
+    room.pm2_5(20, minutes=15)
+    room.humidity(70)
+    room.pressure(1015)
+    room.conditions.note_as7343(reading_at(6500))
+    return room
+
+
+def test_a_reading_that_the_file_switches_off_keeps_its_level_and_never_decides():
+    for quantity, (key, boundaries) in STALE_LIMITS.items():
+        for decides, card_level in (({key: True}, "stale"), ({key: False}, None)):
+            room = room_with_every_reading()
+            bands = bands_from_config(VerdictLimits(decides=decides, **{key: boundaries}))
+            verdicts = reading_verdicts(room.conditions, room.history, room.now_s, True, room.memory, bands)
+            verdict = next(verdict for verdict in verdicts if verdict.quantity == quantity)
+            assert verdict.level == "stale", (quantity, verdict.level, verdict.reading)
+            card = card_view([verdict], bands)
+            assert card.level == card_level, (quantity, decides, card.level)
+
+
+def test_the_next_worst_reading_decides_when_the_worst_is_switched_off():
+    room = Room()
+    room.co2(1800, minutes=CO2_PERSIST_MINUTES)
+    room.humidity(64)
+    for decides, decided_by in ((None, "co2"), ({"co2_ppm": False}, "humidity")):
+        bands = bands_from_config(VerdictLimits(humidity_percent=HUMIDITY_PERCENT, decides=decides))
+        verdicts = reading_verdicts(room.conditions, room.history, room.now_s, True, room.memory, bands)
+        chosen = worst(verdicts, bands)
+        assert chosen is not None and chosen.quantity == decided_by, decided_by
+
+
+def test_without_a_verdict_key_every_reading_decides_but_the_pressure():
+    assert TILE_ONLY_QUANTITIES == ("pressure",)
+    assert DEFAULT_BANDS.tile_only == TILE_ONLY_QUANTITIES
+    every_key = {key: boundaries for key, boundaries in STALE_LIMITS.values()}
+    assert bands_from_config(VerdictLimits(**every_key)).tile_only == TILE_ONLY_QUANTITIES
+    spelt_out = {key: quantity != "pressure" for quantity, (key, _boundaries) in STALE_LIMITS.items()}
+    assert bands_from_config(VerdictLimits(decides=spelt_out)) == DEFAULT_BANDS
+
+
+def test_bands_that_differ_only_in_what_may_decide_are_not_equal():
+    assert bands_from_config(VerdictLimits(decides={"co2_ppm": False})) != DEFAULT_BANDS
+    assert bands_from_config(VerdictLimits(decides={"pressure_hpa": True})).tile_only == ()
+
+
+def test_the_example_config_file_gives_every_reading_a_verdict_and_switches_off_gas_and_pressure():
+    decides = parse_config(example_config_text()).verdict_limits.decides
+    off = {"gas_kohm", "pressure_hpa"}
+    assert decides == {key: key not in off for key, _boundaries in STALE_LIMITS.values()}
 
 
 def test_with_only_the_pressure_to_judge_the_card_waits():

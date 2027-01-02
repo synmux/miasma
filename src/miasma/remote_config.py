@@ -59,6 +59,10 @@ strictly. A reading without the key goes the way that HIGHER_IS_BETTER gives. `h
 because air can be too dry and too damp. It gives each level its lowest and highest value, as `[40, 60]`, and each
 level's range must hold the better one's and reach past it on one side at least.
 
+Each reading's `verdict`, true or false, says whether its level may decide the overall verdict, as syn asked on
+2027-01-02. It is optional, and `miasma.verdicts` says what a reading without it does. A reading that may not decide
+keeps its boundaries and its own level, so it still has to give all four. A release from before the key ignores it.
+
 A reading that the file leaves out keeps the limits that `miasma.verdicts` holds in code. The gas resistance, the
 humidity and the pressure have none, so without their keys they have no level. `RemoteConfig.verdict_limits` keeps what
 the file says, and `miasma.verdicts.bands_from_config()` turns it into what the judging uses. The light has limits in
@@ -106,6 +110,8 @@ HIGHER_IS_BETTER = {
     "light_kelvin": False,
     "pressure_hpa": False,
 }
+# Every reading that `verdicts` may hold.
+VERDICT_READINGS = ("co2_ppm", "pm2_5_ug_per_m3", "gas_kohm", "light_kelvin", "humidity_percent", "pressure_hpa")
 INFINITY = float("inf")
 
 # Characters that a topic Miasma publishes to must not hold: MQTT's wildcards, and the NUL that ends a C string.
@@ -168,7 +174,8 @@ class VerdictLimits:
     in the order that the file's `higher_is_better` asks for, so their order carries it. `humidity_percent` holds each
     level's (lowest, highest) pair instead, and the pairs widen. Every number is in the unit that the key names, which
     is the unit the screen shows, so the gas resistance is in kohm, as `miasma.conditions` and `miasma.history` keep
-    it."""
+    it. `decides` has the `verdict` of each reading that gives one, by the reading's key: whether its level may decide
+    the overall verdict. `miasma.verdicts` has the default for the others."""
 
     def __init__(
         self,
@@ -178,6 +185,7 @@ class VerdictLimits:
         light_kelvin: "tuple | None" = None,
         humidity_percent: "tuple | None" = None,
         pressure_hpa: "tuple | None" = None,
+        decides: "dict[str, bool] | None" = None,
     ):
         self.co2_ppm = co2_ppm
         self.pm2_5_ug_per_m3 = pm2_5_ug_per_m3
@@ -185,6 +193,7 @@ class VerdictLimits:
         self.light_kelvin = light_kelvin
         self.humidity_percent = humidity_percent
         self.pressure_hpa = pressure_hpa
+        self.decides = {} if decides is None else decides
 
     def _fields(self) -> tuple:
         return (
@@ -194,6 +203,7 @@ class VerdictLimits:
             self.light_kelvin,
             self.humidity_percent,
             self.pressure_hpa,
+            self.decides,
         )
 
     def __eq__(self, other: object) -> bool:
@@ -210,12 +220,12 @@ class RemoteConfig:
     False when `mqtt.logs.enabled` is false, which stops the console's lines going to the logs topic.
     `telemetry_interval_s` is None, which leaves the telemetry on its own default, until `mqtt.telemetry.interval_s`
     names the seconds between messages. `verdict_limits` is a `VerdictLimits` whose every reading is None, which leaves
-    the verdicts on their limits in code, until `verdicts` gives some. `allow_commands` is False, which refuses
-    commands from a broker that took no credentials, until the top-level `allow_commands` is true. `device_names` is
-    empty, which leaves every Presto on its identifier, until `devices` names some. They sit here and not in
-    `MqttSettings` because a change to one must not end the MQTT session, which any change to `MqttSettings` does. `__eq__` compares every
-    setting, because `ConfigPoller.check_steps()` drops a config that equals the one in use, so a setting left out
-    would never apply when it alone changed."""
+    the verdicts on their limits and defaults in code, until `verdicts` gives some. `allow_commands` is False, which
+    refuses commands from a broker that took no credentials, until the top-level `allow_commands` is true.
+    `device_names` is empty, which leaves every Presto on its identifier, until `devices` names some. They sit here and
+    not in `MqttSettings` because a change to one must not end the MQTT session, which any change to `MqttSettings`
+    does. `__eq__` compares every setting, because `ConfigPoller.check_steps()` drops a config that equals the one in
+    use, so a setting left out would never apply when it alone changed."""
 
     def __init__(
         self,
@@ -394,7 +404,20 @@ def _verdict_limits(verdicts: dict) -> VerdictLimits:
         light_kelvin=_boundaries(verdicts, "light_kelvin", "verdicts.light_kelvin"),
         humidity_percent=_percent_ranges(verdicts, "humidity_percent", "verdicts.humidity_percent"),
         pressure_hpa=_boundaries(verdicts, "pressure_hpa", "verdicts.pressure_hpa"),
+        decides=_deciding(verdicts),
     )
+
+
+def _deciding(verdicts: dict) -> "dict[str, bool]":
+    """The `verdict` of each reading that gives one, by the reading's key. `_verdict_limits()` has already checked that
+    every reading there is an object with its boundaries."""
+    decides = {}
+    for key in VERDICT_READINGS:
+        if key in verdicts and "verdict" in verdicts[key]:
+            decides[key] = verdicts[key]["verdict"]
+            if not isinstance(decides[key], bool):
+                raise ConfigError(f"verdicts.{key}.verdict must be true or false")
+    return decides
 
 
 def _boundaries(verdicts: dict, key: str, path: str) -> "tuple | None":

@@ -16,6 +16,7 @@ from sample_config import (
     WITH_LOGS_OFF,
     WITH_TELEMETRY_EVERY_MINUTE,
     WITH_VERDICT_LIMITS,
+    WITH_VERDICT_SWITCHES,
 )
 
 from miasma.connection import NetworkError, run_steps
@@ -678,6 +679,43 @@ def test_the_humidity_takes_no_higher_is_better():
             lambda verdicts, value=value: verdicts["humidity_percent"].update({"higher_is_better": value}),
             "verdicts.humidity_percent takes no higher_is_better, because each level has a lowest and a highest value",
         )
+
+
+def test_verdict_says_whether_each_reading_may_decide_and_is_kept_only_where_the_file_gives_it():
+    assert parse_config(PUBLISHED).verdict_limits.decides == {}
+    assert parse_config(WITH_VERDICT_LIMITS).verdict_limits.decides == {}
+    switched = parse_config(WITH_VERDICT_SWITCHES).verdict_limits
+    assert switched.decides == {"co2_ppm": True, "gas_kohm": False, "pressure_hpa": True}
+    assert switched.gas_kohm == (50, 30, 15, 8), "a reading that is switched off keeps its boundaries"
+    for key in VERDICT_READINGS:
+        for value in (True, False):
+            document = json.loads(WITH_VERDICT_LIMITS)
+            document["verdicts"][key]["verdict"] = value
+            assert parse_config(config_text(document)).verdict_limits.decides == {key: value}, (key, value)
+
+
+def test_verdict_must_be_true_or_false():
+    for key in VERDICT_READINGS:
+        for bad in (1, 0, "false", None, [], {}):
+            check_verdicts_rejected(
+                lambda verdicts, key=key, bad=bad: verdicts[key].update({"verdict": bad}),
+                f"verdicts.{key}.verdict must be true or false",
+            )
+
+
+def test_a_reading_with_a_verdict_still_needs_its_boundaries():
+    # An older release refuses a whole file with a reading that lacks them, so no release may take one.
+    for key in VERDICT_READINGS:
+        check_verdicts_rejected(
+            lambda verdicts, key=key: verdicts.update({key: {"verdict": False}}), f"verdicts.{key}.fresh is missing"
+        )
+
+
+def test_configs_that_differ_only_in_what_may_decide_are_not_equal():
+    usual, switched = parse_config(WITH_VERDICT_LIMITS), parse_config(WITH_VERDICT_SWITCHES)
+    assert usual != switched and switched != usual and usual.mqtt == switched.mqtt
+    assert switched == parse_config(WITH_VERDICT_SWITCHES)
+    assert VerdictLimits(decides={"gas_kohm": False}) != VerdictLimits(decides={"gas_kohm": True})
 
 
 def test_a_boundary_so_large_that_it_overflows_a_float_still_leaves_the_file_parsing():

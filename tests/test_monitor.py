@@ -676,6 +676,33 @@ def test_every_limit_that_changes_at_once_says_so_in_tile_order():
     ]
 
 
+def test_a_reading_that_stops_or_starts_deciding_says_so_and_keeps_its_last_level():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.verdict_memory.settle("co2", "stale", 1100, CO2_LIMITS_PPM, lambda upper: 50)
+    monitor.apply_verdict_limits(VerdictLimits(decides={"co2_ppm": False, "pressure_hpa": True}))
+    assert monitor.bands.tile_only == ("co2",)
+    assert messages.lines == [
+        "config: CO2 no longer counts towards the overall verdict",
+        "config: Pressure now counts towards the overall verdict",
+    ]
+    assert monitor.verdict_memory.settle("co2", "fair", 990, CO2_LIMITS_PPM, lambda upper: 50) == "stale"
+    messages.lines.clear()
+    monitor.apply_verdict_limits(VerdictLimits())
+    assert monitor.bands == DEFAULT_BANDS
+    assert messages.lines == [
+        "config: CO2 now counts towards the overall verdict",
+        "config: Pressure no longer counts towards the overall verdict",
+    ]
+
+
+def test_a_verdict_key_that_says_what_the_default_does_changes_and_says_nothing():
+    messages = Messages()
+    monitor = verdict_monitor(messages)
+    monitor.apply_verdict_limits(VerdictLimits(decides={"co2_ppm": True, "gas_kohm": True, "pressure_hpa": False}))
+    assert monitor.bands == DEFAULT_BANDS and messages.lines == []
+
+
 def test_limits_that_cannot_be_applied_are_reported_and_never_raise():
     messages = Messages()
     monitor = verdict_monitor(messages)

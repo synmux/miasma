@@ -158,7 +158,7 @@ def page_regions(page: int, navigator: "Navigator", monitor: "Monitor") -> "list
         verdicts = reading_verdicts(
             conditions, history, now_s, monitor.clock_set, monitor.verdict_memory, monitor.bands
         )
-        regions.append(Region(CARD_KIND, CARD, card_view(verdicts), targets=((OPENS_PAGE, VERDICTS),)))
+        regions.append(Region(CARD_KIND, CARD, card_view(verdicts, monitor.bands), targets=((OPENS_PAGE, VERDICTS),)))
         notice = home_notice(conditions, now_s)
         for quantity, column, row in HOME_TILES:
             view = metric_tile(quantity, conditions, history, now_s)
@@ -176,7 +176,7 @@ def page_regions(page: int, navigator: "Navigator", monitor: "Monitor") -> "list
         verdicts = reading_verdicts(
             conditions, history, now_s, monitor.clock_set, monitor.verdict_memory, monitor.bands
         )
-        regions.append(Region(CARD_KIND, CARD, card_view(verdicts)))
+        regions.append(Region(CARD_KIND, CARD, card_view(verdicts, monitor.bands)))
         for index, verdict in enumerate(verdicts):
             quantity = verdict.quantity
             target = (OPENS_PAGE, LIGHT) if quantity == "light" else (OPENS_HISTORY, quantity)
