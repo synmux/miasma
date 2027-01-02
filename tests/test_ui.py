@@ -186,19 +186,29 @@ def level_on_the_verdicts_page(screen: Screen, quantity: str) -> "str | None":
     raise AssertionError(f"the Verdicts page has no {quantity} tile")
 
 
-def home_card_level(screen: Screen) -> "str | None":
-    card = page_regions(HOME, screen.ui.navigator, screen.monitor)[1]
+def card_level_on(screen: Screen, page: int) -> "str | None":
+    card = page_regions(page, screen.ui.navigator, screen.monitor)[1]
     return card.view.level  # pyright: ignore[reportAttributeAccessIssue] - a CardView
 
 
 def test_home_judges_with_the_bands_the_config_file_gave_the_monitor():
     screen = Screen()
     screen.monitor.conditions.note_scd41(scd41.Scd41Reading(1240, 22.0, 40.0))
-    assert home_card_level(screen) == "stale"
+    assert card_level_on(screen, HOME) == "stale"
     screen.monitor.apply_verdict_limits(VerdictLimits(co2_ppm=(1300, 1400, 1500, 1600)))
-    assert home_card_level(screen) == "fresh"
+    assert card_level_on(screen, HOME) == "fresh"
     screen.monitor.apply_verdict_limits(VerdictLimits())
-    assert home_card_level(screen) == "stale"
+    assert card_level_on(screen, HOME) == "stale"
+
+
+def test_a_reading_that_the_config_file_switches_off_leaves_both_cards_and_keeps_its_tile():
+    screen = Screen()
+    screen.monitor.conditions.note_scd41(scd41.Scd41Reading(1240, 22.0, 40.0))
+    for decides, card_level in (({"co2_ppm": False}, None), ({"co2_ppm": True}, "stale")):
+        screen.monitor.apply_verdict_limits(VerdictLimits(decides=decides))
+        assert card_level_on(screen, HOME) == card_level_on(screen, VERDICTS) == card_level, decides
+        assert level_on_the_verdicts_page(screen, "co2") == "stale"
+        draw_every_page(screen)
 
 
 def test_the_pages_judge_with_the_bands_the_config_file_gave_the_monitor():

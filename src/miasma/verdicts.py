@@ -8,7 +8,8 @@ room can change. A reading that cannot be judged has no level: a missing sensor,
 resistance, humidity and pressure unless the config file gives them boundaries, light under 10 lux, and the blue share
 outside the evening and the night. The worst level decides, and when two readings share it the first in tile order
 names it. The verdict is for what someone in the room can change, such as by opening a window, so the pressure's
-level stays on its own tile.
+level stays on its own tile. The config file's `verdict` can say otherwise for any reading, as syn asked on 2027-01-02.
+A reading whose `verdict` is false keeps its level and its advice on its own tile, and never decides.
 
 The rules, each from docs/Verdicts.md, which gives the sources:
 
@@ -138,19 +139,32 @@ LABELS = {
     "humidity": "Humidity",
     "pressure": "Pressure",
 }
-# Readings whose level shows on their own tile and never decides a card, because nobody in the room can change them. syn
-# chose that for the pressure on 2026-12-31.
+# Readings whose level shows on their own tile and never decides a card, unless the config file's `verdict` says that it
+# may, because nobody in the room can change them. syn chose that for the pressure on 2026-12-31.
 TILE_ONLY_QUANTITIES = ("pressure",)
+# The key that the config file's `verdicts` has for each reading.
+CONFIG_KEYS = {
+    "co2": "co2_ppm",
+    "particles": "pm2_5_ug_per_m3",
+    "gas": "gas_kohm",
+    "light": "light_kelvin",
+    "humidity": "humidity_percent",
+    "pressure": "pressure_hpa",
+}
 
 
 class Bands:
-    """The boundaries between the five levels that judging uses. `co2`, `particles`, `gas_kohm`, `light_kelvin` and
-    `pressure_hpa` are level-limit tuples, in ppm, ug/m3, kohm, kelvin and hPa, the units of `Conditions` and `History`.
+    """What judging takes from the config file: the boundaries between the five levels, and which readings never decide
+    the overall verdict.
+
+    `co2`, `particles`, `gas_kohm`, `light_kelvin` and `pressure_hpa` are level-limit tuples, in ppm, ug/m3, kohm,
+    kelvin and hPa, the units of `Conditions` and `History`.
     Their numbers rise from fresh to poor when a lower value is better, and are the highest value of each level. They
     fall when a higher one is better, and are the lowest. `gas_kohm` and `pressure_hpa` are None unless the config file
     gives them, and a reading without its boundaries has no level. `light_kelvin` is None unless the file gives it, and
     then the light is judged on its colour temperature instead of its blue share. `humidity_percent` is None without
-    the file's, and holds each level's (lowest, highest) pair in %RH."""
+    the file's, and holds each level's (lowest, highest) pair in %RH. `tile_only` names the readings whose level shows
+    on their own tile and never decides a card, in the order of ALL_VERDICT_QUANTITIES."""
 
     def __init__(
         self,
@@ -160,6 +174,7 @@ class Bands:
         light_kelvin: "tuple[tuple[str, float], ...] | None" = None,
         humidity_percent: "tuple[tuple[str, tuple[float, float]], ...] | None" = None,
         pressure_hpa: "tuple[tuple[str, float], ...] | None" = None,
+        tile_only: "tuple[str, ...]" = TILE_ONLY_QUANTITIES,
     ):
         self.co2 = co2
         self.particles = particles
@@ -167,6 +182,7 @@ class Bands:
         self.light_kelvin = light_kelvin
         self.humidity_percent = humidity_percent
         self.pressure_hpa = pressure_hpa
+        self.tile_only = tile_only
 
     def _fields(self) -> tuple:
         return (
@@ -176,6 +192,7 @@ class Bands:
             self.light_kelvin,
             self.humidity_percent,
             self.pressure_hpa,
+            self.tile_only,
         )
 
     def __eq__(self, other: object) -> bool:
@@ -185,7 +202,7 @@ class Bands:
         return not self == other
 
 
-# What judging uses when the config file gives no boundaries.
+# What judging uses when the config file says nothing.
 DEFAULT_BANDS = Bands()
 
 
@@ -196,6 +213,16 @@ def _limits(boundaries: tuple) -> tuple:
 
 def _limits_or_none(boundaries: "tuple | None") -> "tuple | None":
     return None if boundaries is None else _limits(boundaries)
+
+
+def _tile_only(decides: "dict[str, bool]") -> "tuple[str, ...]":
+    """The readings that never decide, when the config file's `verdict` keys are `decides`. A reading that it leaves out
+    decides unless it is in TILE_ONLY_QUANTITIES."""
+    return tuple(
+        quantity
+        for quantity in ALL_VERDICT_QUANTITIES
+        if not decides.get(CONFIG_KEYS[quantity], quantity not in TILE_ONLY_QUANTITIES)
+    )
 
 
 def bands_from_config(verdict_limits: "VerdictLimits | None") -> Bands:
@@ -217,6 +244,7 @@ def bands_from_config(verdict_limits: "VerdictLimits | None") -> Bands:
         light_kelvin=_limits_or_none(verdict_limits.light_kelvin),
         humidity_percent=_limits_or_none(verdict_limits.humidity_percent),
         pressure_hpa=_limits_or_none(verdict_limits.pressure_hpa),
+        tile_only=_tile_only(verdict_limits.decides),
     )
 
 
@@ -642,13 +670,13 @@ def reading_verdicts(
     return [verdicts[quantity] for quantity in ALL_VERDICT_QUANTITIES if quantity in verdicts]
 
 
-def worst(verdicts: "list[ReadingVerdict]") -> "ReadingVerdict | None":
-    """The verdict with the worst level, the first of them in a tie, or None when none has a level. The readings in
-    TILE_ONLY_QUANTITIES never decide."""
+def worst(verdicts: "list[ReadingVerdict]", bands: Bands = DEFAULT_BANDS) -> "ReadingVerdict | None":
+    """The verdict with the worst level, the first of them in a tie, or None when none that may decide has a level. The
+    readings in `bands.tile_only` never decide."""
     chosen = None
     chosen_rank = -1
     for verdict in verdicts:
-        if verdict.level is None or verdict.quantity in TILE_ONLY_QUANTITIES:
+        if verdict.level is None or verdict.quantity in bands.tile_only:
             continue
         rank = _rank(verdict.level)
         if rank > chosen_rank:
@@ -657,9 +685,9 @@ def worst(verdicts: "list[ReadingVerdict]") -> "ReadingVerdict | None":
     return chosen
 
 
-def card_view(verdicts: "list[ReadingVerdict]") -> CardView:
-    """Home's and the Verdicts page's card: the worst reading, or a wait while nothing can be judged."""
-    chosen = worst(verdicts)
+def card_view(verdicts: "list[ReadingVerdict]", bands: Bands = DEFAULT_BANDS) -> CardView:
+    """Home's and the Verdicts page's card: the worst reading that may decide, or a wait while there is none."""
+    chosen = worst(verdicts, bands)
     if chosen is None:
         return CardView(None, "No reading to judge yet")
     return CardView(chosen.level, chosen.reason, chosen.advice)

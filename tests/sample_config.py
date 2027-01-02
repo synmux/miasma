@@ -242,6 +242,16 @@ WITH_HIGH_PRESSURE_BETTER = WITH_VERDICT_LIMITS.replace(
 """,
 )
 
+# The same file with the optional key `verdict`, which says whether a reading may decide the overall verdict, on three
+# readings: the gas resistance may not, and the pressure may, each the other way round from its default. CO2 may, which
+# is its default. The others leave the key out.
+WITH_VERDICT_SWITCHES = (
+    WITH_VERDICT_LIMITS.replace('    "gas_kohm": {\n', '    "gas_kohm": {\n      "verdict": false,\n')
+    .replace('    "pressure_hpa": {\n', '    "pressure_hpa": {\n      "verdict": true,\n')
+    .replace('    "co2_ppm": {\n', '    "co2_ppm": {\n      "verdict": true,\n')
+)
+assert WITH_VERDICT_SWITCHES.count('"verdict": ') == 3
+
 # A file that is not one syn published: the file of 2026-12-17, for test.mosquitto.org, which takes anyone and so no
 # credentials, with the optional top-level key `allow_commands` set to true, which lets commands reach Miasma there, as
 # the tests for it need. `config/config.example.json` shows the key at its default, false.

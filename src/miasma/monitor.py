@@ -12,8 +12,9 @@ A card that turns up after the clock is set may hold the day before the restart,
 saved there, and fills only the gaps in the running history. A card that comes back is not read, because what is in RAM
 is newer. Either way the history is then saved at once.
 
-`bands` holds the boundaries between the verdicts' five levels, which the pages judge with. They are the sourced limits
-in `miasma.verdicts` until the config file gives its own, and `apply_verdict_limits()` takes them from each new config.
+`bands` holds the boundaries between the verdicts' five levels, which the pages judge with, and the readings that never
+decide the overall verdict. They are the sourced limits and the defaults in `miasma.verdicts` until the config file
+gives its own, and `apply_verdict_limits()` takes them from each new config.
 """
 
 import time
@@ -21,8 +22,16 @@ import time
 from miasma.conditions import Conditions
 from miasma.console import log
 from miasma.history import History, HistoryStore
+from miasma.layout import ALL_VERDICT_QUANTITIES
 from miasma.storage import start_sd_card_job
-from miasma.verdicts import CO2_LIMITS_PPM, DEFAULT_BANDS, PARTICLES_LIMITS_UG_PER_M3, VerdictMemory, bands_from_config
+from miasma.verdicts import (
+    CO2_LIMITS_PPM,
+    DEFAULT_BANDS,
+    LABELS,
+    PARTICLES_LIMITS_UG_PER_M3,
+    VerdictMemory,
+    bands_from_config,
+)
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -235,7 +244,8 @@ class Monitor:
     def apply_verdict_limits(self, verdict_limits: "VerdictLimits | None"):
         """Judge with the boundaries that the config file's `verdicts` gives, and with the sourced limits for any
         reading that it leaves out. A reading whose boundaries change forgets its last level, so that the new
-        boundaries decide at once, and one line says what changed. It never raises: the network service calls it
+        boundaries decide at once, and one line says what changed. Another says when a reading starts or stops counting
+        towards the overall verdict, which leaves its last level alone. It never raises: the network service calls it
         outside the operation's error handler, where a fault would count as a network fault and the poller, which
         already holds this config, would never offer it again. A failure leaves the old bands and logs why."""
         try:
@@ -268,6 +278,10 @@ class Monitor:
                 self.verdict_memory.forget("pressure")
                 pressure_text = None if wanted.pressure_hpa is None else _limits_text(wanted.pressure_hpa)
                 lines.append(_optional_limits_line("pressure", pressure_text, "hPa"))
+            for quantity in ALL_VERDICT_QUANTITIES:
+                if (quantity in wanted.tile_only) != (quantity in before.tile_only):
+                    change = "no longer" if quantity in wanted.tile_only else "now"
+                    lines.append(f"config: {LABELS[quantity]} {change} counts towards the overall verdict")
             self.bands = wanted
             for line in lines:
                 self.report(line)
